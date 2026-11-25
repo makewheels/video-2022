@@ -99,7 +99,7 @@ class CommentReadHttpContractTest extends BaseIntegrationTest {
                     assertEquals(beforeComments, mongoTemplate.getCollection("comment").find().sort(new Document("_id", 1))
                             .into(new ArrayList<>()));
                     assertEquals(beforeVideo, mongoTemplate.getCollection("video").find().first());
-                    verifyNoInteractions(ossVideoService, aliyunMpsService, cloudFunctionTranscodeService, md5CfService);
+                    verifyNoInteractions(ossVideoService, aliyunMpsService, cloudFunctionTranscodeService);
                     cases.add(row);
                 }
             }

@@ -26,6 +26,10 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Date;
 
@@ -232,6 +236,39 @@ class FileServiceTest extends BaseIntegrationTest {
         assertEquals(2048L, updated.getSize());
         assertNotNull(updated.getEtag());
         assertNotNull(updated.getUploadTime());
+    }
+
+    // ──────────────────── getMd5 ────────────────────
+
+    @Test
+    void getMd5_streamsOssObjectContentAndReturnsHex() {
+        File file = new File();
+        file.setId("f_md5_001");
+        file.setKey("videos/md5/raw/video.mp4");
+
+        OSSObject ossObject = new OSSObject();
+        ossObject.setObjectContent(new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)));
+        when(ossVideoService.getObject("videos/md5/raw/video.mp4")).thenReturn(ossObject);
+
+        assertEquals("5d41402abc4b2a76b9719d911017c592", fileService.getMd5(file));
+    }
+
+    @Test
+    void getMd5_wrapsReadFailureAsVideoException() {
+        File file = new File();
+        file.setId("f_md5_002");
+        file.setKey("videos/md5/raw/broken.mp4");
+
+        OSSObject ossObject = new OSSObject();
+        ossObject.setObjectContent(new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("read failed");
+            }
+        });
+        when(ossVideoService.getObject("videos/md5/raw/broken.mp4")).thenReturn(ossObject);
+
+        assertThrows(VideoException.class, () -> fileService.getMd5(file));
     }
 
     // ──────────────────── deleteFile ────────────────────

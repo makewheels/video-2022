@@ -129,7 +129,7 @@ class LocalTranscodeHttpContractTest extends BaseIntegrationTest {
                 row.put("exceptionLogs", mongoTemplate.getCollection("exceptionLog").countDocuments());
                 row.put("remoteCalls", mockingDetails(ossVideoService).getInvocations().size());
                 cases.add(row);
-                verifyNoInteractions(aliyunMpsService, cloudFunctionTranscodeService, md5CfService);
+                verifyNoInteractions(aliyunMpsService, cloudFunctionTranscodeService);
             }
             String serialized = JSON.toJSONString(cases, SerializerFeature.WriteMapNullValue, SerializerFeature.PrettyFormat);
             String output = System.getProperty("contract.local-transcode.output.dir");

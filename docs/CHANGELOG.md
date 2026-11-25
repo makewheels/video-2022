@@ -1,5 +1,11 @@
 # 变更日志
 
+## refactor: 移除 MD5 云函数，后端改为流式计算（2026-11-25）
+
+- 删除 prod/dev `video-2022-*$get-oss-object-md5` 云函数及匿名 HTTP 触发器，公网扫描噪音归零。
+- `FileService.getMd5` 改为 OSS SDK 流式读取对象并用 Spring `DigestUtils` 计算；移除 `Md5CfService`、`Md5CloudFunction`、`FileMd5DTO` 与 FC URL 配置，AUTO 上传去重行为不变。
+- 删除 `Md5CfServiceTest`，新增 2 项 `getMd5` 单测；同步业务/测试/迁移审计文档。
+
 ## feat: [S09.i] 09/14 IP查询与Mongo缓存适配（2026-10-16）
 
 - 保留IPv6键、缓存存在复用、result扁平及Decimal/null序列化，查询/存储/供应商分离。
