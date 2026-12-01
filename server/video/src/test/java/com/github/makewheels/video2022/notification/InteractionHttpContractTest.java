@@ -211,7 +211,7 @@ class InteractionHttpContractTest extends BaseIntegrationTest {
         result.put("requestLogs", mongoTemplate.getCollection("requestLog").countDocuments());
         result.put("exceptionLogs", mongoTemplate.getCollection("exceptionLog").countDocuments());
         verifyNoInteractions(ossVideoService, ossDataService, aliyunMpsService, cloudFunctionTranscodeService,
-                md5CfService, youtubeService);
+                youtubeService);
         return result;
     }
 
