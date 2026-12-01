@@ -61,7 +61,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               creation_base_url=None, upload_objects=None, local_cover_access_base_url=None,
                               local_transcode_registration=False, public_comment_reads=False, comment_writes=False,
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
-                              notification_reads=False, notification_writes=False, raw_completion_queue=None):
+                              notification_reads=False, notification_writes=False, raw_completion_queue=None,
+                              cloud_callback=None):
     if local_transcode_registration and upload_objects is None:
         raise ValueError("Local transcode registration requires explicit object credentials")
     if local_cover_access_base_url is not None and (not local_cover_access_base_url or upload_objects is None):
@@ -170,4 +171,4 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
-                              subscription_mutations, notifications, raw_completion)
+                              subscription_mutations, notifications, raw_completion, cloud_callback)
