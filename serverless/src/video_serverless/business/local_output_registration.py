@@ -101,6 +101,10 @@ class LocalOutputRegistration:
         error = OutputValidation(self.objects).validate(key, OutputManifest(key))
         if error is not None:
             raise InvalidLocalOutput(error)
+        self.persist(transcode)
+
+    def persist(self, transcode: dict) -> None:
+        """Register playlist and segments after the caller validates its own manifest."""
         video = self.store.video(transcode["videoId"])
         self._playlist(video, transcode)
         self._segments(video, transcode)

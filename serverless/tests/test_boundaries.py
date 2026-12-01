@@ -72,6 +72,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
         "upload_application.py",
         "file_upload_application.py",
         "raw_completion_application.py",
+        "cloud_task_callback_application.py",
         "video_status_application.py",
         "local_cover_application.py",
         "local_transcode_application.py",
