@@ -106,3 +106,24 @@
 | 产品与保留/死信/费用 | M017在授权隔离环境提供可回读配置、真实事件和报价/账单边界 | 未实测，不用本机模型代替 |
 
 M016的完成标准是以上源码身份、返回语义、所有deadline转换、故障点和待确认项可审阅；不是M017–M023通过。已有Java提交故障2项、本机进程模型7项仍是历史覆盖，本次文档批次未重新运行它们。文档链接/围栏、固定90项状态/依赖与空白门禁及本PR最终head CI另记交付证据；回退仅需撤回本批文档，不触碰业务数据。
+
+## S12 Python raw 技术收件箱（显式装配）
+
+`rawCompletionInbox` 仅保存 raw 命令。Mongo 的唯一 `_id` 映射 taskId，取
+`raw-completion-<videoId>`。payloadSnapshot 只含 videoId，按集合确定命令类型。
+attemptId 等于首个 taskId，attemptCount=1。传输新增 deliveryCount（发送代次）
+和 deliveryConfirmed（该代次的传输已确认）。重投只增加 deliveryCount。
+createTime、finishTime、deadline 使用 UTC BSON Date。无 TTL，终态保留用于去重和人工核对。
+
+先以 majority 写入 CREATED（立即到期），再 CAS 到 SUBMITTED 后发唤醒。传输端须在持久受理后返回，
+异常沿调用者错误出口传播。确认仅窄写同一代次。工作端按 taskId、attemptId、deliveryCount 回读，
+CAS 校验观测状态和 deadline，认领 PROCESSING 后调用原处理器，成功才写 SUCCEEDED。
+deadline 等于当前时间即到期。默认投递等待和执行租约均为五分钟，最多三次传输，构造时可调整。
+未认领的 SUBMITTED 到期可同 attempt 重投；最后一代超时或 PROCESSING 超时转技术死信 DEAD，
+保留 errorMessage。执行结果未知时由人工核对部分副作用后处理，DEAD 不是 fcTask 的业务 FAILED。
+受理端遇到尚无确认的并发投递或死信返回错误。重复终态消息不执行工作。
+
+显式构造 MongoTaskInbox 并调用 ensure_indexes() 建立 (status, deadline) 索引；
+将 RawTaskQueue 传给已有 raw_completion_queue 参数。定时触发 recover()，传输消费者调用
+consume(task_id, attempt_id, delivery_count)。扫描是这些租约的恢复护栏，必须独立持续调度；
+空扫也执行同一到期查询。真实调度、队列持久确认、告警、死信重驱和 FC 媒体任务交接尚待验证。
