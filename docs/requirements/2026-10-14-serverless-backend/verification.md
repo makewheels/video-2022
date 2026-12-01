@@ -2,6 +2,103 @@
 
 日期：2026-10-14。状态：用户已确认开始，P1 隔离原型开发和本地验证；尚未部署 FC 原型、修改生产配置或切换业务流量。
 
+## M010 列表/搜索/分类剩余矩阵（2026-10-30下午）
+
+基线为已合并#234的`4ac86586`，先写[设计](video/search-category.md)再实现。新Java两个JUnit方法：一个真实旧MVC矩阵、一个拒绝非test库清理的负例；实际生成[144组](../../../serverless/contracts/catalog-matrix/catalog.json)（公开列表94/搜索49/分类1），123个原成功、21个原错误。生成只写系统临时目录，再原样拷入仓库并核对SHA256；正式重放不带生成属性。
+
+- **本次实际Java**：撤生成属性后，CatalogMatrixContractTest2项、PublicVideoHttpContractTest5项及SearchServiceTest9项一次**16passed/0failures/0errors/0skipped**，Checkstyle零违规，16:16:49结束。清理guard位于覆盖入口，BeforeEach/AfterEach均先断言test库名；负例以mock证明拒绝发生在枚举集合前，不连接真实生产库。
+- **本次实际Python**：新增144个参数化例加公开列表13/搜索8，三个文件一次**165passed/0skipped**，一个既有Starlette warning；Serverless Ruff全目录通过。没有重跑本机全量，其最终head完整CI以本PR为准。
+- **修复有效性**：新进程从Git读取`4ac86586`四个原Python文件，只在内存替换同名模块，用同一永久144组重放，实际**31failed/113passed/0error/0skip**；工作区未被还原。另用真实JDK21产生46组Double文本（正负最小subnormal、正负零、有限极值、科学记数、NaN/Infinity），本域私有格式器全部一致，无运行时Java依赖/共享数值格式器改动。
+- **比较完整性**：完整video/user/cover前后BSON逐项对照，未知字段和明确null保留；ordered读取保存原Document字段顺序，避免将其字符串化后的内容改序。不同驱动的Double canonical文本只换算同一IEEE754位型比较，Integer/Long标记和负零不混同。日期显示先核验原本地时区格式，构造器日期须处于实际请求起止才归一，不抹平业务字段。
+- **只修原差异**：重复String参数逗号拼接、String的bool/Double/集合/驱动relaxed Document JSON、CSV tags/Java trim、Long日期；明确null watch保留null，坏空嵌套按原错误返回而非伪装默认对象。旧分页溢出/空值、非正limit、字面查询及状态/HTTP错误形状不加新规则。
+- **未验范围/回退**：无真实FC/云网络/有效封面URL、各端或生产流量验收，M009/M011不算完成。仅私有13905/随机Python测试库，媒体签名禁止；无业务字段/集合/索引/状态、依赖、资源或生产配置变化。回退四个Python文件及测试/语料/文档，无业务库回写/在途任务改变。
+
+本次实际选择器如下：Java从仓库`server`根运行，必须保留四项隔离覆盖；Python从`serverless`根，用锁定依赖的私有Python3.12环境，Mongo必须是自行启动的独享回环服务。
+
+```powershell
+mvn -o -B -ntp -pl video -am test `
+  "-Dtest=CatalogMatrixContractTest,PublicVideoHttpContractTest,SearchServiceTest" `
+  "-Dsurefire.failIfNoSpecifiedTests=false" `
+  "-Dspring.mongodb.uri=mongodb://127.0.0.1:13905/video_m010_d00439ce_test" `
+  "-Dspring.mongodb.host=127.0.0.1" "-Dspring.mongodb.port=13905" `
+  "-Dspring.mongodb.database=video_m010_d00439ce_test"
+$env:MONGODB_URI = "mongodb://127.0.0.1:13905"
+python -B -m pytest -q tests\test_catalog_matrix.py tests\test_public_video_application.py tests\test_search_application.py
+```
+
+源码语料生成使用临时目录属性`contract.catalog.output.dir`，不能手改旧预期；固定重放必须撤该属性。上述16、165、46及原代码31失败是不同维度，不累加成新增JUnit数量或生产完成率。
+
+## M033 旧云任务协议黄金契约（2026-10-30下午）
+
+基线为已合并#233的`684f4e5f`，Windows JDK21.0.10/Mongo8.3.7；Mongo独享`127.0.0.1:13905/video_m033_d00439ce_test`，实际核验仅回环监听/正确进程和连接响应，Java明确覆盖全部`spring.mongodb.uri/host/port/database`，不接已有27017。新测试清理前核对test库名，回环HTTP随机端口finally关闭。
+
+- **本次实际**新增3个JUnit方法，分别真实生成并固定60/69/34组，共163组唯一旧提交/当前MVC回调/legacy及MPS契约；完整前后业务BSON含Integer/Long/Double/Date/ObjectId标记、缺失/null、整保存/窄写和部分写入，记录外部及登记时数据库快照。requestLog/exceptionLog记数量，不用随机堆栈污染业务模型。
+- 初次生成3passed；固定多键输入的顺序后只重生成回调1passed，不改业务。撤掉`contract.cloud-task.output.dir`，新三类连同FcTaskFlowIntegrationTest11项、FcSubmissionPersistenceTest2项、MpsFallbackRecoveryTest6项和CoverTaskSubmissionTest1项，七类**一次23passed/0failures/0errors/0skipped**，Checkstyle零违规，15:19结束。生成/固定重放是不同JVM，不将重叠用例相加。本机没有Python改动/全量重跑；最终head完整CI另记本PR。
+- 真实循环HTTP证明每组最多一次POST：断响应保留SUBMITTED、302不跟随、429原attempt、快速成功不被旧requestId更新覆盖，UTF8固定长度/header匹配。当前回调身份/路径/租约/晚到/终态/manifest getter及原错误形状、登记异常PROCESSING和对象关闭均实际对照；legacy重复仍调用两次，不擅自变幂等。MPS已有job只查、名额一次、未知受理按原失败、5分钟查询租约和超时异常出口都有完整证据。
+- **显式限制**：规划/具体媒体登记/READY为mock边界，旧CF网络/Hutool及MPS SDK为mock，旧MPS异步循环仅记录调度；不是M034–M038实现、真实云端计费/冷热/设备/网络或OS进程崩溃验收。无生产重放、新依赖、业务字段/集合/索引/状态、云配置或资源修改。只撤测试/合成语料/文档即可回退。
+
+实际重放命令从仓库`server`根运行，必须保留四项隔离覆盖，不带生成属性：
+
+```powershell
+mvn -o -B -ntp -pl video -am test `
+  "-Dtest=CloudTaskSubmissionContractTest,CloudTaskCallbackContractTest,LegacyCloudTaskContractTest,FcTaskFlowIntegrationTest,FcSubmissionPersistenceTest,MpsFallbackRecoveryTest,CoverTaskSubmissionTest" `
+  "-Dsurefire.failIfNoSpecifiedTests=false" `
+  "-Dspring.mongodb.uri=mongodb://127.0.0.1:13905/video_m033_d00439ce_test" `
+  "-Dspring.mongodb.host=127.0.0.1" "-Dspring.mongodb.port=13905" `
+  "-Dspring.mongodb.database=video_m033_d00439ce_test"
+```
+
+完整范围、163组文件和归一规则见[协议契约](tasks/cloud-task-protocol.md)。已有历史测试概要不冒充本次实跑，3个新增方法也不冒充163个JUnit方法或完整Python回调。
+
+## M016 可审阅协议设计（2026-10-30下午）
+
+只交付[源码协议设计](tasks/task-acceptance-recovery.md)及必要状态/索引文档；无运行时代码、业务模型、配置或云资源改动。核对真实Submitter/Repository/Callback/Recovery、三个任务启动器、原片入口/全局错误映射和MPS单独恢复，不把状态注释误当实际受理确认。
+
+- 设计覆盖完整意图重建、既有身份/attempt、护栏先于每次活跃转换、登记恢复不重转码、未知付费受理、MPS已有job只查、四类确认及有限保留/死信出口。新增技术收件箱等只是待确认项，没有新增字段/集合/索引或重试规则。
+- **已有覆盖**：Java提交故障2项及本机进程/并发模型7项，见tasks既有记录；**本次未重跑**，文档批次不以这些旧数字充新增测试。14:43实际检查10份变更Markdown/137个本地链接存在、围栏配对、固定90项/5交付/1阻塞/84待做且依赖无环，`git diff --check`通过；最终head CI另持久记录在本PR。
+- M017真实托管受理/延迟/保留/死信/收费、M018–M023运行时/崩溃证据、FC网络、生产切流均未做；旧Java恢复和生产所有者不变。回退只撤本文档，不恢复业务数据库。
+
+#232已于14:24:26正常合并，merge `a78813b9`；其最终head `4a1ddd30`的CI40999329017实际Python1616passed、Java784passed，12成功/2 E2E跳过。下节为上午本机证据，不能当作下午重新跑过或M016运行时已通过。
+
+## M027 LOCAL内部扫描登记验收（2026-10-30）
+
+#231已按用户授权合并为`dec7a776`后继续，Windows CPython3.12.12/JDK21.0.10/Mongo8.3.7。依赖确实缺少pytest后，按uv.lock恢复到系统临时目录；独享Mongo只绑定`127.0.0.1:13904`，显式覆盖Java全部`spring.mongodb.uri/host/port/database`，Python随机测试库，不接生产或已有27017。
+
+- Java从`server`根运行`mvn -o -B -ntp -pl video -am test "-Dtest=LocalOutputRegistrationContractTest,LocalTranscodeHttpContractTest,LocalTranscodeServiceTest,OutputValidationContractTest" "-Dsurefire.failIfNoSpecifiedTests=false"`及上述独享库属性：实际**8passed/0skipped**，Checkstyle通过。新增1个契约测试内含**69组**真实`onLocalTranscodeFinish`前缀：AfterSave同步异常边界确认登记已存但不进入finish/READY/Webhook；生成后撤掉参数重放固定JSON，完整前后BSON、对象调用和ID前缀一致。重复map键异常只去随机对象地址后缀，不改业务错误。
+- Python新增**85项**。首轮新能力/LOCAL/校验/架构191passed，加File/HLS/就绪123passed，两组文件不重叠。终审getter修正并增强固定语料后，上述十个文件**一次合跑314passed/0skipped/3warnings**，不称本机全量。依赖提醒为既有Starlette/httpx弃用与固定OSS SDK两处非法转义；未改依赖掩盖warning。
+- 终审用真实固定Fastjson1.2.83证实`JSONObject.getString`的嵌套对象不是输入序/字典序：首个乱序探针断言失败，后续又发现UTF16代理对差异。仅在侧车getter适配内补Java HashMap桶序、扩容/树桶链及字符串代理对，不改共用DTO绑定或运行时调用Java。249组实际Java/Python对照通过；既有69例中的字符串转换样本增强为普通乱序键、32个同哈希键及代理对后重新生成，无生成参数的最终Java相关**8passed/0skipped**。独立进程只停用对象顺序修正，固定完整BSON契约实际**1failed（预期变异失败）**，证明不是只测常量或自身实现。
+- 覆盖侧车Fastjson方言/整数及字符串getter、元数据清空/错位、旧无侧车、TS/fMP4 init、全前缀及重复basename、两次清单快照、CRLF/原始EXTINF怪异规则、BSON Integer/Long与小数截断、long回绕/HALF_UP/int溢出、缺时长、全历史引用顺序、重复登记和完整失败部分写入。真实Mongo validator证明文件拒绝无新增、批插入第二片拒绝保留第一片、最终Transcode拒绝保留File/分片。
+- 另验1000条分页/续令牌、第二页失败非成功局部列表、媒体不缓冲/读取关闭、未知编程异常不装作缺侧车、工厂惰性和既有完成HTTP仍404。新能力止于内部登记；M028完整回调及M019可靠副作用未交付，没有新增字段/集合/索引/状态/重试。
+- 初次SDK测试14passed/3failed，原因是测试构造`OssError`漏details参数，另Ruff发现一处超长行；修正夹具/换行后纳入上述完整定向批次通过，没有改业务绕过失败。原有源代码未改Java运行时，新测试始终mock所有外部服务。
+- 全serverless Ruff、架构、仓库500行门禁、`git diff --check`通过；固定90项编号唯一、4交付/1阻塞/85待做与汇总一致、依赖存在且无环，12份修改文档的137个本地链接存在、代码围栏配对。当前head完整CI在PR收尾核实。真实OSS/FC/网络/冷热/设备、生产部署切流均未跑；本机通过不作为这些验收的替身。
+
+细节与回退见[LOCAL产物扫描登记](upload/local-output-registration.md)。本批新增PR不随“合并#231”自动合并；回退代码即可，不覆盖业务数据库。
+
+## M030–M032 订阅与通知隔离验收（2026-10-30）
+
+基线`1b4eeb20`，Windows CPython3.12.12/JDK21.0.10；临时目录独享Mongo8.3.7，仅绑定`127.0.0.1:13903`，Java专用隔离库与Python随机测试库不接生产。环境/缓存/查询脚本位于系统临时目录，无云调用、迁库或生产配置变更。
+
+- Java：从`server`根运行`mvn -o -B -ntp -pl video -Pspringboot "-Dtest=InteractionHttpContractTest,SubscriptionReadHttpContractTest,NotificationServiceTest" test`，同时显式覆盖`spring.mongodb.uri/host/port/database`为独享测试库。实际**16passed/0skipped**，Checkstyle通过。新HTTP类4项最终生成86组完整HTTP/前后BSON：订阅32、通知读26、通知写28；生成参数撤掉后重新全文重放通过。首次从home以`-f`运行因multiModuleProjectDirectory错误止于Checkstyle，改正确工作目录，未绕门禁。
+- Python：新增**102项**。新订阅/通知与既有订阅读取、赞踩、评论读写、统一播放/观看和架构共309项首轮307passed/2failed；两项夹具误选修正后定向2passed。终审核对固定Spring `StringToBooleanConverter`字节码，新增Java控制字符与NBSP两组真实MVC黄金样本，修复前实际2failed，证实不能用Python Unicode strip代替Java trim。抽取现有HLS纯trim原样共用后，`test_notifications.py test_hls_master.py test_hls_child.py test_boundaries.py`最终**121passed/0skipped/1既有Starlette/httpx warning**。批次有重叠不相加，不称本机全量。
+- 实测纠正而非改旧业务：通知四路由原来没有CheckToken，缺失/坏token仍按null身份查询/窄写；显式null primitive read映射走旧错误而非false；频道Long计数不限制为int。成功、异常/部分写入、所有者、类型敏感ID、非正分页、HEAD/OPTIONS、坏JSON和不解析markAll正文均有旧样本。
+- 另验真实唯一索引竞争、计数失败只执行一次且保留前序写入、已读回环/重复标记、find先于count、未知字段保持及三个能力默认关闭时404且无数据库访问。架构门禁纳入新HTTP外壳，不引入框架/SDK到业务层。
+- Ruff及500行门禁通过；固定任务台账90个编号唯一、依赖存在且无环，状态与汇总及本地链接一致。测试依赖缺失后按锁文件恢复；首次下载证书失败，经代理和系统证书成功，未关闭TLS校验。
+- 完整CI结果以本批PR当前head为准，工作分支未合并；API/浏览器E2E、真实FC/网络/冷热和Web/移动端实机没有用本机测试冒充。回退本PR全部代码改动（含兼容修正），不恢复旧数据库覆盖业务数据。
+
+业务细节及开关见[user/subscription-notifications.md](user/subscription-notifications.md)。剩余真实验收归M040，任务分母固定90项，完成这三项不等于整个项目完成3/90。
+
+## S15.a 视频赞踩本机验收（2026-10-29）
+
+基线`cbc02da7`，Windows CPython3.12.12/JDK21.0.10，独立临时Mongo8.3.7、loopback端口57029；未连接生产数据库或真实云服务。
+
+- `VideoLikeHttpContractTest,VideoLikeServiceTest`：12passed/0skipped，真实Spring MVC生成56组完整响应/前后BSON；再次不带生成参数重放，与固定JSON全文对照通过。Checkstyle为0违规。
+- `test_video_reactions.py`新增62项；连同`test_boundaries.py`、`test_backend_watch_routing.py`、`test_backend_viewing_routing.py`、`test_comment_reads.py`、`test_comment_writes.py`，实际180passed/0skipped；既有Starlette/httpx弃用提醒1条。不是本机完整Python套件。
+- 实际覆盖六种toggle、独立用户、公开/带身份状态、旧权限/错误顺序、重复参数、HEAD/OPTIONS、ID与字段替换、null/非法计数以及真实重复键/计数失败后的部分写入。新能力只在`video_reactions=True`装配，真正默认工厂404且无数据库访问已验。
+- Ruff、500行门禁、`git diff --check`通过。首次环境缺少项目包，恢复锁定依赖；下载证书失败后按本机约定使用代理和系统证书成功，不关闭TLS验证。
+- 实现提交`d2aea26b`的[CI40841352861](https://github.com/makewheels/video-2022/actions/runs/40841352861)实际success：Linux完整Python1400passed/0skipped/1warning；Linux来源/可重现包、后端/前端/CLI/AI Agent/Android/iOS及质量门禁通过，API/浏览器E2E按既有条件skipped。收尾文档当前head门禁另行记录在[PR#229](https://github.com/makewheels/video-2022/pull/229)；真实FC/网络/冷热、Web与移动端实机、生产切流均未跑。
+
+契约及回退边界见[user/video-reactions.md](user/video-reactions.md)。回退代码提交，不恢复旧数据库备份覆盖业务数据。
+
 ## P1 本地原型进展
 
 - 新增 `serverless/`，共用同一应用的内置 Python Handler 和 FastAPI Web 入口。仅健康检查及受鉴权保护的空请求/Mongo 单条只读诊断，不包含生产业务接口替代实现。

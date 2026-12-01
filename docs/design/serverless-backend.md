@@ -52,7 +52,13 @@ flowchart LR
 
 **未解决门槛：Mongo 写入与任务投递不构成原子事务。** 单纯“写库后发队列”会在两步之间崩溃时丢工作；反过来投递后写库同样有间隙。Mongo outbox 只有在有可靠唤醒/消费来源时才完整，不能取消所有扫描后宣称不会丢任务。
 
-原型需对比：先进入受持久化保障的编排，再执行业务步骤；或可靠 outbox 消费（需核实 replica set/change stream、断连恢复和常驻依赖）；或低频兜底扫描。最后一项会产生无用户请求调用，与严格零空扫有取舍。尚未选定产品/机制，必须在保留任务恢复及既有响应语义的前提下确认，不擅自增加新业务字段或减少故障恢复能力。
+原型需对比：先进入受持久化保障的编排，再执行业务步骤；或可靠 outbox 消费（需核实 replica set/change stream、断连恢复和常驻依赖）；或低频兜底扫描。最后一项会产生无用户请求调用，与严格零空扫有取舍。[M016源码协议设计](../requirements/2026-10-14-serverless-backend/tasks/task-acceptance-recovery.md)推荐完整意图先获持久受理，每次活跃转换先建立deadline唤醒再CAS，处理完且后继可恢复才ACK；产品及存续/费用须M017真实实验，运行时仍待M018–M023，不增加业务字段、不删除旧恢复。
+
+现有SUBMITTED在付费HTTP之前写入，不等于已获受理确认；崩溃后缺requestId不能立即重发。PROCESSING登记租约、429/业务退避和单独MPS查询租约也都要覆盖，不只保护首次提交。原HTTP返回、全部档位先保存、未知付费受理和有限重试语义见M016；死信/保留期限和技术收件箱需求明确列为未证实/待确认，设计不冒充云平台验收。
+
+[M033旧协议契约](../requirements/2026-10-14-serverless-backend/tasks/cloud-task-protocol.md)先固定真实CPU/GPU提交、MVC回调和完整任务BSON，再迁后续运行时。真实外部发送只指向回环服务器，媒体登记/规划和云SDK是显式mock边界；legacy循环只记录调度，不把合成语料当真实付费任务或M034–M038完成。
+
+[M010剩余矩阵](../requirements/2026-10-14-serverless-backend/video/search-category.md)以144组真实旧MVC/完整BSON补列表、搜索和分类兼容。重复String绑定、Spring BSON字符串/CSV集合/Long日期及明确null仅在现有HTTP/本域私有适配层修复；不把驱动Document字符串误当Fastjson、不以Python真值吞掉坏形状，也不新增业务校验或重复实现普通能力。
 
 ## 5. 分组、兼容和回退
 
@@ -62,6 +68,12 @@ flowchart LR
 - 灰度期间每条写业务和每个后台工作只有一个所有者。只读影子对比也必须跳过观看计数、点击统计、审计写入等隐含副作用。
 - 保持旧 Java 读取新写入数据和任务状态的能力。若需要不可逆模型变化，应先修改方案，不能把切回域名当成完整回滚。
 - 数据库位置迁移独立于 API 切流；需要备份、增量同步/短维护窗口及单写者方案后另行执行，不在同次灰度双主写入。
+
+### LOCAL内部扫描登记（M027）
+
+`LocalOutputRegistration`承接旧LOCAL完成方法中“可选侧车→既有校验→播放列表File→整前缀扫描→TsFile有序插入→Transcode登记保存”的同步前缀，单独显式装配、不安装HTTP。没有独立旧扫描路由，不能为了交付人为新增公开路由，或把不含完成/可靠副作用的半条finish包装为成功。完整完成、视频READY及Webhook仍归M028/M019。
+
+数据仅使用既有File/TsFile/Transcode字段；复用原ID、全量映射、Fastjson方言和OutputValidation。对象存储适配区分校验读取、可选侧车、10分钟签名清单下载、元数据与1000条分页列举，不能把不同时间点的读取合并为快照。新分片构造后有序批量插入，保留前序部分写入、既有分片和Java码率；不加业务层重试、事务、索引或后台工作。已知可选对象读取错误warn，坏JSON及未知编程错误上抛；元数据对象读后关闭。真实方法的登记AfterSave边界与完整BSON作为内部契约，后续M028另验完整旧HTTP。
 
 ## 6. 部署和成本
 
@@ -275,3 +287,11 @@ S09.g：[观看日志基线](../requirements/2026-10-14-serverless-backend/playb
 S09.h：WatchLogs普通用例按旧顺序组合WatchLogStore/IpLocations，计数和事件写入不重试/不事务回滚；Mongo显式Int64增数并递归转换IP Decimal/null，事件使用实际视频ID/status。外部IP/缓存和HTTP仍独立，不导入业务层或装配生产入口。
 
 S09.i：IP缓存record/存储端口、Mongo适配、外部API与缓存组合分别实现；沿用ip_cache字段/唯一键/六小时TTL存在语义，普通WatchLogs只依赖IpLocations。JSON扁平/Decimal/null由适配处理，业务不导入HTTP/数据库类型；新传输三秒/单次/不自动跳转仅回环已验，真实供应商/FC、非标准JSON另验，未接生产入口。
+
+## S15.a 视频赞踩隔离迁移（2026-10-29）
+
+[视频赞踩契约](../requirements/2026-10-14-serverless-backend/user/video-reactions.md)先固定旧 Spring HTTP 与完整 BSON，再由普通 VideoReactions 用例、存储端口和 Mongo 适配实现。保留记录先写、旧计数先减/新计数后增的独立操作及其部分失败，不新增事务、幂等业务重试或权限规则。HTTP 层只负责旧参数绑定和错误映射；显式装配复用同一 RequestCycle，默认入口不增加生产写入能力。
+
+## S15.b.1 订阅读取（2026-10-29）
+
+[订阅读取契约](../requirements/2026-10-14-serverless-backend/user/subscription-reads.md)复用普通存储端口与统一 RequestCycle。显式工厂开关只安装两个受登录保护的旧读取路由，保持精确引用匹配和原排序/分页；不把订阅写入、通知或额外频道存在检查带入本批。

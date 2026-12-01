@@ -12,7 +12,7 @@
 
 | 入口 | 用途 |
 |---|---|
-| [总体进度与剩余清单](overview/status.md) | 25阶段总表、当前阶段固定子任务/PR与下一项；区分转码和业务后端迁移 |
+| [总体进度与剩余清单](overview/status.md) | 25阶段总表及[固定M编号任务台账](overview/remaining-work.md)；区分转码和业务后端迁移 |
 | [当前接续](progress.md) | 当前分支/PR/CI与下一步；页首为最新，历史记录保留 |
 | [实施计划](plan.md) | 各阶段目标、验收与回退边界 |
 | [验证记录](verification.md) | 实际运行证据，区分本机/CI/云端/设备 |
@@ -25,7 +25,7 @@
 | [overview/](overview/README.md) | 业务/路由审计、官方依据、响应对照与历史夜间验收 |
 | [deployment/](deployment/README.md) | 隔离OSS权限、发布工具和错误定位 |
 | [http/](http/README.md) | 元数据、身份、请求生命周期和同步日志 |
-| [user/](user/README.md) | 登录、client/session、ID、资料、头像及相应契约 |
+| [user/](user/README.md) | 登录、client/session、ID、资料、头像、评论与赞踩契约 |
 | [video/](video/README.md) | 视频列表、搜索和分类 |
 | [playback/](playback/README.md) | 观看信息、HLS、播放授权和文件访问 |
 | [upload/](upload/README.md) | 原片创建/凭证/完成通知、MD5/AUTO及上传迁移契约 |

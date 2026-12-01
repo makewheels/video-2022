@@ -1,8 +1,72 @@
 # 接续记录
 
-## S10.d/e 原片上传完成
+## 2026-12-01 S10.d/e 原片上传完成
 
 - S10.d/e 已补原片完成处理、可选 HTTP 受理及隔离契约测试，生产队列和任务派发尚未装配。详见 [文件上传完成](upload/file-completion.md)。
+
+## 2026-10-30 M033已合并，M010矩阵及兼容修复
+
+- M033 [PR #234](https://github.com/makewheels/video-2022/pull/234)最终head `db7bfe4432db64315e6254ec0f3f4f2e8a47b933`的[CI41020464721](https://github.com/makewheels/video-2022/actions/runs/41020464721)实际12成功/2条件E2E跳过、Java787/0/0/0，Serverless API/来源/可重现构建和两种包冒烟成功。PR证据写入并回读后，15:38:53普通合并为`4ac865867a7d74847d7bc5686ae7744f57f9b783`，本地主干已快进、工作区干净。
+- 15:41同基线新建`fix-m010-catalog-contract-20261030`，先写[设计](video/search-category.md)，再补真实旧MVC/完整BSON。最终实际144组（公开列表94/搜索49/分类1，123原成功/21原错误）；可见性、字面正则、Unicode/NUL、重复参数、排序分页/溢出、类型/缺失/null和只读不变性均保留。
+- 生成器保留显式null及原BSON对象字段顺序；固定重放不带生成属性。Double按相同IEEE754位型比较两种canonical拼写，不混Integer/Long或负零；日期只在格式/窗口核验后归一。16:09最终生成1passed，16:12固定144组连既有公开列表/搜索一次Java15passed；新增清理保护及终版结果另记验证和本PR。
+- Python四文件只修源证据：重复String参数逗号拼接、Spring BSON字符串/CSV集合/Long日期、明确null和非法空嵌套。驱动Document转字符串不同于Fastjson，保留relaxed JSON/UTF16转义；极小Double两位规则以46组真实JDK结果对照全通过，未改共享user mapper/数值格式器、依赖或业务模型。
+- **本次实际**最终三个Python文件一次165passed/0skipped/1既有warning。另新进程在内存加载基线四个原文件，完整144组实际31failed/113passed，无error/skip；工作区没被还原，证明永久用例能击中修复。新Java清理入口包含AfterEach拒绝非test库，负例不接真实生产库。
+- 只用独享13905及随机命名Python测试库，禁止外部媒体签名；未验M011真实封面/云网络、各端、真实FC或生产流量。固定90项现7交付、剩余83；15:41/16:09/16:12是墙钟节点，不当作主动工时或用来外推其余83项工期。
+
+## 2026-10-30 M016已合并，M033旧云任务契约
+
+- M016 [PR #233](https://github.com/makewheels/video-2022/pull/233)最终head `62cce22312c55fa85f663ea64b7ac6c8d430a92c`的CI41015890893实际12成功/2条件E2E跳过，Java784/0/0/0，Serverless API/来源/可重现构建及两种包冒烟成功；证据写入PR并回读后，14:56:08正常合并为`684f4e5fa194895aa010255e5af4ca4fd64f32dd`。不把设计说成运行时或云平台已验。
+- 同基线新建`feat-m033-cloud-task-contract-20261030`，先写[契约设计](tasks/cloud-task-protocol.md)，只固定M033。三个真实旧Java测试产生163组：提交60、当前MVC回调69、legacy/MPS34；完整业务BSON含类型、未知字段/null/部分写入，调用时快照区分先保存后发送、PROCESSING先于登记及MPS查询租约。
+- CPU/GPU客户端只连真实回环HTTP，验证UTF8/Async/固定长度及拒绝/429/5xx/中断/重定向一次POST；旧CF发送仅在Hutool边界mock，MPS为mock SDK。规划/媒体登记/READY是显式mock，不偷称M034–M038实现或完整产物验收；旧MPS后台循环截在调度边界，无遗留线程。
+- 15:13三类生成实际3passed；为多键HTTP输入固定有序映射、避免JDK Map随机顺序后，仅回调重生成1passed。撤生成参数，三个新类及四类既有任务/恢复/封面回归**一次23passed/0skipped**，Checkstyle零违规，15:19结束；生成与重放是不同JVM，重叠不相加。本机无Python改动/全量重跑，最终head CI另记本PR。
+- 独享Mongo8.3.7 PID47376仅监听127.0.0.1:13905，四项连接属性明确为`video_m033_d00439ce_test`；新契约先检查test库名才清理，临时脚本/数据均在系统临时目录。HTTP服务器finally关闭；未接已有27017、生产库或收费函数，没有新增运行时/业务模型/资源/配置。
+- M033本机验证完成使固定台账6交付、剩余84（含1权限阻塞），不改分母、不据契约数量抬高25%粗估。14:56开分支/15:19固定重放只是墙钟节点，前置调查及后续文档/CI未逐项计时，不能外推剩余84项工期。
+
+## 2026-10-30 下午批次合并与M016设计
+
+- 用户要求继续至北京时间17:00，随后明确“分批merge，继续干”。此授权覆盖验证通过后的普通批次合并，不包含新增收费资源、RAM扩权、生产配置/切流或业务模型变更；旧记录中的逐批等待所有者合并不再作为本次执行限制。
+- 14:24:26按#232最终head `4a1ddd309d75ee075b22fc19a29e924df5d6cc26`核验CI40999329017（12成功/2条件E2E跳过，Python1616passed、Java784passed）后正常合并为`a78813b936b6e78180feacd62a9d1632cb8b135d`；本地master干净快进，新分支`feat-m016-task-recovery-20261030`。未据此宣称合并后部署或Python切流已通过。
+- M016交付[完整意图及恢复协议](tasks/task-acceptance-recovery.md)：固定真实taskId/attempt/字段、四类确认、原HTTP形状、每个deadline转换和崩溃出口；特别指出SUBMITTED先于付费调用，MPS另有独立30秒扫描，不能靠“没requestId”重发或只删除旧扫描。
+- 推荐完整意图先持久受理、活跃转换前建立托管deadline护栏、条件认领与后继可恢复才ACK。产品/有限保留窗口/费用及可能收件箱字段索引明确待M017证明/另行确认；仅文档，无新运行时/资源/数据修改。已有Java2项/进程模型7项未在本次重跑，文档/台账检查和当前head CI另记本PR。
+- 固定90项为5交付/1阻塞/84待做、剩余85；设计交付不把S12或M017–M023标完成，不据任务数提升粗估百分比。后续优先现有独立M033真实旧提交/回调/完整BSON契约，16:40起不再开新批次，收尾验证/普通合并/清理，不为时间点绕门禁。
+
+## 2026-10-30 合并#231并继续M027
+
+- 用户明确要求“merge继续做”。现场复核#231原head `73422dde`未变化、12项CI成功/2项E2E跳过，按仓库普通merge方式合并为`dec7a776b8d2678ed08b6ea02538244a26f68dd6`，本地master已干净快进。此前CI全量Python1531passed/Java783passed；不将旧head结果冒充后续master部署。
+- 新建`feat-m027-local-output-20261030`，仅推进M027；先记录[内部扫描登记设计](upload/local-output-registration.md)。源码确认无独立扫描HTTP，真实AfterSave登记边界作契约，完整finish/可靠副作用仍留M028，不新增假成功入口。
+- M027实现及本机验收已交付：真实Java69组完整前后BSON/调用顺序（含真实Mongo拒绝及部分插入），不带生成参数重放通过；最终Java相关8passed，Python新增85项，终版十文件一次合跑314passed/0skipped/3条既有依赖warning。Ruff/架构/500行/空白通过，完整CI与新PR结果后记。
+- 终审真实Fastjson1.2.83探针抓住嵌套对象HashMap顺序及UTF16差异，仅修侧车getter；249组实际对照通过，既有69例内强化乱序/32个同哈希键/代理对后重生成重放。独立进程停用顺序修正，固定完整BSON契约1failed（预期）；正常实现的终版8/314均已另行实际跑通，不把首轮通过当补验。
+- 已推送独立[PR #232](https://github.com/makewheels/video-2022/pull/232)，实现提交`e4127493f5bcd1b113e2514fcd00642f11fa66e6`；收尾只补文档链接，完整CI按最终head核验并追加PR正文，不沿用实现head或#231结果。新PR不自动合并。
+- 没有生产/收费云调用、新字段/索引或切流；只对已知对象读取错误保留可选侧车warn回退，坏JSON/未知编程错误上抛。固定台账降至剩余86项，不拆新编号；M028/M019仍待做。
+- 本轮10:37起现场调查，11:13只是首轮门禁；终审修正及相关Java最终重放至11:39:43，约63分钟墙钟（含依赖、构建、探针与等待），不是持续有效工时。后续文档/PR/CI等待另计，不能据单项外推90项工期。
+
+## 2026-10-30 固定任务台账及今日三项
+
+- 用户要求把剩余工作一次细化，不再不断追加字母层级，并授权今天先实现几项。既有remaining-work.md改为固定M001–M090：交付物、验收、实际依赖和状态；历史S阶段/PR证据不改号。
+- 现场确认master `1b4eeb20`、#229/#230均已合并；master CI40846984693/既有Java部署40846984740实际success，#230 Python1429passed/1warning；API/浏览器E2E为skipped。未据此宣称真实FC上线。
+- 今日范围M030订阅增删、M031通知列表/未读数、M032单条/全部已读。源码核对订阅同步写入和四个通知HTTP不依赖S12；sendNotification没有生产调用者，不凭旧清单新增通知生成/队列业务。
+- 起始工作区干净，分支`feat-migration-interactions-20261030`。三项普通能力/端口/Mongo和显式HTTP均已实现，共用原身份/同步日志，三个开关默认关闭；生产入口不改。
+- 真实旧MVC发现通知四路由未安装CheckToken，不能照旧清单猜成登录必需；按可选身份及null用户查询保留。User计数是Long，未新增int上限。通知缺失read为false、显式null反序列化失败，未读/批量已读只匹配BSON false，均按样本保留。
+- Java `InteractionHttpContractTest,SubscriptionReadHttpContractTest,NotificationServiceTest`实际16passed/0skipped；最终86组完整HTTP/BSON（订阅32/通知读26/通知写28）生成后再次从固定文件重放，Checkstyle通过。没有真实云调用。
+- Python新增102项；首轮与订阅读取/赞踩/评论/统一后端/架构共309项，307passed/2failed为两项夹具误选，修正后2项定向passed。终审又用固定Spring字节码和2组真实旧MVC样本抓住Python Unicode strip与Java trim差异，修复前2failed；抽取现有HLS的纯Java trim共用后，通知/HLS/架构最终121passed。批次重叠不相加，均0skipped、1条既有Starlette/httpx warning；不是本机全量。Ruff/500行通过。
+- 单项主动工时未独立采集，不按这批共享调查/契约工作反推每项工期。当前为工作分支隔离交付、未合并，完整CI/提交以本批PR当前head为准；真实FC/各端未跑，不迁库/切流/创建云资源。下一批优先M016/M017与M027，不扩大本轮三个任务。
+
+## 2026-10-29 S15.b.1 订阅读取隔离迁移
+
+- 应用户17:00前再交付一个小批次的要求，从已合并#229的master `162c6d37`新建`feat-subscription-read-http`。只迁移getStatus/getMySubscriptions，共用身份/日志周期；`subscription_reads=False`默认不安装，写订阅/通知及生产入口不变。
+- 真实Java2项/0skipped，26组HTTP和完整BSON黄金样本生成后再次固定文件重放。实测负skip按0、零/负limit不限条数、正limit封顶50、类型敏感匹配和重复参数；没有用PyMongo默认负limit替代旧行为。
+- Python新增29项，与赞踩、统一播放/观看装配和架构共108passed/0skipped/1既有warning；Ruff/Checkstyle/500行/空白门禁通过。逐请求确认完整用户/订阅BSON不变，读取失败记录异常而非返回未订阅；真实FC/全端仍未验。
+- 独立PR交付，不把上一批merge授权延伸到本批；当前head、CI及条件跳过项记录于本批PR。无迁库/切流/云资源变更，回退本批代码即可，不覆盖业务数据库。
+- #229已按用户要求正常合并为`162c6d37359ed7dd2c3a76da6124b39c8cffeb9e`，master CI40843192645实际success；部署最终结果未在此确认。
+
+## 2026-10-29 S15.a 视频赞踩隔离迁移
+
+- 按用户要求找到本机仓库并快进拉取master至`cbc02da7`，起始工作区干净；基线CI38928696025/部署38928696127实际success，没有在途重复PR。
+- 在`feat-video-reactions-http`分支实现视频like/dislike/getStatus普通用例、端口、现有Mongo适配及显式隔离装配。保留公开状态、登录先于绑定、重复参数逗号合并、ObjectId与字符串ID区别、整文档save和独立计数写入的原顺序/部分失败；默认/生产入口不变。
+- 实际旧Java12项/0skipped，含56组完整HTTP/BSON黄金样本，生成后再次固定文件重放通过；Python新增62项，与评论/统一播放观看装配/架构共180passed/0skipped/1既有warning。Ruff、Checkstyle、500行和空白门禁通过；只使用系统临时目录内独立loopback Mongo。
+- 实现提交`d2aea26b8f11b1cbf2c80f271c63ff7991b8d5bf`已推送[PR#229](https://github.com/makewheels/video-2022/pull/229)，[CI40841352861](https://github.com/makewheels/video-2022/actions/runs/40841352861)实际success；Linux完整Python1400passed/0skipped/1warning，来源/可重现包及其余必需检查通过，API/浏览器E2E按条件skipped。收尾文档当前head门禁继续查PR，未自行合并。
+- 未调用收费服务、写生产数据、配置云资源或切流。真实FC网络/冷热性能和各端仍未跑；S15.b–e尚未迁移。
+- 本阶段停点为可回退的独立PR，不继续扩大到订阅、通知、MD5或可靠任务。回退本阶段提交即可，不恢复数据库旧备份覆盖业务数据；后续按remaining-work.md依赖推进。
 
 ## 2026-10-16 收尾检查：S14评论读写已推送并合并
 
