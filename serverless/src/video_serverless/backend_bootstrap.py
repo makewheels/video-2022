@@ -9,6 +9,7 @@ from video_serverless.adapters.mongo_local_covers import MongoLocalCovers
 from video_serverless.adapters.mongo_local_transcodes import MongoLocalTranscodes
 from video_serverless.adapters.mongo_notifications import MongoNotifications
 from video_serverless.adapters.mongo_public_videos import MongoPublicVideos
+from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
 from video_serverless.adapters.mongo_subscription_reads import MongoSubscriptionReads
 from video_serverless.adapters.mongo_subscription_writes import MongoSubscriptionWrites
 from video_serverless.adapters.mongo_users import MongoUserReads
@@ -21,6 +22,7 @@ from video_serverless.business.local_covers import LocalCovers
 from video_serverless.business.local_transcodes import LocalTranscodes
 from video_serverless.business.notifications import Notifications
 from video_serverless.business.public_videos import PublicVideos
+from video_serverless.business.raw_file_completion import RawCompletionRequests
 from video_serverless.business.subscription_reads import Subscriptions
 from video_serverless.business.subscription_writes import SubscriptionWrites
 from video_serverless.business.video_reactions import VideoReactions
@@ -32,6 +34,7 @@ from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalC
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
 from video_serverless.public_video_application import PublicVideoApplication
+from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
 from video_serverless.routing_application import RoutingApplication
 from video_serverless.search_application import SearchApplication
 from video_serverless.subscription_application import SUBSCRIPTION_READ_METHODS, SubscriptionReadApplication
@@ -58,7 +61,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               creation_base_url=None, upload_objects=None, local_cover_access_base_url=None,
                               local_transcode_registration=False, public_comment_reads=False, comment_writes=False,
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
-                              notification_reads=False, notification_writes=False):
+                              notification_reads=False, notification_writes=False, raw_completion_queue=None):
     if local_transcode_registration and upload_objects is None:
         raise ValueError("Local transcode registration requires explicit object credentials")
     if local_cover_access_base_url is not None and (not local_cover_access_base_url or upload_objects is None):
@@ -134,6 +137,12 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                                                        lambda: datetime.now(UTC)), users.cycle)
         methods.update(COMMENT_WRITE_METHODS)
         protected.update(COMMENT_WRITE_METHODS)
+    raw_completion = None
+    if raw_completion_queue is not None:
+        raw_completion = RawCompletionApplication(
+            RawCompletionRequests(MongoRawFileCompletion(database_provider), raw_completion_queue), users.cycle)
+        methods[RAW_COMPLETION_PATH] = "GET"
+        protected.add(RAW_COMPLETION_PATH)
     reactions = None
     if video_reactions:
         reactions = VideoReactionApplication(VideoReactions(MongoVideoReactions(database_provider),
@@ -161,4 +170,4 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
-                              subscription_mutations, notifications)
+                              subscription_mutations, notifications, raw_completion)

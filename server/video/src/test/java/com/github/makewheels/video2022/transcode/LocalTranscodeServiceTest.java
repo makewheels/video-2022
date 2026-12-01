@@ -266,7 +266,7 @@ class LocalTranscodeServiceTest extends BaseIntegrationTest {
     void rawLocalUploadFinish_doesNotInvokeCloudMd5OrMediaProcessing() {
         Video video = createLocalVideo();
         rawFileService.onRawFileUploadFinish(video.getId());
-        verifyNoInteractions(md5CfService, aliyunMpsService, cloudFunctionTranscodeService);
+        verifyNoInteractions(aliyunMpsService, cloudFunctionTranscodeService);
         assertEquals(VideoStatus.PREPARE_TRANSCODING,
                 mongoTemplate.findById(video.getId(), Video.class).getStatus());
     }

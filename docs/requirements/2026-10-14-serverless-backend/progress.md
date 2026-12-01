@@ -1,5 +1,9 @@
 # 接续记录
 
+## 2026-12-01 S10.d/e 原片上传完成
+
+- S10.d/e 已补原片完成处理、可选 HTTP 受理及隔离契约测试，生产队列和任务派发尚未装配。详见 [文件上传完成](upload/file-completion.md)。
+
 ## 2026-10-30 M033已合并，M010矩阵及兼容修复
 
 - M033 [PR #234](https://github.com/makewheels/video-2022/pull/234)最终head `db7bfe4432db64315e6254ec0f3f4f2e8a47b933`的[CI41020464721](https://github.com/makewheels/video-2022/actions/runs/41020464721)实际12成功/2条件E2E跳过、Java787/0/0/0，Serverless API/来源/可重现构建和两种包冒烟成功。PR证据写入并回读后，15:38:53普通合并为`4ac865867a7d74847d7bc5686ae7744f57f9b783`，本地主干已快进、工作区干净。

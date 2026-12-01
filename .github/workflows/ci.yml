@@ -538,7 +538,7 @@ jobs:
 
   ios-tests:
     name: iOS 单元测试
-    runs-on: macos-14
+    runs-on: macos-latest
 
     steps:
       - uses: actions/checkout@v5

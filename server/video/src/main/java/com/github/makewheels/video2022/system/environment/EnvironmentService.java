@@ -25,9 +25,6 @@ public class EnvironmentService {
     @Value("${server.port}")
     private Integer serverPort;
 
-    @Value("${aliyun.cf.video-2022.get-oss-object-md5.url}")
-    private String aliyunCfUrlGetOssObjectMd5;
-
     public String getInternalBaseUrl() {
         return internalBaseUrl;
     }
@@ -72,9 +69,5 @@ public class EnvironmentService {
 
     public boolean isProductionEnv() {
         return environment.equals(Environment.PRODUCTION);
-    }
-
-    public String getAliyunCfUrlGetOssObjectMd5() {
-        return aliyunCfUrlGetOssObjectMd5;
     }
 }

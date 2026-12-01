@@ -199,7 +199,7 @@ class CommentWriteHttpContractTest extends BaseIntegrationTest {
                         }
                     }
                     cases.add(normalized(row, ids));
-                    verifyNoInteractions(ossVideoService, aliyunMpsService, cloudFunctionTranscodeService, md5CfService);
+                    verifyNoInteractions(ossVideoService, aliyunMpsService, cloudFunctionTranscodeService);
                 }
             }
             String serialized = JSON.toJSONString(cases, SerializerFeature.WriteMapNullValue, SerializerFeature.PrettyFormat);

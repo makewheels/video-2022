@@ -1,5 +1,16 @@
 # 变更日志
 
+<<<<<<< HEAD
+## Python 原片上传完成（S10.d/e）
+
+- 新增可选 HTTP 受理入口、OSS 流式 MD5、Mongo 去重链接和转码/截帧提交端口。生产异步受理与任务服务尚未装配。
+
+## refactor: 移除 MD5 云函数，后端改为流式计算（2026-11-25）
+
+- 删除 prod/dev `video-2022-*$get-oss-object-md5` 云函数及匿名 HTTP 触发器，公网扫描噪音归零。
+- `FileService.getMd5` 改为 OSS SDK 流式读取对象并用 Spring `DigestUtils` 计算；移除 `Md5CfService`、`Md5CloudFunction`、`FileMd5DTO` 与 FC URL 配置，AUTO 上传去重行为不变。
+- 删除 `Md5CfServiceTest`，新增 2 项 `getMd5` 单测；同步业务/测试/迁移审计文档。
+=======
 ## fix: [M010] 补列表搜索契约及旧BSON/参数兼容（2026-10-30）
 
 - 真实旧MVC固定144组公开列表/搜索/分类HTTP及完整BSON，覆盖字面正则、Unicode/NUL、可见性/分类、排序分页/溢出、类型/缺失/null；保留显式null、字段顺序和Double位型，不手写预期或抹平坏数据。
@@ -44,6 +55,7 @@
 - 新增普通Python赞踩能力、现有Mongo适配及显式隔离HTTP装配；保留旧身份/参数、toggle、整文档保存和独立计数失败顺序，默认/生产入口不变。
 - 56组真实旧HTTP/BSON黄金样本；本次实际Java12项、本机Python相关域180项、Ruff/Checkstyle/500行/空白门禁通过。实现提交CI完整Python1400项、Linux来源/可重现包和必需检查通过，API/浏览器E2E按条件skipped。
 - 真实FC和各端实机未跑，未自行合并或切流；收尾文档后的完整门禁以PR当前head为准。
+>>>>>>> origin/master
 
 ## feat: [S09.i] 09/14 IP查询与Mongo缓存适配（2026-10-16）
 

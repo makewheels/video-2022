@@ -1,6 +1,5 @@
 package com.github.makewheels.video2022;
 
-import com.github.makewheels.video2022.file.md5.Md5CfService;
 import com.github.makewheels.video2022.oss.service.OssDataService;
 import com.github.makewheels.video2022.oss.service.OssVideoService;
 import com.github.makewheels.video2022.transcode.aliyun.AliyunMpsService;
@@ -44,9 +43,6 @@ public abstract class BaseIntegrationTest {
 
     @MockitoBean
     protected IpService ipService;
-
-    @MockitoBean
-    protected Md5CfService md5CfService;
 
     @MockitoBean
     protected YoutubeService youtubeService;

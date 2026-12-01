@@ -11,8 +11,6 @@ import com.github.makewheels.video2022.file.access.FileAccessLogService;
 import com.github.makewheels.video2022.file.bean.File;
 import com.github.makewheels.video2022.file.constants.FileStatus;
 import com.github.makewheels.video2022.file.constants.FileType;
-import com.github.makewheels.video2022.file.md5.FileMd5DTO;
-import com.github.makewheels.video2022.file.md5.Md5CfService;
 import com.github.makewheels.video2022.oss.service.OssVideoService;
 import com.github.makewheels.video2022.springboot.exception.VideoException;
 import com.github.makewheels.video2022.system.context.Context;
@@ -26,8 +24,10 @@ import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.util.DigestUtils;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.Duration;
 import java.util.Date;
 import java.util.HashMap;
@@ -53,8 +53,6 @@ public class FileService {
     private FileAccessLogService fileAccessLogService;
     @Resource
     private FileAccessSignatureService fileAccessSignatureService;
-    @Resource
-    private Md5CfService md5CfService;
     @Resource
     private IdService idService;
 
@@ -205,11 +203,13 @@ public class FileService {
      * 获取文件的md5
      */
     public String getMd5(File file) {
-        FileMd5DTO fileMd5DTO = new FileMd5DTO();
-        fileMd5DTO.setFileId(file.getId());
-        fileMd5DTO.setKey(file.getKey());
-        md5CfService.getOssObjectMd5(fileMd5DTO);
-        return fileMd5DTO.getMd5();
+        OSSObject ossObject = ossVideoService.getObject(file.getKey());
+        try (InputStream inputStream = ossObject.getObjectContent()) {
+            return DigestUtils.md5DigestAsHex(inputStream);
+        } catch (IOException e) {
+            log.error(ExceptionUtils.getStackTrace(e));
+            throw new VideoException(ErrorCode.FAIL, "计算文件MD5失败，key = " + file.getKey());
+        }
     }
 
     /**

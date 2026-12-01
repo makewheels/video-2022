@@ -21,7 +21,7 @@
 | `video/VideoRepository`、`SearchController`、`CategoryController` | 可迁移 | Mongo regex、大小写、嵌套标签、visibility、sort/skip/limit 原样对应；避免迁移时换全文检索导致命中不同；查询索引和性能待测 |
 | `video/service/VideoDeleteService` | 条件待验 | 逐项删除 Mongo 关联和 OSS 文件，读取大量 TS，耗时随历史规模增长；分批和恢复需保持原完成语义，不能擅自把已完成响应改为“已排队”。保留共享原片引用保护和删除前事件快照 |
 | `file/FileController`、`FileService` | 必须改造 | STS 直传本身适配；`/file/access` 校验签名后 302 到 OSS，并 `CompletableFuture.runAsync` 写访问/费用；改为可靠入队或返回前完成，保持 302、原签名、费用事件一一对应 |
-| `file/md5/Md5CfService`、`Md5CloudFunction` | 条件待验 | 主服务同步调用已有哈希 FC；耗时不能留在要求快速返回的接口中。`Md5CloudFunction` 有 OSS 挂载路径依赖，应核实实际部署/调用版本，不能只看 Java 类认定可在新运行时直接读取挂载文件 |
+| `file/md5/Md5CfService`、`Md5CloudFunction`（2026-11-25 已移除） | 已处理 | 删除 MD5 云函数与匿名 HTTP 触发器；`FileService.getMd5` 改为 OSS SDK 流式读取计算。迁移到新运行时需以同等流式方式实现，不能把大对象同步读取留在要求快速返回的接口中 |
 | `watch/play/WatchController`、`WatchService` | 条件待验 | 主/子 m3u8 是文本，不是普通 JSON；历史 480p、TS、fMP4 init/audio、CODECS/HDR、私密权限与授权上下文必须保留；每段 302 的冷启动是播放连续性风险，不能只测首页 |
 | `watch/heartbeat`、`progress`、`watchhistory`、`playback` | 可迁移 | Mongo 持久化；保留两路 15 秒心跳、累计时长/暂停/退出和历史清理语义。`playback/exit` 接受 JSON 与 text/plain，须兼容 sendBeacon；页面还开着且暂停时也可能有请求，不等于闲置 |
 | `playlist/PlaylistController` 及 item/list 服务 | 可迁移 | 新建、编辑、删除、恢复、排序、分页和关联列表全部保留；并发写避免旧快照覆盖。客户端 API v1 的 item/id 语义也保留 |
