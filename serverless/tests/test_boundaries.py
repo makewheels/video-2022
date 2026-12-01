@@ -91,6 +91,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
             "video_serverless.comment_application",
             "video_serverless.comment_json",
             "video_serverless.comment_write_application",
+            "video_serverless.cloud_task_callback_application",
             "video_serverless.java_numbers",
             "video_serverless.upload_json",
             "video_serverless.profile_json",
