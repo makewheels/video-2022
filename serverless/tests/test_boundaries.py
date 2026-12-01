@@ -71,6 +71,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
         "viewing_application.py", "routing_application.py",
         "upload_application.py",
         "file_upload_application.py",
+        "raw_completion_application.py",
         "video_status_application.py",
         "local_cover_application.py",
         "local_transcode_application.py",
@@ -101,6 +102,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
             "video_serverless.routing_application", "urllib.parse",
             "video_serverless.upload_application", "video_serverless.upload_json",
             "video_serverless.file_upload_application",
+            "video_serverless.raw_completion_application",
             "video_serverless.video_status_application",
         })
     source = (ROOT / "request_cycle.py").read_text(encoding="utf-8")

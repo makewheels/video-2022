@@ -8,6 +8,7 @@ from video_serverless.adapters.mongo_cover_urls import MongoCoverUrls
 from video_serverless.adapters.mongo_local_covers import MongoLocalCovers
 from video_serverless.adapters.mongo_local_transcodes import MongoLocalTranscodes
 from video_serverless.adapters.mongo_public_videos import MongoPublicVideos
+from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
 from video_serverless.adapters.mongo_users import MongoUserReads
 from video_serverless.adapters.mongo_video_search import MongoVideoSearch
 from video_serverless.backend_application import BackendApplication
@@ -16,6 +17,7 @@ from video_serverless.business.comment_writes import CommentWrites
 from video_serverless.business.local_covers import LocalCovers
 from video_serverless.business.local_transcodes import LocalTranscodes
 from video_serverless.business.public_videos import PublicVideos
+from video_serverless.business.raw_file_completion import RawCompletionRequests
 from video_serverless.business.video_search import VideoSearch
 from video_serverless.comment_application import COMMENT_READ_METHODS, CommentReadApplication
 from video_serverless.comment_write_application import COMMENT_WRITE_METHODS, CommentWriteApplication
@@ -23,6 +25,7 @@ from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.public_video_application import PublicVideoApplication
+from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
 from video_serverless.routing_application import RoutingApplication
 from video_serverless.search_application import SearchApplication
 from video_serverless.upload_bootstrap import (
@@ -40,7 +43,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               worker, datacenter, avatar_objects=None,
                               playback_signature_secret=None, internal_base_url=None, ip_locations=None,
                               creation_base_url=None, upload_objects=None, local_cover_access_base_url=None,
-                              local_transcode_registration=False, public_comment_reads=False, comment_writes=False):
+                              local_transcode_registration=False, public_comment_reads=False, comment_writes=False,
+                              raw_completion_queue=None):
     if local_transcode_registration and upload_objects is None:
         raise ValueError("Local transcode registration requires explicit object credentials")
     if local_cover_access_base_url is not None and (not local_cover_access_base_url or upload_objects is None):
@@ -116,7 +120,13 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                                                        lambda: datetime.now(UTC)), users.cycle)
         methods.update(COMMENT_WRITE_METHODS)
         protected.update(COMMENT_WRITE_METHODS)
+    raw_completion = None
+    if raw_completion_queue is not None:
+        raw_completion = RawCompletionApplication(
+            RawCompletionRequests(MongoRawFileCompletion(database_provider), raw_completion_queue), users.cycle)
+        methods[RAW_COMPLETION_PATH] = "GET"
+        protected.add(RAW_COMPLETION_PATH)
     routing = RoutingApplication(methods, frozenset(protected), users.cycle)
     return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
-                              local_covers, local_transcodes, comments, writes)
+                              local_covers, local_transcodes, comments, writes, raw_completion)

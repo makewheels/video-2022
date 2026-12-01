@@ -1,0 +1,7 @@
+[
+  {"scenario":"missing-video","response":{"code":22,"message":"视频不存在","data":null}},
+  {"scenario":"ready-video","response":{"code":25,"message":"视频已就绪","data":null}},
+  {"scenario":"missing-file","response":{"code":31,"message":"文件不存在","data":null}},
+  {"scenario":"pending-file","response":{"code":32,"message":"文件未就绪","data":null}},
+  {"scenario":"accepted","response":{"code":0,"message":"success","data":null}}
+]

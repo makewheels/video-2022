@@ -19,3 +19,11 @@
 这仅完成S10.c凭证与文件确认子项；客户端直传、真实STS/OSS、完整端上传均未验。`/video/rawFileUploadFinish`仍未装配，必须先完成S12可靠受理/恢复，不能把请求返回前起线程当作可靠任务。MD5/AUTO去重及收费转码未执行。回退本批提交即可撤销显式隔离能力，无生产路由、配置或数据变更。
 
 本地实际Java9passed/0skipped及Checkstyle；Python完整1054passed/2项Windows符号链接权限未跑/0skipped，最终文件域25项定向passed。既有Starlette/oss2 warning不表示未通过；Linux必要CI另按精确提交核对。
+
+## S10.d/e 原片处理
+
+隔离装配显式传入 `raw_completion_queue` 后启用 GET `/video/rawFileUploadFinish`。通过原有登录、视频和文件状态校验后，将 videoId 交给队列受理，再返回成功。工作端调用 `RawFileCompletion.process(video_id)`，注入 MongoRawFileCompletion、OssRawObjects、任务提交与就绪回调端口及时间源。
+
+LOCAL 停在 PREPARE_TRANSCODING。AUTO 按 1 MiB 分块读取 OSS，查询未删除的同 MD5 原片，并校验旧原片对象、就绪视频和各已查到的转码记录及播放列表。命中时先保存两个链接，再删新对象、标记文件删除、置 READY 并回调。未命中先置 TRANSCODING，再提交转码，非 YouTube 视频另提交截帧。
+
+测试使用隔离 Mongo 和替代的外部服务。生产队列、工作端唤醒与恢复、转码和截帧服务及就绪回调的实际装配仍待 S12 等后续阶段验证。
