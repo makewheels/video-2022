@@ -14,3 +14,7 @@ class LaneState:
 class ReadinessStore(Protocol):
     def lanes(self, transcode_ids: tuple[str, ...]) -> tuple[LaneState, ...]: ...
     def update_status(self, video_id: str, status: str) -> None: ...
+
+
+class ConcurrentStatusChange(RuntimeError):
+    """The guarded scanner update lost to another writer or the video disappeared."""
