@@ -1,4 +1,3 @@
-import json
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -9,8 +8,7 @@ import pytest
 
 from video_serverless.adapters.mongo_cloud_tasks import MongoCloudMedia
 from video_serverless.business.cloud_task_submission import CPU, CloudTaskSubmission
-from video_serverless.cloud_task_callback_application import CALLBACK_PATH, CloudTaskCallbackApplication
-from video_serverless.ports.request_identity import RequestMetadata
+from video_serverless.cloud_task_callback_application import CALLBACK_PATH
 
 
 class Inbox:
@@ -51,10 +49,26 @@ def tasks():
 
 
 def callback(tasks, key, status="SUCCEEDED", **extra):
+    # 回调 HTTP 层由 S13.b（cloud_task_callback_application）统一承接，
+    # 这里直接驱动提交侧的收件箱状态，验证提交器自身的语义。
     row = tasks.inbox.get(key)
     body = dict(taskId=key, attemptId=row["attemptId"], status=status,
-                outputManifestKey=row["payloadSnapshot"]["outputDir"] + "/result.json")
-    return CloudTaskCallbackApplication(tasks, "test").handle(body | extra)
+                outputManifestKey=row["payloadSnapshot"]["outputDir"] + "/result.json") | extra
+    if row["attemptId"] != body["attemptId"] or row["status"] in {"SUCCEEDED", "FAILED", "DEAD"}:
+        return 200
+    if body["status"] == "FAILED":
+        tasks.failure(row, body.get("errorMessage"), body.get("retryable") not in (False, "false", "0"))
+        return 200
+    if body["status"] != "SUCCEEDED":
+        return 400
+    if body.get("outputManifestKey") != row["payloadSnapshot"]["outputDir"] + "/result.json":
+        return 400
+    claimed = tasks.inbox.change(row, dict(status="PROCESSING",
+                                           resultManifestKey=body["outputManifestKey"],
+                                           deadline=tasks.clock()))
+    if claimed:
+        tasks.register(claimed)
+    return 200
 
 
 def manifest(tasks, key, **extra):
@@ -189,16 +203,3 @@ def test_video_aggregation_guards_ready(statuses, expected):
     media.aggregate("v")
     match, update = collection.update_one.call_args.args
     assert "READY" in match["status"]["$nin"] and update == {"$set": {"status": expected}}
-
-
-@pytest.mark.parametrize(("content", "secret", "status", "code"), [
-    (b"{", "", 200, 1), (b"{}", "", 403, None), (b"{}", "test", 400, 0),
-    (b'{"taskId":"missing","attemptId":"a","status":"?"}', "test", 404, 0)])
-def test_callback_http_contract(tasks, content, secret, status, code):
-    request = RequestMetadata("POST", CALLBACK_PATH, "", "", (("X-Callback-Secret", secret),))
-    result = CloudTaskCallbackApplication(tasks, "test").dispatch(request, content).response
-    assert result.status == status
-    if code is None:
-        assert result.body == b""
-    else:
-        assert json.loads(result.body)["code"] == code

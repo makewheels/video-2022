@@ -55,3 +55,18 @@ class MongoOutputRegistration(MongoLocalTranscodes):
                 row["size"] = Int64(row["size"])
             saved.append(row)
         self._collection("tsFile").insert_many(saved, ordered=True)
+
+    def scan_covers(self, video_id):
+        rows = self._collection("cover").find({"videoId": video_id, "provider": "LOCAL_COVER"}).sort(
+            [("createTime", 1), ("_id", 1)])
+        for row in rows:
+            yield row | {"_id": _text(row["_id"]), "fileId": _text(row.get("fileId"))}
+
+    def finish_scanned_cover(self, video_id, cover, file, now):
+        self._collection("cover").update_one({"_id": _id(cover["_id"]), "status": {"$ne": "READY"}},
+                                             {"$set": {"status": "READY", "finishTime": now}})
+        self._collection("file").update_one({"_id": _id(file["_id"]), "videoId": video_id},
+                                            {"$set": {"fileStatus": "READY"}})
+
+    def attach_scanned_cover(self, video_id, cover_id):
+        self._collection("video").update_one({"_id": _id(video_id)}, {"$set": {"coverId": cover_id}})

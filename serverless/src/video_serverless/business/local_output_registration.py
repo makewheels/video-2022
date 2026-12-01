@@ -67,6 +67,10 @@ def _dimension(expected, actual):
     return expected == actual
 
 
+class InvalidLocalOutput(RuntimeError):
+    """An incomplete or inconsistent rendition can be revisited on a later scan."""
+
+
 @dataclass(frozen=True)
 class LocalOutputRegistration:
     store: RegistrationStore
@@ -84,7 +88,7 @@ class LocalOutputRegistration:
                     or _basename(key) != sidecar.text("playlistFilename")
                     or not _dimension(transcode.get("actualWidth"), sidecar.integer("width"))
                     or not _dimension(transcode.get("actualHeight"), sidecar.integer("height"))):
-                raise RuntimeError("本地输出媒体参数与任务不符")
+                raise InvalidLocalOutput("本地输出媒体参数与任务不符")
             transcode["actualWidth"] = sidecar.integer("width")
             transcode["actualHeight"] = sidecar.integer("height")
             transcode["actualFrameRate"] = sidecar.text("frameRate")
@@ -92,11 +96,15 @@ class LocalOutputRegistration:
             codecs = sidecar.text("hlsCodecs")
             if codecs is not None and (not codecs or any(char not in
                     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.," for char in codecs)):
-                raise RuntimeError("播放 codec 参数格式非法")
+                raise InvalidLocalOutput("播放 codec 参数格式非法")
             transcode["actualCodecs"] = codecs
         error = OutputValidation(self.objects).validate(key, OutputManifest(key))
         if error is not None:
-            raise RuntimeError(error)
+            raise InvalidLocalOutput(error)
+        self.persist(transcode)
+
+    def persist(self, transcode: dict) -> None:
+        """Register playlist and segments after the caller validates its own manifest."""
         video = self.store.video(transcode["videoId"])
         self._playlist(video, transcode)
         self._segments(video, transcode)

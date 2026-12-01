@@ -1,0 +1,257 @@
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from video_serverless.adapters.mps_job_query import MpsJobQuery
+from video_serverless.business.cloud_task_callback import CloudTaskCallback
+from video_serverless.cloud_task_callback_application import CloudTaskCallbackApplication
+from video_serverless.ports.local_output_registration import StoredOutput
+from video_serverless.ports.video_readiness import LaneState
+
+NOW = datetime(2026, 1, 1, tzinfo=UTC)
+PLAYLIST = "#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:2,\ns.ts\n#EXT-X-ENDLIST"
+
+
+class Store:
+    def __init__(self):
+        self.rows = {"fcTask": {}, "transcode": {}, "file": {}, "cover": {}, "tsFile": {},
+                     "video": {"v": {"_id": "v", "transcodeIds": ["a", "b"], "status": "TRANSCODING"}}}
+
+    def atomic(self, operation):
+        before = deepcopy(self.rows)
+        try:
+            return operation(self)
+        except Exception:
+            self.rows = before
+            raise
+
+    def due(self, now, limit):
+        return [deepcopy(t) for t in self.rows["fcTask"].values()
+                if t.get("readyPending") or t["status"] in ("PROCESSING", "SUBMITTED", "FALLBACK_PENDING")
+                and t["deadline"] <= now][:limit]
+
+    def get(self, collection, ident):
+        return deepcopy(self.rows[collection].get(ident))
+
+    def patch(self, collection, ident, fields):
+        self.rows[collection][ident].update(fields)
+
+    def lanes(self, ids):
+        return tuple(LaneState(r["provider"], r.get("currentProvider"), r["status"])
+                     for i, r in self.rows["transcode"].items() if i in ids)
+
+    def serialize_video(self, ident):
+        pass
+
+    def video(self, ident):
+        return self.get("video", ident)
+
+    def update_status(self, ident, status):
+        self.patch("video", ident, {"status": status})
+
+    def file_by_key(self, key):
+        return next((f for f in self.rows["file"].values() if f["key"] == key), None)
+
+    def save_file(self, document):
+        self.rows["file"][document["_id"]] = document
+
+    def segments(self, ident):
+        return [f for f in self.rows["tsFile"].values() if f["transcodeId"] == ident]
+
+    def segment(self, ident, index):
+        return next((f for f in self.segments(ident) if f["tsIndex"] == index), None)
+
+    def insert_segments(self, documents):
+        self.rows["tsFile"].update({f["_id"]: f for f in documents})
+
+    def save_transcode(self, doc):
+        self.patch("transcode", doc["_id"], doc)
+
+
+def body(ident):
+    return {"taskId": ident, "attemptId": "current", "status": "SUCCEEDED", "requestId": "req",
+            "outputManifestKey": ident + "/result.json"}
+
+
+@pytest.fixture
+def env():
+    db = Store()
+    manifests = {}
+    for i in ("a", "b"):
+        db.rows["fcTask"][i] = {"_id": i, "attemptId": "current", "operation": "TRANSCODE", "videoId": "v",
+                                "refId": i, "status": "SUBMITTED", "deadline": NOW, "payloadSnapshot": {"outputDir": i}}
+        db.rows["transcode"][i] = {"_id": i, "videoId": "v", "m3u8Key": i + "/p", "jobId": "job-" + i,
+                                   "status": "TRANSCODING", "provider": "ALIYUN_CLOUD_FUNCTION_TRANSCODE_CPU"}
+        manifests[i + "/result.json"] = {"taskId": i, "attemptId": "current", "operation": "TRANSCODE",
+                                         "schemaVersion": 1, "playlistKey": i + "/p"}
+    ready, logs, queries = [], [], []
+    def lookup(job):
+        queries.append(job)
+        return {"JobId": job, "State": "TranscodeSuccess" if job == "job-a" else "TranscodeFail", "Message": "broken"}
+
+    def metadata(key):
+        return StoredOutput(key, 3, "etag", "Standard", NOW)
+
+    objects = SimpleNamespace(metadata=metadata, list_outputs=lambda folder: [metadata(folder + "s.ts")],
+                              read_text=lambda key: PLAYLIST, signed_playlist=lambda key: PLAYLIST, size=lambda key: 3)
+    ids = iter(range(50))
+    service = CloudTaskCallback(db, objects, manifests.__getitem__,
+                                SimpleNamespace(long_id=lambda prefix: prefix + str(next(ids))), lambda: NOW,
+                                logs.append, ready.append, MpsJobQuery(lookup))
+    return SimpleNamespace(app=CloudTaskCallbackApplication(service), db=db, ready=ready, logs=logs, queries=queries,
+                           manifests=manifests)
+
+
+def test_partial_then_ready_and_late_failure(env):
+    app = env.app
+    assert app.callback(body("a")) == 200
+    assert env.db.video("v")["status"] == "TRANSCODING_PARTLY_COMPLETE"
+    assert not env.ready
+    assert app.callback(body("b")) == 200
+    assert env.db.video("v")["status"] == "READY"
+    before = deepcopy(env.db.rows)
+    for status in ("FAILED", "SUCCEEDED"):
+        assert app.callback(body("a") | {"status": status}) == 200
+    assert env.db.rows == before
+    assert env.ready == ["v"]
+    assert len(before["file"]) == len(before["tsFile"]) == 2
+    assert before["fcTask"]["a"]["fcRequestId"] == "req"
+
+
+def test_attempt_and_path_before_registration(env):
+    before = deepcopy(env.db.rows)
+    assert env.app.callback(body("a") | {"attemptId": "old", "status": "bad"}) == 200
+    assert any("old" in s for s in env.logs)
+    assert env.app.callback(body("a") | {"outputManifestKey": "b/result.json"}) == 400
+    assert env.app.callback(body("missing")) == 404
+    assert env.db.rows == before
+
+
+def test_registration_recovery_ignores_out_of_order_failure(env):
+    manifest = env.manifests["a/result.json"]
+    manifest["objects"] = [{"key": "outside", "size": 3}]
+    with pytest.raises(ValueError, match="manifest"):
+        env.app.callback(body("a"))
+    assert not env.db.rows["file"]
+    assert env.app.callback(body("a") | {"status": "FAILED"}) == 200
+    assert env.db.get("fcTask", "a")["status"] == "PROCESSING"
+    del manifest["objects"]
+    env.db.patch("fcTask", "a", {"deadline": NOW})
+    assert env.app.recover(1) == 1
+    assert env.db.get("fcTask", "a")["status"] == "SUCCEEDED"
+    assert env.queries == []
+
+
+def test_mps_success_and_dead(env):
+    env.db.patch("fcTask", "a", {"status": "FALLBACK_PENDING"})
+    assert env.app.callback(body("a")) == 200
+    assert env.app.recover() == 2
+    assert env.app.recover() == 0
+    assert env.db.get("transcode", "a")["status"] == "TranscodeSuccess"
+    assert env.db.get("fcTask", "b")["errorMessage"] == "broken"
+    assert env.db.get("fcTask", "b")["status"] == "DEAD"
+    assert env.db.get("transcode", "b")["status"] == "FAILED"
+    assert env.queries == ["job-a", "job-b"]
+
+
+def test_ready_protected_and_future_job_untouched(env):
+    env.db.update_status("v", "READY")
+    env.db.patch("fcTask", "a", {"deadline": NOW + timedelta(seconds=1)})
+    assert env.app.recover() == 1
+    assert env.db.video("v")["status"] == "READY"
+    assert env.ready == []
+    assert env.queries == ["job-b"]
+
+
+def test_cover_file_and_cover_record(env):
+    env.db.patch("fcTask", "a", {"operation": "COVER", "payloadSnapshot": {"outputDir": "a", "imageKey": "a/i"}})
+    env.db.rows["cover"]["a"] = {"fileId": "f", "videoId": "v", "status": "CREATED"}
+    env.db.rows["file"]["f"] = {}
+    env.manifests["a/result.json"].update(operation="COVER", imageKey="a/i")
+    assert env.app.callback(body("a")) == env.app.callback(body("a")) == 200
+    assert env.db.get("file", "f")["key"] == "a/i"
+    assert env.db.get("cover", "a")["status"] == "READY"
+    assert env.ready == []
+
+
+def test_mongo_concurrent_completion_and_notification_recovery(env, tmp_path):
+    import shutil
+    import socket
+    import subprocess
+    from concurrent.futures import ThreadPoolExecutor
+    from dataclasses import replace
+    from threading import Barrier
+
+    from pymongo import MongoClient
+
+    from video_serverless.adapters.mongo_cloud_task_callback import MongoCloudTaskCallbacks
+
+    binary = shutil.which("mongod")
+    if not binary:
+        pytest.skip("mongod unavailable")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    addr = f"127.0.0.1:{port}"
+    proc = subprocess.Popen([binary, "--dbpath", str(tmp_path), "--bind_ip", "127.0.0.1", "--port", str(port),
+                             "--replSet", "s13b", "--oplogSize", "32"], stdout=subprocess.DEVNULL)
+    try:
+        with MongoClient(addr, directConnection=True, serverSelectionTimeoutMS=10000) as admin:
+            admin.admin.command("replSetInitiate", {"_id": "s13b", "members": [{"_id": 0, "host": addr}]})
+        with MongoClient(addr, replicaSet="s13b", serverSelectionTimeoutMS=15000) as client:
+            db = client.completion
+            for name, rows in env.db.rows.items():
+                db.create_collection(name)
+                if rows:
+                    db[name].insert_many(list(rows.values()))
+            def unavailable(_):
+                raise ConnectionError("notification unavailable")
+
+            service = replace(env.app.callbacks, store=MongoCloudTaskCallbacks(db), on_ready=unavailable)
+            barrier = Barrier(2)
+            def complete(i):
+                barrier.wait(timeout=10)
+                try:
+                    return service.handle(body(i))
+                except ConnectionError:
+                    return "pending"
+
+            with ThreadPoolExecutor(2) as pool:
+                results = list(pool.map(complete, ("a", "b")))
+            assert set(results) == {200, "pending"}
+            assert db.video.find_one()["status"] == "READY"
+            assert db.tsFile.count_documents({}) == db.file.count_documents({}) == 2
+            assert db.fcTask.count_documents({"readyPending": True}) == 1
+            recovered = replace(service, clock=lambda: NOW + timedelta(minutes=5), on_ready=env.ready.append)
+            assert recovered.recover() == 1
+            assert recovered.recover() == 0
+            assert env.ready == ["v"]
+    finally:
+        proc.terminate()
+        proc.wait(timeout=20)
+
+
+def test_mps_response_after_callback_cannot_fail_completed_lane(env):
+    def lookup(job_id):
+        assert env.app.callback(body("a")) == 200
+        return {"JobId": job_id, "State": "TranscodeFail"}
+
+    from dataclasses import replace
+
+    service = replace(env.app.callbacks, jobs=MpsJobQuery(lookup))
+    assert service.recover(1) == 1
+    assert env.db.get("fcTask", "a")["status"] == "SUCCEEDED"
+    assert env.db.get("transcode", "a")["status"] == "FINISHED"
+
+
+def test_recovery_continues_after_bad_manifest(env):
+    env.db.patch("fcTask", "a", {"status": "PROCESSING", "resultManifestKey": "a/result.json"})
+    env.manifests["a/result.json"]["attemptId"] = "old"
+    with pytest.raises(ExceptionGroup):
+        env.app.recover()
+    assert env.db.get("fcTask", "a")["status"] == "PROCESSING"
+    assert env.db.get("fcTask", "a")["deadline"] > NOW
+    assert env.db.get("fcTask", "b")["status"] == "DEAD"
+    assert env.queries == ["job-b"]

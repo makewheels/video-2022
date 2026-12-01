@@ -29,6 +29,14 @@ class OssOutputRegistration(OssOutputObjects):
     def signed_playlist(self, key):
         return self._http_get(self._bucket.sign_url("GET", key, 600))
 
+    def cover_size(self, key):
+        from oss2.exceptions import NoSuchKey
+
+        try:
+            return self.size(key)
+        except NoSuchKey:
+            return None
+
     def metadata(self, key):
         result = self._bucket.get_object(key)
         if result is None:

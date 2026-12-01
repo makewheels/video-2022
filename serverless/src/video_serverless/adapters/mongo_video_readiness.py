@@ -20,3 +20,15 @@ class MongoVideoReadiness:
 
     def update_status(self, video_id, status):
         self._database_provider().video.update_one({"_id": _id(video_id)}, {"$set": {"status": status}})
+
+
+class MongoScanReadiness(MongoVideoReadiness):
+    def update_status(self, video_id, status):
+        from video_serverless.ports.video_readiness import ConcurrentStatusChange
+
+        videos = self._database_provider().video
+        result = videos.update_one({"_id": _id(video_id), "status": {"$nin": ["READY", status]}},
+                                   {"$set": {"status": status}})
+        if not result.modified_count:
+            row = videos.find_one({"_id": _id(video_id)}, {"status": 1})
+            raise ConcurrentStatusChange(row.get("status") if row else None)
