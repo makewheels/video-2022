@@ -38,8 +38,20 @@ class ShareLinks:
             raise ShareConflict("Could not allocate a unique share code")
         return existing
 
-    def resolve(self, code):
-        row = self.store.by_code(code)
+    def stats(self, code):
+        return self.store.by_code(code)
+
+    def resolve(self, code, referrer=None):
+        location = self._destination(self.store.by_code(code))
+        if location is not None:
+            try:
+                self.store.record_click(code, referrer)
+            except Exception:
+                # A failed analytics write must leave the resolved redirect usable.
+                pass
+        return location
+
+    def _destination(self, row):
         if row is None or row.get("status", "ACTIVE") != "ACTIVE":
             return None
         expiry = row.get("expiresAt")
