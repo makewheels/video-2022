@@ -27,6 +27,10 @@ class MongoShareLinks:
     def by_code(self, code):
         return self._collection().find_one({"shortCode": code})
 
+    def record_click(self, code, referrer):
+        self._collection().update_one(
+            {"shortCode": code}, {"$inc": {"clickCount": 1}, "$set": {"lastReferrer": referrer}})
+
     def for_creator(self, video_id, user_id):
         return self._collection().find_one({"videoId": video_id, "createdBy": user_id})
 

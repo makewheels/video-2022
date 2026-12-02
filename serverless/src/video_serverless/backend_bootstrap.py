@@ -15,6 +15,7 @@ from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileComp
 from video_serverless.adapters.mongo_share_links import MongoShareLinks
 from video_serverless.adapters.mongo_subscription_reads import MongoSubscriptionReads
 from video_serverless.adapters.mongo_subscription_writes import MongoSubscriptionWrites
+from video_serverless.adapters.mongo_traffic_statistics import MongoTrafficReads
 from video_serverless.adapters.mongo_users import MongoUserReads
 from video_serverless.adapters.mongo_video_reactions import MongoVideoReactions
 from video_serverless.adapters.mongo_video_search import MongoVideoSearch
@@ -31,6 +32,7 @@ from video_serverless.business.raw_file_completion import RawCompletionRequests
 from video_serverless.business.share_links import ShareLinks
 from video_serverless.business.subscription_reads import Subscriptions
 from video_serverless.business.subscription_writes import SubscriptionWrites
+from video_serverless.business.traffic_statistics import TrafficStatistics
 from video_serverless.business.video_reactions import VideoReactions
 from video_serverless.business.video_search import VideoSearch
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH
@@ -48,9 +50,10 @@ from video_serverless.public_video_application import PublicVideoApplication
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
 from video_serverless.routing_application import RoutingApplication
 from video_serverless.search_application import SearchApplication
-from video_serverless.share_application import CREATE, ShareApplication
+from video_serverless.share_application import CREATE, STATS, ShareApplication
 from video_serverless.subscription_application import SUBSCRIPTION_READ_METHODS, SubscriptionReadApplication
 from video_serverless.subscription_write_application import SUBSCRIPTION_WRITE_METHODS, SubscriptionWriteApplication
+from video_serverless.traffic_statistics_application import STATISTICS_METHODS, TrafficStatisticsApplication
 from video_serverless.upload_bootstrap import (
     build_file_upload_application,
     build_upload_application,
@@ -74,7 +77,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               local_transcode_registration=False, public_comment_reads=False, comment_writes=False,
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
-                              cloud_callback=None, share_links=False, playlist_crud=False, object_metadata=None):
+                              cloud_callback=None, share_links=False, playlist_crud=False,
+                              traffic_statistics=False, object_metadata=None):
     if local_transcode_registration and upload_objects is None:
         raise ValueError("Local transcode registration requires explicit object credentials")
     if local_cover_access_base_url is not None and (not local_cover_access_base_url or upload_objects is None):
@@ -185,12 +189,16 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     if share_links:
         shares = ShareApplication(ShareLinks(MongoShareLinks(database_provider), lambda: uuid4().hex[:8],
                                              lambda: datetime.now(UTC)), users.cycle)
-        methods[CREATE] = "GET"
+        methods.update({CREATE: "GET", STATS: "GET"})
     playlists = None
     if playlist_crud:
         playlists = PlaylistCrudApplication(MongoPlaylists(database_provider, display_timezone), users.cycle)
         methods.update(PLAYLIST_METHODS)
         protected.update(PLAYLIST_PROTECTED)
+    statistics = None
+    if traffic_statistics:
+        statistics = TrafficStatisticsApplication(TrafficStatistics(MongoTrafficReads(database_provider)), users.cycle)
+        methods.update(STATISTICS_METHODS)
     metadata = None if object_metadata is None else ObjectMetadataApplication(
         VideoObjectMetadata(MongoVideoStatus(database_provider), object_metadata), users.cycle.identities)
     routing = RoutingApplication(methods, frozenset(protected), users.cycle)
@@ -198,4 +206,4 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
                               subscription_mutations, notifications, raw_completion, playlists, shares,
-                              cloud_callback, object_metadata=metadata)
+                              cloud_callback, traffic_statistics=statistics, object_metadata=metadata)
