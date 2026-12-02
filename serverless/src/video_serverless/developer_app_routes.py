@@ -10,6 +10,7 @@ from uuid import uuid4
 from video_serverless.adapters.mongo_developer_apps import MongoLegacyApps, MongoOAuthApps
 from video_serverless.adapters.mongo_users import MongoUserReads
 from video_serverless.business.developer_apps import DeveloperApps
+from video_serverless.business.developer_webhooks import DeveloperWebhooks
 from video_serverless.business.request_identity import IdentityResolver
 from video_serverless.http import Response
 from video_serverless.ports.request_identity import RequestMetadata
@@ -34,13 +35,16 @@ def _body(request, strings=(), lists=()):
 class AppRoutes:
     apps: DeveloperApps
     users: IdentityResolver
+    webhooks: DeveloperWebhooks | None = None
 
     def dispatch(self, request, accounts):
         path, method = request.path, request.method
-        legacy = re.fullmatch(r"/developer/app/([^/]+)/(update|delete|regenerateSecret)", path)
+        legacy = re.fullmatch(r"/developer/app/([^/]+)/(update|delete|regenerateSecret|testWebhook)", path)
         methods = {"update": "PUT", "delete": "DELETE", "regenerateSecret": "POST"}
+        if self.webhooks is not None:
+            methods["testWebhook"] = "POST"
         if ((method, path) in {("POST", "/developer/app/create"), ("GET", "/developer/app/list")}
-                or legacy and method == methods[legacy[2]]):
+                or legacy and method == methods.get(legacy[2])):
             meta = RequestMetadata(method, path, path, "", tuple(request.headers.items()), tuple(request.query.items()))
             owner = self.users.resolve(meta).user_id
             if legacy is None:
@@ -48,6 +52,10 @@ class AppRoutes:
                     data = self.apps.create_legacy(owner, _body(request, ("appName",)))
                 else:
                     data = self.apps.list_legacy(owner)
+            elif legacy[2] == "testWebhook":
+                error = self.webhooks.test(owner, legacy[1])
+                return Response.json({"code": int(error is not None), "message": error or "Test webhook sent",
+                                      "data": None})
             elif method == "PUT":
                 data = self.apps.update_legacy(owner, legacy[1], _body(request, ("webhookUrl",), ("webhookEvents",)))
             elif method == "DELETE":
@@ -76,10 +84,11 @@ class AppRoutes:
         return Response.json({"code": 0, "message": "success", "data": data})
 
 
-def build_app_routes(database_provider, accounts):
+def build_app_routes(database_provider, accounts, webhook_post=None):
     database = database_provider()
     apps = DeveloperApps(MongoLegacyApps(database), MongoOAuthApps(database), accounts.clock,
                          lambda: uuid4().hex,
                          lambda: "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(32)),
                          accounts.bcrypt)
-    return AppRoutes(apps, IdentityResolver(MongoUserReads(database_provider)))
+    webhooks = DeveloperWebhooks(apps.legacy, accounts.clock, webhook_post) if webhook_post is not None else None
+    return AppRoutes(apps, IdentityResolver(MongoUserReads(database_provider)), webhooks)
