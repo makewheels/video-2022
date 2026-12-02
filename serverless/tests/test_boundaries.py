@@ -72,7 +72,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
         "playlist_application.py", "watch_log_application.py", "heartbeat_application.py", "playback_application.py",
         "viewing_application.py", "routing_application.py",
         "upload_application.py",
-        "file_upload_application.py",
+        "file_upload_application.py", "object_metadata_application.py",
         "raw_completion_application.py",
         "cloud_task_callback_application.py", "local_scan_application.py", "recovery_application.py",
         "video_status_application.py",
@@ -90,6 +90,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
         source = (ROOT / name).read_text(encoding="utf-8")
         assert not forbidden_imports(source, "video_serverless", PURE_STDLIB | {
             "re", "video_serverless.business", "video_serverless.http", "video_serverless.ports",
+            "video_serverless.object_metadata_application",
             "video_serverless.local_cover_application",
             "video_serverless.local_transcode_application",
             "video_serverless.comment_application",
