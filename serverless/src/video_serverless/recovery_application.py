@@ -15,4 +15,4 @@ class RecoveryApplication:
         return self.queue.recover(limit)
 
     def consume(self, task_id, attempt_id, delivery_count):
-        self.queue.consume(task_id, attempt_id, delivery_count, self.worker.process)
+        return self.queue.consume(task_id, attempt_id, delivery_count, self.worker.process)

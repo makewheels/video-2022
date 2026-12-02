@@ -59,6 +59,7 @@ class RawTaskQueue:
         if claimed:
             process(claimed["payloadSnapshot"]["videoId"])
             self.inbox.change(claimed, {"status": "SUCCEEDED", "finishTime": self.clock()})
+            return True
 
     def recover(self, limit=100):
         if limit < 1:

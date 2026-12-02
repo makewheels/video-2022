@@ -1,5 +1,10 @@
 # 接续记录
 
+## 2026-12-02 Python 集成装配与 FC 入口
+
+- 新增环境装配根与独立后端 FC handler。原片完成由 Mongo 收件箱受理、消费和恢复；AUTO 提交器接入 OSS、CPU/GPU 提交适配器，自建和既有云任务按各自存储处理回调与恢复；LOCAL 扫描由私有事件驱动。配置、开关与计数见 [Serverless README](../../../serverless/README.md)。
+- 已用假适配器验证装配、HTTP 和定时事件。真实 MPS 查询、封面 ACL、on_ready 副作用及生产定时器待接；真实 FC 提交、云端回调、OSS 与 Mongo 副本集联调未验。
+
 ## 2026-12-01 S10.d/e 原片上传完成
 
 - S10.d/e 已补原片完成处理、可选 HTTP 受理及隔离契约测试，生产队列和任务派发尚未装配。详见 [文件上传完成](upload/file-completion.md)。

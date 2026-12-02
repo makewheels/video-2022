@@ -153,7 +153,9 @@ class CloudTaskSubmission:
     def recover(self, limit=100):
         if limit < 1:
             raise ValueError("Positive scan limit required")
+        count = 0
         for row in self.inbox.due(self.clock(), limit):
+            count += 1
             status = row["status"]
             if status == "PROCESSING":
                 claimed = self.inbox.change(row, {"deadline": self.clock() + timedelta(minutes=5)})
@@ -168,6 +170,24 @@ class CloudTaskSubmission:
                     row = self.inbox.change(row, {"status": "CREATED", "deadline": self.clock()})
                 if row:
                     self.dispatch(row)
+
+        return count
+
+    def callback(self, row, body):
+        if row["attemptId"] != body["attemptId"] or row["status"] != "SUBMITTED":
+            return 200
+        if body["status"] == "FAILED":
+            self.failure(row, body.get("errorMessage") or "cloud task failed",
+                         body.get("retryable") not in (False, "false", "0"))
+        elif body["status"] == "SUCCEEDED" and (
+                body.get("outputManifestKey") == row["payloadSnapshot"]["outputDir"] + "/result.json"):
+            claimed = self.inbox.change(row, dict(status="PROCESSING", resultManifestKey=body["outputManifestKey"],
+                                                   deadline=self.clock() + timedelta(minutes=5)))
+            if claimed:
+                self.register(claimed)
+        else:
+            return 400
+        return 200
 
     def register(self, row):
         try:
