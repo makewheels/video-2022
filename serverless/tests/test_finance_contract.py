@@ -1,12 +1,11 @@
 """Cross-check the static finance contract without installing a billing path."""
 import json
 from datetime import datetime, timedelta
-from decimal import Decimal, ROUND_HALF_DOWN
+from decimal import ROUND_HALF_DOWN, Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
-
 
 DATA = json.loads((Path(__file__).parents[1] / "contracts/finance/cases.json").read_text())
 
