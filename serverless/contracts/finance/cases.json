@@ -1,0 +1,234 @@
+{
+  "timezone": "Asia/Shanghai",
+  "queryTime": "2026-03-02T12:00:00+08:00",
+  "users": [
+    "a",
+    "b",
+    "c"
+  ],
+  "fileAccessLogs": [
+    {
+      "input": {
+        "id": "late",
+        "videoId": "red",
+        "fileId": "file-red",
+        "userId": "a",
+        "size": 1,
+        "createTime": "2026-03-01T15:59:59.999Z"
+      },
+      "feeStatusAtQuery": "CREATED",
+      "expected": {
+        "accessId": "late",
+        "fileId": "file-red",
+        "videoId": "red",
+        "userId": "a",
+        "amount": "1",
+        "unitPrice": "0.00000000046566128731",
+        "feePrice": "0.00000000046566128731",
+        "billTime": "2026-03-01T15:59:59.999Z",
+        "localDate": "2026-03-01"
+      }
+    },
+    {
+      "input": {
+        "id": "midnight",
+        "videoId": "red",
+        "fileId": "file-red",
+        "userId": "a",
+        "size": -1,
+        "createTime": "2026-03-01T16:00:00Z"
+      },
+      "feeStatusAtQuery": "CREATED",
+      "expected": {
+        "accessId": "midnight",
+        "fileId": "file-red",
+        "videoId": "red",
+        "userId": "a",
+        "amount": "-1",
+        "unitPrice": "0.00000000023283064365",
+        "feePrice": "0.00000000023283064365",
+        "billTime": "2026-03-01T16:00:00Z",
+        "localDate": "2026-03-02"
+      }
+    },
+    {
+      "input": {
+        "id": "idle",
+        "videoId": "blue",
+        "fileId": "file-blue",
+        "userId": "a",
+        "size": 32212254,
+        "createTime": "2026-03-01T23:59:59.999Z"
+      },
+      "feeStatusAtQuery": "CREATED",
+      "expected": {
+        "accessId": "idle",
+        "fileId": "file-blue",
+        "videoId": "blue",
+        "userId": "a",
+        "amount": "32212254",
+        "unitPrice": "0.00000000023283064365",
+        "feePrice": "0.00749999983223728710",
+        "billTime": "2026-03-01T23:59:59.999Z",
+        "localDate": "2026-03-02"
+      }
+    },
+    {
+      "input": {
+        "id": "busy",
+        "videoId": "red",
+        "fileId": "file-red",
+        "userId": "a",
+        "size": 1,
+        "createTime": "2026-03-02T00:00:00Z"
+      },
+      "feeStatusAtQuery": "CREATED",
+      "expected": {
+        "accessId": "busy",
+        "fileId": "file-red",
+        "videoId": "red",
+        "userId": "a",
+        "amount": "1",
+        "unitPrice": "0.00000000046566128731",
+        "feePrice": "0.00000000046566128731",
+        "billTime": "2026-03-02T00:00:00Z",
+        "localDate": "2026-03-02"
+      }
+    },
+    {
+      "input": {
+        "id": "zero",
+        "videoId": "green",
+        "fileId": "file-green",
+        "userId": "b",
+        "size": 0,
+        "createTime": "2026-03-02T01:00:00Z"
+      },
+      "feeStatusAtQuery": "CREATED",
+      "expected": {
+        "accessId": "zero",
+        "fileId": "file-green",
+        "videoId": "green",
+        "userId": "b",
+        "amount": "0",
+        "unitPrice": "0.00000000046566128731",
+        "feePrice": "0.00000000000000000000",
+        "billTime": "2026-03-02T01:00:00Z",
+        "localDate": "2026-03-02"
+      }
+    },
+    {
+      "input": {
+        "id": "paid",
+        "videoId": "green",
+        "fileId": "file-green",
+        "userId": "b",
+        "size": 1073741824,
+        "createTime": "2026-03-02T01:00:00Z"
+      },
+      "feeStatusAtQuery": "CHARGED",
+      "expected": {
+        "accessId": "paid",
+        "fileId": "file-green",
+        "videoId": "green",
+        "userId": "b",
+        "amount": "1073741824",
+        "unitPrice": "0.00000000046566128731",
+        "feePrice": "0.50000000000242745344",
+        "billTime": "2026-03-02T01:00:00Z",
+        "localDate": "2026-03-02"
+      }
+    }
+  ],
+  "runs": [
+    {
+      "profile": "prod",
+      "start": "2026-03-01T00:00:00+08:00",
+      "end": "2026-03-02T00:00:00+08:00",
+      "expectedBills": [
+        {
+          "userId": "a",
+          "accessIds": [
+            "late"
+          ],
+          "feeCount": 1,
+          "originChargePrice": "0.00000000046566128731",
+          "roundDownPrice": "0.00000000046566128731",
+          "realChargePrice": "0.00"
+        }
+      ]
+    },
+    {
+      "profile": "dev",
+      "start": "2026-03-02T00:00:00+08:00",
+      "end": "2026-03-03T00:00:00+08:00",
+      "expectedBills": [
+        {
+          "userId": "a",
+          "accessIds": [
+            "midnight",
+            "idle",
+            "busy"
+          ],
+          "feeCount": 3,
+          "originChargePrice": "0.00750000053072921806",
+          "roundDownPrice": "0.00249999946927078194",
+          "realChargePrice": "0.01"
+        },
+        {
+          "userId": "b",
+          "accessIds": [
+            "zero"
+          ],
+          "feeCount": 1,
+          "originChargePrice": "0.00000000000000000000",
+          "roundDownPrice": "0.00000000000000000000",
+          "realChargePrice": "0.00"
+        }
+      ]
+    }
+  ],
+  "backfill": {
+    "collectedAt": "2026-03-04T10:00:00+08:00",
+    "ossAccessLog": {
+      "time": "2026-03-01T15:59:59.999Z"
+    },
+    "expectedFeeCountFromCollection": 0,
+    "replayedFileAccessLogId": "late",
+    "expectedOriginalLocalDate": "2026-03-01"
+  },
+  "persistedFeeCases": [
+    {
+      "feePrices": [
+        "0.00500000000000000000"
+      ],
+      "originChargePrice": "0.00500000000000000000",
+      "roundDownPrice": "0.00500000000000000000",
+      "realChargePrice": "0.00"
+    },
+    {
+      "feePrices": [
+        "0.00600000000000000000"
+      ],
+      "originChargePrice": "0.00600000000000000000",
+      "roundDownPrice": "0.00400000000000000000",
+      "realChargePrice": "0.00"
+    },
+    {
+      "feePrices": [
+        "0.00900000000000000000"
+      ],
+      "originChargePrice": "0.00900000000000000000",
+      "roundDownPrice": "0.00100000000000000000",
+      "realChargePrice": "0.01"
+    },
+    {
+      "feePrices": [
+        "-0.01500000000000000000"
+      ],
+      "originChargePrice": "0.01500000000000000000",
+      "roundDownPrice": "0.00500000000000000000",
+      "realChargePrice": "0.01"
+    }
+  ]
+}
