@@ -23,7 +23,7 @@ def backend(provider, enabled):
 
 def test_disabled_routes():
     with TestClient(create_user_asgi(backend(lambda: pytest.fail("unexpected database access"), False))) as client:
-        for path in ("/share/create", "/share/s/x", "/s/x"):
+        for path in ("/share/create", "/share/stats", "/share/s/x", "/s/x"):
             assert client.get(path).status_code == 404
 
 
@@ -84,3 +84,35 @@ def test_unique_code_collision_and_concurrent_pair(isolated_database):
         rows = list(pool.map(lambda _: links.create("race", "c"), range(24)))
     assert len({row["_id"] for row in rows}) == 1
     assert db.shareLink.count_documents({"videoId": "race"}) == 3
+
+
+def test_click_write_failure_still_redirects():
+    store = Mock()
+    store.by_code.return_value = {"videoId": "v1"}
+    store.record_click.side_effect = RuntimeError("write failed")
+    app = ShareApplication(ShareLinks(store, Mock(), Mock()), RequestCycle(Mock(), Mock(), lambda: 0))
+    with TestClient(create_user_asgi(app)) as client:
+        response = client.get("/s/legacy", headers={"Referer": "source"}, follow_redirects=False)
+    assert response.status_code == 302 and response.headers["Location"] == "/watch/v1"
+    store.record_click.assert_called_once_with("legacy", "source")
+
+
+def test_concurrent_clicks_and_stats(isolated_database):
+    db = isolated_database
+    db.shareLink.insert_one({"shortCode": "legacy", "videoId": "concurrent-clicks", "clickCount": Int64(7)})
+    app = backend(lambda: db, True)
+    with TestClient(create_user_asgi(app)) as client:
+        def click(i):
+            return client.get("/s/legacy", headers={"Referer": str(i)}, follow_redirects=False).status_code
+
+        def stats():
+            return client.get("/share/stats", params={"shortCode": "legacy"}).json()["data"]
+
+        with ThreadPoolExecutor(8) as pool:
+            assert list(pool.map(click, range(24))) == [302] * 24
+        row = stats()
+        assert row["clickCount"] == 31 and row["lastReferrer"] in {str(i) for i in range(24)}
+        assert client.get("/share/s/legacy", follow_redirects=False).status_code == 302
+        assert stats() == {**row, "clickCount": 32, "lastReferrer": None}
+        assert client.get("/share/stats?shortCode=missing").json() == {
+            "code": 1, "message": "分享链接不存在", "data": None}
