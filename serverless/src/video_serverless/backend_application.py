@@ -11,6 +11,7 @@ from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES, FileUpl
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
+from video_serverless.object_metadata_application import METADATA_PATH, ObjectMetadataApplication
 from video_serverless.playlist_application import PLAYLIST_ROUTES
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_CRUD_METHODS
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
@@ -60,10 +61,13 @@ class BackendApplication:
     app_versions: AppVersionApplication | None = None
     video_admin: VideoAdminApplication | None = None
     traffic_statistics: TrafficStatisticsApplication | None = None
+    object_metadata: ObjectMetadataApplication | None = None
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
         if self.app_versions is not None and request.path in APP_VERSION_METHODS:
             return self.app_versions.dispatch(request, body)
+        if self.object_metadata is not None and request.path == METADATA_PATH:
+            return self.object_metadata.dispatch(request)
         if self.cloud_callback is not None and request.path == CALLBACK_PATH:
             return self.cloud_callback.dispatch(request, body)
         if self.routing is not None and request.method == "OPTIONS" and request.path in self.routing.methods:
