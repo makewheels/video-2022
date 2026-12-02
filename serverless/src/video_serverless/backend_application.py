@@ -21,6 +21,7 @@ from video_serverless.search_application import SearchApplication
 from video_serverless.share_application import ShareApplication
 from video_serverless.subscription_application import SUBSCRIPTION_READ_METHODS, SubscriptionReadApplication
 from video_serverless.subscription_write_application import SUBSCRIPTION_WRITE_METHODS, SubscriptionWriteApplication
+from video_serverless.traffic_statistics_application import STATISTICS_METHODS, TrafficStatisticsApplication
 from video_serverless.upload_application import UploadApplication
 from video_serverless.user_application import UserApplication
 from video_serverless.video_reaction_application import VIDEO_REACTION_METHODS, VideoReactionApplication
@@ -52,11 +53,15 @@ class BackendApplication:
 
     cloud_callback: CloudTaskCallbackApplication | None = None
 
+    traffic_statistics: TrafficStatisticsApplication | None = None
+
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
         if self.cloud_callback is not None and request.path == CALLBACK_PATH:
             return self.cloud_callback.dispatch(request, body)
         if self.routing is not None and request.method == "OPTIONS" and request.path in self.routing.methods:
             return self.routing.options(request)
+        if self.traffic_statistics is not None and request.path in STATISTICS_METHODS:
+            return self.traffic_statistics.dispatch(request, body)
         if self.playlists is not None and request.path in PLAYLIST_CRUD_METHODS:
             return self.playlists.dispatch(request, body)
         if self.shares is not None and self.shares.matches(request.path):
