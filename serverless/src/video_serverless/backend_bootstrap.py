@@ -45,7 +45,7 @@ from video_serverless.public_video_application import PublicVideoApplication
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
 from video_serverless.routing_application import RoutingApplication
 from video_serverless.search_application import SearchApplication
-from video_serverless.share_application import CREATE, ShareApplication
+from video_serverless.share_application import CREATE, STATS, ShareApplication
 from video_serverless.subscription_application import SUBSCRIPTION_READ_METHODS, SubscriptionReadApplication
 from video_serverless.subscription_write_application import SUBSCRIPTION_WRITE_METHODS, SubscriptionWriteApplication
 from video_serverless.upload_bootstrap import (
@@ -182,7 +182,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     if share_links:
         shares = ShareApplication(ShareLinks(MongoShareLinks(database_provider), lambda: uuid4().hex[:8],
                                              lambda: datetime.now(UTC)), users.cycle)
-        methods[CREATE] = "GET"
+        methods.update({CREATE: "GET", STATS: "GET"})
     playlists = None
     if playlist_crud:
         playlists = PlaylistCrudApplication(MongoPlaylists(database_provider, display_timezone), users.cycle)
