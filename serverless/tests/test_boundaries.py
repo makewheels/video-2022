@@ -83,6 +83,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
         "video_reaction_application.py",
         "subscription_application.py",
         "subscription_write_application.py",
+        "playlist_crud_application.py",
         "notification_application.py",
         "share_application.py",
     ):
@@ -116,6 +117,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
             "video_serverless.video_reaction_application",
             "video_serverless.subscription_application",
             "video_serverless.subscription_write_application",
+            "video_serverless.playlist_crud_application", "video_serverless.user_responses",
             "video_serverless.notification_application",
             "video_serverless.share_application",
         } | ({"hmac", "json"} if name == "cloud_task_callback_application.py" else set()))
