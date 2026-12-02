@@ -9,6 +9,7 @@ from video_serverless.request_cycle import RequestCycle
 from video_serverless.user_application import UserBindingError, _parameter
 
 CREATE = "/share/create"
+STATS = "/share/stats"
 PREFIXES = ("/share/s/", "/s/")
 
 
@@ -18,20 +19,27 @@ class ShareApplication:
     cycle: RequestCycle
 
     def matches(self, path):
-        return path == CREATE or path.startswith(PREFIXES)
+        return path in {CREATE, STATS} or path.startswith(PREFIXES)
 
     def dispatch(self, request, body=b""):
         def handle(metadata, identity):
             if metadata.method not in {"GET", "HEAD"}:
                 raise UserBindingError("Request method is not supported")
-            if metadata.path != CREATE:
+            if metadata.path not in {CREATE, STATS}:
                 prefix = next((p for p in PREFIXES if metadata.path.startswith(p)), "")
                 code = metadata.path[len(prefix):]
-                location = self.links.resolve(code) if prefix and code and "/" not in code else None
+                location = None
+                if prefix and code and "/" not in code:
+                    location = self.links.resolve(code, metadata.first_header("Referer"))
                 return Response(302, b"", {"Location": location}) if location else Response(404, b"", {})
-            row = self.links.create(_parameter(metadata, "videoId"), identity.user_id)
+            if metadata.path == STATS:
+                row = self.links.stats(_parameter(metadata, "shortCode"))
+                error = (1, "分享链接不存在")
+            else:
+                row = self.links.create(_parameter(metadata, "videoId"), identity.user_id)
+                error = (22, "视频不存在")
             if row is None:
-                payload = {"code": 22, "message": "视频不存在", "data": None}
+                payload = {"code": error[0], "message": error[1], "data": None}
             else:
                 data = {key: row.get(key) for key in
                         ("videoId", "shortCode", "createdBy", "lastReferrer", "createTime")}
