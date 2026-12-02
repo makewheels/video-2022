@@ -20,12 +20,14 @@ from video_serverless.adapters.mongo_users import MongoUserReads
 from video_serverless.adapters.mongo_video_admin import MongoVideoAdmin
 from video_serverless.adapters.mongo_video_reactions import MongoVideoReactions
 from video_serverless.adapters.mongo_video_search import MongoVideoSearch
+from video_serverless.adapters.mongo_video_status import MongoVideoStatus
 from video_serverless.backend_application import BackendApplication
 from video_serverless.business.comment_reads import Comments
 from video_serverless.business.comment_writes import CommentWrites
 from video_serverless.business.local_covers import LocalCovers
 from video_serverless.business.local_transcodes import LocalTranscodes
 from video_serverless.business.notifications import Notifications
+from video_serverless.business.object_metadata import VideoObjectMetadata
 from video_serverless.business.public_videos import PublicVideos
 from video_serverless.business.raw_file_completion import RawCompletionRequests
 from video_serverless.business.share_links import ShareLinks
@@ -42,6 +44,7 @@ from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
+from video_serverless.object_metadata_application import ObjectMetadataApplication
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_METHODS
 from video_serverless.playlist_crud_application import PROTECTED as PLAYLIST_PROTECTED
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
@@ -79,7 +82,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
                               cloud_callback=None, share_links=False, playlist_crud=False,
-                              traffic_statistics=False, video_admin=False):
+traffic_statistics=False, object_metadata=None, video_admin=False):
     if local_transcode_registration and upload_objects is None:
         raise ValueError("Local transcode registration requires explicit object credentials")
     if local_cover_access_base_url is not None and (not local_cover_access_base_url or upload_objects is None):
@@ -208,9 +211,11 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     if traffic_statistics:
         statistics = TrafficStatisticsApplication(TrafficStatistics(MongoTrafficReads(database_provider)), users.cycle)
         methods.update(STATISTICS_METHODS)
+    metadata = None if object_metadata is None else ObjectMetadataApplication(
+        VideoObjectMetadata(MongoVideoStatus(database_provider), object_metadata), users.cycle.identities)
     routing = RoutingApplication(methods, frozenset(protected), users.cycle)
     return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
                               subscription_mutations, notifications, raw_completion, playlists, shares,
-                              cloud_callback, traffic_statistics=statistics, video_admin=admin)
+cloud_callback, traffic_statistics=statistics, object_metadata=metadata, video_admin=admin)
