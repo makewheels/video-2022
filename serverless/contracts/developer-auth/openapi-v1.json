@@ -1,0 +1,1635 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/v1/users/me",
+    "source": "ApiUserController.getCurrentUser",
+    "success": {
+      "request": {
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "user-example",
+            "phone": "000****0000",
+            "registerChannel": null,
+            "createTime": "2024-01-02T03:04:05.000Z",
+            "updateTime": "2024-01-02T03:04:05.000Z",
+            "token": null,
+            "nickname": null,
+            "avatarFileId": null,
+            "avatarUrl": null,
+            "bannerUrl": null,
+            "bio": null,
+            "subscriberCount": null,
+            "videoCount": null
+          }
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {},
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/users/{userId}",
+    "source": "ApiUserController.getUser",
+    "success": {
+      "request": {
+        "path": {
+          "userId": "user-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "user-example",
+            "nickname": null,
+            "avatarUrl": null,
+            "bannerUrl": null,
+            "bio": null,
+            "subscriberCount": null,
+            "videoCount": null
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "userId": "user-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "unknownAccess": {
+      "condition": "accessToken 无记录或已经过期",
+      "request": {
+        "path": {
+          "userId": "user-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Invalid or expired access token"
+        }
+      }
+    },
+    "inactiveApp": {
+      "condition": "token 有效，关联应用状态为 suspended",
+      "request": {
+        "path": {
+          "userId": "user-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "code": 403,
+          "message": "OAuth application is not active"
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/videos",
+    "source": "ApiVideoController.createVideo",
+    "success": {
+      "request": {
+        "json": {
+          "rawFilename": "sample.mp4",
+          "size": 1024,
+          "videoType": "USER_UPLOAD",
+          "ttl": "PERMANENT"
+        },
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "fileId": "file-example",
+            "videoId": "video-example",
+            "watchId": "watch-example",
+            "watchUrl": "https://example.invalid/w",
+            "shortUrl": "https://example.invalid/s"
+          }
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "json": {
+          "rawFilename": "sample.mp4",
+          "size": 1024,
+          "videoType": "USER_UPLOAD",
+          "ttl": "PERMANENT"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "json": {
+          "rawFilename": "sample.mp4",
+          "size": 1024,
+          "videoType": "USER_UPLOAD",
+          "ttl": "PERMANENT"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/videos",
+    "source": "ApiVideoController.listVideos",
+    "success": {
+      "request": {
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "list": [],
+            "total": 0
+          }
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {},
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/videos/{videoId}",
+    "source": "ApiVideoController.getVideo",
+    "success": {
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "video-example",
+            "userId": "user-example",
+            "watchCount": null,
+            "duration": null,
+            "coverUrl": null,
+            "watchId": null,
+            "watchUrl": null,
+            "shortUrl": null,
+            "title": "Example",
+            "description": "Example",
+            "type": "USER_UPLOAD",
+            "status": "READY",
+            "visibility": "PUBLIC",
+            "tags": [],
+            "category": null,
+            "uploaderName": null,
+            "uploaderAvatarUrl": null,
+            "uploaderId": null,
+            "createTime": "2024-01-02T03:04:05.000Z",
+            "createTimeString": "2024-01-02 03:04:05",
+            "youtubePublishTime": null,
+            "youtubePublishTimeString": null
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    }
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/videos/{videoId}",
+    "source": "ApiVideoController.updateVideo",
+    "success": {
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "json": {
+          "title": "Example",
+          "description": "Example",
+          "visibility": "PUBLIC",
+          "tags": [],
+          "category": null
+        },
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "video-example",
+            "uploaderId": "user-example",
+            "ownerId": "user-example",
+            "title": "Example",
+            "description": "Example",
+            "tags": [],
+            "category": null,
+            "visibility": "PUBLIC",
+            "videoType": "USER_UPLOAD",
+            "provider": "ALIYUN_OSS",
+            "status": "READY",
+            "transcodeMode": null,
+            "rawFileId": null,
+            "coverId": null,
+            "apiAppId": null,
+            "transcodeIds": null,
+            "youTube": null,
+            "mediaInfo": null,
+            "storageStatus": null,
+            "watch": null,
+            "link": null,
+            "likeCount": 0,
+            "dislikeCount": null,
+            "commentCount": null,
+            "createTime": "2024-01-02T03:04:05.000Z",
+            "updateTime": "2024-01-02T03:04:05.000Z"
+          }
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "json": {
+          "title": "Example",
+          "description": "Example",
+          "visibility": "PUBLIC",
+          "tags": [],
+          "category": null
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "json": {
+          "title": "Example",
+          "description": "Example",
+          "visibility": "PUBLIC",
+          "tags": [],
+          "category": null
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/videos/{videoId}",
+    "source": "ApiVideoController.deleteVideo",
+    "success": {
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": null
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/videos/{videoId}/upload-credentials",
+    "source": "ApiVideoController.getUploadCredentials",
+    "success": {
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "bucket": "fixture-bucket",
+            "key": "fixture-key",
+            "endpoint": "fixture-endpoint",
+            "accessKeyId": "fixture-accessKeyId",
+            "secretKey": "fixture-secretKey",
+            "sessionToken": "fixture-sessionToken",
+            "expiration": "2024-01-02T04:04:05Z",
+            "provider": "ALIYUN_OSS"
+          }
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/videos/{videoId}/upload-complete",
+    "source": "ApiVideoController.uploadComplete",
+    "success": {
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": null
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/videos/{videoId}/transcode",
+    "source": "ApiVideoController.getTranscodeStatus",
+    "success": {
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": []
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/videos/{videoId}/play",
+    "source": "ApiVideoController.getPlayUrl",
+    "success": {
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "videoId": "video-example",
+            "status": "READY",
+            "watchId": "watch-example",
+            "watchUrl": "https://example.invalid/w",
+            "shortUrl": "https://example.invalid/s"
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/videos/{videoId}/comments",
+    "source": "ApiCommentController.getComments",
+    "success": {
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "list": [],
+            "total": 0,
+            "totalPages": 0,
+            "currentPage": 0,
+            "pageSize": 20
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/videos/{videoId}/comments",
+    "source": "ApiCommentController.addComment",
+    "success": {
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "json": {
+          "content": "Example",
+          "parentId": null
+        },
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "comment-example",
+            "videoId": "video-example",
+            "userId": "user-example",
+            "userPhone": null,
+            "userNickname": null,
+            "userAvatarUrl": null,
+            "content": "Example",
+            "parentId": null,
+            "replyToUserId": null,
+            "replyToUserPhone": null,
+            "replyToUserNickname": null,
+            "likeCount": 0,
+            "replyCount": 0,
+            "createTime": "2024-01-02T03:04:05.000Z",
+            "updateTime": "2024-01-02T03:04:05.000Z"
+          }
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "json": {
+          "content": "Example",
+          "parentId": null
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "path": {
+          "videoId": "video-example"
+        },
+        "json": {
+          "content": "Example",
+          "parentId": null
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/comments/{commentId}",
+    "source": "ApiCommentController.deleteComment",
+    "success": {
+      "request": {
+        "path": {
+          "commentId": "comment-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": null
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "commentId": "comment-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "path": {
+          "commentId": "comment-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/playlists",
+    "source": "ApiPlaylistController.createPlaylist",
+    "success": {
+      "request": {
+        "json": {
+          "title": "Example",
+          "description": "Example"
+        },
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "playlist-example",
+            "title": "Example",
+            "description": "Example",
+            "ownerId": "user-example",
+            "visibility": "PUBLIC",
+            "deleted": false,
+            "createTime": "2024-01-02T03:04:05.000Z",
+            "updateTime": "2024-01-02T03:04:05.000Z",
+            "videoList": null
+          }
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "json": {
+          "title": "Example",
+          "description": "Example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "json": {
+          "title": "Example",
+          "description": "Example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/playlists",
+    "source": "ApiPlaylistController.listPlaylists",
+    "success": {
+      "request": {
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": []
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {},
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/playlists/{id}",
+    "source": "ApiPlaylistController.getPlaylist",
+    "success": {
+      "request": {
+        "path": {
+          "id": "playlist-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "playlist-example",
+            "title": "Example",
+            "description": "Example",
+            "ownerId": "user-example",
+            "visibility": "PUBLIC",
+            "deleted": false,
+            "createTime": "2024-01-02T03:04:05.000Z",
+            "updateTime": "2024-01-02T03:04:05.000Z",
+            "videoList": null
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "id": "playlist-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    }
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/playlists/{id}",
+    "source": "ApiPlaylistController.updatePlaylist",
+    "success": {
+      "request": {
+        "path": {
+          "id": "playlist-example"
+        },
+        "json": {
+          "title": "Example",
+          "description": "Example"
+        },
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "playlist-example",
+            "title": "Example",
+            "description": "Example",
+            "ownerId": "user-example",
+            "visibility": "PUBLIC",
+            "deleted": false,
+            "createTime": "2024-01-02T03:04:05.000Z",
+            "updateTime": "2024-01-02T03:04:05.000Z",
+            "videoList": null
+          }
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "id": "playlist-example"
+        },
+        "json": {
+          "title": "Example",
+          "description": "Example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "path": {
+          "id": "playlist-example"
+        },
+        "json": {
+          "title": "Example",
+          "description": "Example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/playlists/{id}",
+    "source": "ApiPlaylistController.deletePlaylist",
+    "success": {
+      "request": {
+        "path": {
+          "id": "playlist-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": null
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "id": "playlist-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "path": {
+          "id": "playlist-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/playlists/{id}/items",
+    "source": "ApiPlaylistController.addItem",
+    "success": {
+      "request": {
+        "path": {
+          "id": "playlist-example"
+        },
+        "json": {
+          "videoId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "playlist-example",
+            "title": "Example",
+            "description": "Example",
+            "ownerId": "user-example",
+            "visibility": "PUBLIC",
+            "deleted": false,
+            "createTime": "2024-01-02T03:04:05.000Z",
+            "updateTime": "2024-01-02T03:04:05.000Z",
+            "videoList": [
+              {
+                "playItemId": "item-example",
+                "videoId": "video-example"
+              }
+            ]
+          }
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "id": "playlist-example"
+        },
+        "json": {
+          "videoId": "video-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "path": {
+          "id": "playlist-example"
+        },
+        "json": {
+          "videoId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/playlists/{id}/items/{itemId}",
+    "source": "ApiPlaylistController.removeItem",
+    "success": {
+      "request": {
+        "path": {
+          "id": "playlist-example",
+          "itemId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": null
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "id": "playlist-example",
+          "itemId": "video-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "path": {
+          "id": "playlist-example",
+          "itemId": "video-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/notifications",
+    "source": "ApiNotificationController.getNotifications",
+    "success": {
+      "request": {
+        "headers": {
+          "Authorization": "Bearer 55555555555555555555555555555555"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "list": [],
+            "total": 0,
+            "totalPages": 0,
+            "currentPage": 0,
+            "pageSize": 20
+          }
+        }
+      },
+      "precondition": {
+        "appId": "oauth-app-example",
+        "accessToken": "55555555555555555555555555555555",
+        "userId": "user-example",
+        "scopes": []
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {},
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    },
+    "appOnlyFailure": {
+      "condition": "有效 client_credentials token，userId 为 null",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 15,
+          "message": "用户未登录",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/webhooks",
+    "source": "ApiWebhookController.registerWebhook",
+    "success": {
+      "request": {
+        "json": {
+          "url": "https://example.invalid/hook",
+          "events": [
+            "video.ready"
+          ]
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "hook-example",
+            "appId": "oauth-app-example",
+            "url": "https://example.invalid/hook",
+            "events": [
+              "video.ready"
+            ],
+            "secret": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "status": "active",
+            "createTime": "2024-01-02T03:04:05.000Z",
+            "updateTime": "2024-01-02T03:04:05.000Z"
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "json": {
+          "url": "https://example.invalid/hook",
+          "events": [
+            "video.ready"
+          ]
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/webhooks",
+    "source": "ApiWebhookController.listWebhooks",
+    "success": {
+      "request": {
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": []
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {},
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/webhooks/{id}",
+    "source": "ApiWebhookController.deleteWebhook",
+    "success": {
+      "request": {
+        "path": {
+          "id": "hook-example"
+        },
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": null
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "id": "hook-example"
+        }
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/rateLimit/status",
+    "source": "RateLimitController.status",
+    "success": {
+      "request": {
+        "headers": {
+          "Authorization": "Bearer 11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "allowed": true,
+            "minuteLimit": 60,
+            "minuteRemaining": 60,
+            "resetTime": 1704164705,
+            "dayLimit": 10000,
+            "dayRemaining": 10000,
+            "retryAfter": 0
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {},
+      "response": {
+        "status": 401,
+        "body": {
+          "code": 401,
+          "message": "Missing or invalid Authorization header"
+        }
+      }
+    }
+  }
+]
