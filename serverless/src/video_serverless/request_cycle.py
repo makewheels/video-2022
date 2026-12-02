@@ -3,8 +3,10 @@
 from dataclasses import dataclass, field
 from typing import Callable, Literal
 
+from video_serverless.business.rate_limit import check_limit
 from video_serverless.business.request_identity import IdentityResolver
 from video_serverless.http import Response
+from video_serverless.ports.rate_limit import RateLimitStore
 from video_serverless.ports.request_identity import RequestMetadata, ResolvedIdentity
 from video_serverless.ports.request_journal import RequestJournal, RequestJournalEntry
 
@@ -33,21 +35,40 @@ class RequestCycle:
     clock_ms: Callable[[], int]
     error_response: Callable[[Exception], Response] = unknown_error_response
 
+    rate_limits: RateLimitStore | None = None
+
     def run(self, request: RequestMetadata, handler: Callable[[RequestMetadata, ResolvedIdentity], Response],
-            *, protected: bool = False) -> CycleResult:
+            *, protected: bool = False, client_id: str | None = None) -> CycleResult:
+        headers = {}
         try:
+            if self.rate_limits is not None and (request.path == "/api/v1" or request.path.startswith("/api/v1/")):
+                decision = check_limit(self.rate_limits, request, client_id)
+                headers = {
+                    "X-RateLimit-Limit": str(decision.minute_limit),
+                    "X-RateLimit-Remaining": str(decision.minute_remaining),
+                    "X-RateLimit-Reset": str(decision.reset),
+                    "X-RateLimit-Daily-Limit": str(decision.day_limit),
+                    "X-RateLimit-Daily-Remaining": str(decision.day_remaining),
+                }
+                if decision.retry_after:
+                    denied = Response.json({"error": "rate_limit_exceeded", "message": "请求频率超限",
+                                            "retryAfter": decision.retry_after}, 429)
+                    headers.update({"Content-Type": "application/json;charset=UTF-8",
+                                    "Retry-After": str(decision.retry_after)})
+                    return CycleResult(Response(429, denied.body, headers), "not_started")
             identity = self.identities.resolve(request)
             # Legacy CheckToken performs a second lookup, without replacing PutToken's identity.
             if protected and self.identities.resolve(request).user is None:
-                return CycleResult(_unauthorized(), "not_started")
+                return CycleResult(_unauthorized().with_headers(headers), "not_started")
         except Exception as error:
-            return CycleResult(self.error_response(error), "not_started")
+            return CycleResult(self.error_response(error).with_headers(headers), "not_started")
 
         started = self.clock_ms()
         try:
             response = handler(request, identity)
         except Exception as error:
             response = self.error_response(error)
+        response = response.with_headers(headers)
         ended = self.clock_ms()
         if request.path in {"/file/access", "/heartbeat/add"}:
             return CycleResult(response, "skipped")

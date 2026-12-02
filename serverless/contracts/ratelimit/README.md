@@ -42,3 +42,9 @@
 ## 复用样本
 
 每个用例独立。source 表示命中过滤器的键来源，config 为查询结果（IP 不查询）。tokensBefore 是上次补充后的两个余额，null 表示本次新建满桶。elapsedSeconds 为至本次检查的单调时钟间隔，检查期间冻结两种时钟。wallEpochSeconds 是检查当时的墙钟。expected.headers 仅列过滤器产生的头，放行用 chain=true 表示下游接管。拒绝样本给出最终 HTTP 状态、内容类型和解码后的 JSON 对象。M054 再接入共享限流和多实例并发验证。
+
+## M054 · 可选共享限流
+
+装配方构造 `MongoRateLimitStore(database_provider)`，显式调用一次 `ensure_ttl_index()`，并将适配器作为 `rate_limits` 传给 `RequestCycle`。已解析的 OAuth clientId 可通过 `run(..., client_id=...)` 传入。默认请求链不启用限流。
+
+新集合 `rateLimitBucket` 以原始键作唯一 _id，可能包含认证凭据，访问权限应与凭据存储一致。每次检查用一次 MongoDB 单文档更新管道创建或更新桶，返回本次扣费后的状态。所有实例使用数据库的毫秒时钟，余额保留不足一个令牌的部分。应用配额从 `rateLimitConfig` 查询。TTL 的 expiresAt 取两个桶都回满的最早时刻，后台清理可以延迟。即使文档尚未清理，请求也会按经过时间补充。旧 Java 的 `rateLimitRecord` 快照不参与共享扣减。
