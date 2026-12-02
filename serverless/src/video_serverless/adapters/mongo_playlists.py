@@ -39,11 +39,11 @@ class MongoPlaylists:
         self.database().playlist.insert_one(doc)
         return row(doc)
 
-    def get(self, playlist_id, session=None):
+    def get(self, playlist_id, session=None, *, include_deleted=False):
         doc = self.database().playlist.find_one({"_id": key(playlist_id)}, session=session)
         if doc is None:
             raise UserRequestError(51, "播放列表不存在", f"播放列表不存在, playlistId = {playlist_id}")
-        if doc.get("deleted"):
+        if doc.get("deleted") and not include_deleted:
             raise UserRequestError(52, "播放列表已删除", f"播放列表已删除, playlistId = {playlist_id}")
         return doc
 
@@ -82,13 +82,22 @@ class MongoPlaylists:
         playlist_id = request.get("playlistId")
 
         def change(session):
-            doc = self.get(playlist_id, session)
-            if owner is None or db.user.find_one({"_id": key(owner)}, {"_id": 1}, session=session) is None:
-                raise UserRequestError(14, "用户不存在", f"用户不存在, userId = {owner or 'null'}")
+            recovering = action == "recoverPlaylist"
+            # Recovery checks the user first, even when the playlist is missing.
+            if recovering:
+                self._check_user(db, owner, session)
+            doc = self.get(playlist_id, session, include_deleted=recovering)
+            if not recovering:
+                self._check_user(db, owner, session)
             if doc.get("ownerId") != owner:
                 raise UserRequestError(53, "播放列表和用户不匹配",
                                        f"playlist不属于user, playlistId = {playlist_id}, "
                                        f"ownerId = {doc.get('ownerId')}, userId = {owner}")
+            if action in {"deletePlaylist", "recoverPlaylist"}:
+                if recovering and not doc.get("deleted"):
+                    raise UserRequestError(1, "未知错误", f"播放列表状态正常, 不能恢复, playlistId = {playlist_id}")
+                db.playlist.update_one({"_id": doc["_id"]}, {"$set": {"deleted": not recovering}}, session=session)
+                return None
             refs = doc.get("videoList") or []
             now = datetime.now(UTC)
             if action == "updatePlaylist":
@@ -123,6 +132,11 @@ class MongoPlaylists:
 
         with db.client.start_session() as session:
             return session.with_transaction(change)
+
+    @staticmethod
+    def _check_user(db, owner, session):
+        if owner is None or db.user.find_one({"_id": key(owner)}, {"_id": 1}, session=session) is None:
+            raise UserRequestError(14, "用户不存在", f"用户不存在, userId = {owner or 'null'}")
 
     @staticmethod
     def _add(db, doc, request, present, now, session):
