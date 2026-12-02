@@ -1,0 +1,6 @@
+from typing import Protocol
+
+
+class AppTokenCodec(Protocol):
+    def issue(self, app_id: str, user_id: str, now: int) -> str: ...
+    def verify(self, token: str | None, now: float) -> dict | None: ...

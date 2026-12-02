@@ -1,0 +1,464 @@
+[
+  {
+    "method": "POST",
+    "path": "/developer/register",
+    "source": "DeveloperController.register",
+    "success": {
+      "request": {
+        "json": {
+          "email": "dev@example.invalid",
+          "password": "fixture-password",
+          "name": "Example",
+          "company": "Example"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkZXZlbG9wZXJJZCI6ImRldmVsb3Blci1leGFtcGxlIiwiZW1haWwiOiJkZXZAZXhhbXBsZS5pbnZhbGlkIiwiaWF0IjoxNzA0MTY0NjQ1LCJleHAiOjE3MDQyNTEwNDV9.RRkQR4ABD_v1uiVKHsbzOaVG5Iknrj6ELLB8uISsOqo",
+            "developerId": "developer-example",
+            "email": "dev@example.invalid",
+            "name": "Example"
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "邮箱已注册",
+      "request": {
+        "json": {
+          "email": "dev@example.invalid",
+          "password": "fixture-password",
+          "name": "Example",
+          "company": "Example"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "未知错误",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/developer/login",
+    "source": "DeveloperController.login",
+    "success": {
+      "request": {
+        "json": {
+          "email": "dev@example.invalid",
+          "password": "fixture-password"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkZXZlbG9wZXJJZCI6ImRldmVsb3Blci1leGFtcGxlIiwiZW1haWwiOiJkZXZAZXhhbXBsZS5pbnZhbGlkIiwiaWF0IjoxNzA0MTY0NjQ1LCJleHAiOjE3MDQyNTEwNDV9.RRkQR4ABD_v1uiVKHsbzOaVG5Iknrj6ELLB8uISsOqo",
+            "developerId": "developer-example",
+            "email": "dev@example.invalid",
+            "name": "Example"
+          }
+        }
+      },
+      "precondition": {
+        "passwordHash": "$2a$10$QvofVsbbls6XRF7bwBB8G.37Asgi.JfaiFZ/BMu3kbr6ki.sxL0DW",
+        "status": "active",
+        "email": "dev@example.invalid",
+        "id": "developer-example",
+        "name": "Example"
+      }
+    },
+    "failure": {
+      "condition": "邮箱未注册",
+      "request": {
+        "json": {
+          "email": "dev@example.invalid",
+          "password": "fixture-password"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "未知错误",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/developer/me",
+    "source": "DeveloperController.me",
+    "success": {
+      "request": {
+        "headers": {
+          "Authorization": "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkZXZlbG9wZXJJZCI6ImRldmVsb3Blci1leGFtcGxlIiwiZW1haWwiOiJkZXZAZXhhbXBsZS5pbnZhbGlkIiwiaWF0IjoxNzA0MTY0NjQ1LCJleHAiOjE3MDQyNTEwNDV9.RRkQR4ABD_v1uiVKHsbzOaVG5Iknrj6ELLB8uISsOqo"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "developer-example",
+            "email": "dev@example.invalid",
+            "name": "Example",
+            "company": "Example",
+            "status": "active",
+            "createTime": "2024-01-02T03:04:05.000Z"
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {},
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "Unauthorized: invalid or missing developer token",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/developer/apps",
+    "source": "DeveloperController.createApp",
+    "success": {
+      "request": {
+        "json": {
+          "name": "Example",
+          "description": "Example",
+          "redirectUris": [],
+          "scopes": [
+            "video:read"
+          ]
+        },
+        "headers": {
+          "Authorization": "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkZXZlbG9wZXJJZCI6ImRldmVsb3Blci1leGFtcGxlIiwiZW1haWwiOiJkZXZAZXhhbXBsZS5pbnZhbGlkIiwiaWF0IjoxNzA0MTY0NjQ1LCJleHAiOjE3MDQyNTEwNDV9.RRkQR4ABD_v1uiVKHsbzOaVG5Iknrj6ELLB8uISsOqo"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "appId": "oauth-app-example",
+            "clientId": "cccccccccccccccccccccccccccccccc",
+            "clientSecret": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "name": "Example",
+            "description": "Example",
+            "redirectUris": [],
+            "scopes": [
+              "video:read"
+            ],
+            "rateLimitTier": "standard",
+            "status": "active",
+            "createTime": "2024-01-02T03:04:05.000Z"
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "json": {
+          "name": "Example",
+          "description": "Example",
+          "redirectUris": [],
+          "scopes": [
+            "video:read"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "Unauthorized: invalid or missing developer token",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/developer/apps",
+    "source": "DeveloperController.listApps",
+    "success": {
+      "request": {
+        "headers": {
+          "Authorization": "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkZXZlbG9wZXJJZCI6ImRldmVsb3Blci1leGFtcGxlIiwiZW1haWwiOiJkZXZAZXhhbXBsZS5pbnZhbGlkIiwiaWF0IjoxNzA0MTY0NjQ1LCJleHAiOjE3MDQyNTEwNDV9.RRkQR4ABD_v1uiVKHsbzOaVG5Iknrj6ELLB8uISsOqo"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": [
+            {
+              "clientId": "cccccccccccccccccccccccccccccccc",
+              "name": "Example",
+              "description": "Example",
+              "redirectUris": [],
+              "scopes": [
+                "video:read"
+              ],
+              "rateLimitTier": "standard",
+              "status": "active",
+              "createTime": "2024-01-02T03:04:05.000Z",
+              "id": "oauth-app-example"
+            }
+          ]
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {},
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "Unauthorized: invalid or missing developer token",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/developer/apps/{appId}",
+    "source": "DeveloperController.deleteApp",
+    "success": {
+      "request": {
+        "path": {
+          "appId": "oauth-app-example"
+        },
+        "headers": {
+          "Authorization": "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkZXZlbG9wZXJJZCI6ImRldmVsb3Blci1leGFtcGxlIiwiZW1haWwiOiJkZXZAZXhhbXBsZS5pbnZhbGlkIiwiaWF0IjoxNzA0MTY0NjQ1LCJleHAiOjE3MDQyNTEwNDV9.RRkQR4ABD_v1uiVKHsbzOaVG5Iknrj6ELLB8uISsOqo"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": null
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "appId": "oauth-app-example"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "Unauthorized: invalid or missing developer token",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/developer/stats",
+    "source": "DeveloperConsoleController.stats",
+    "success": {
+      "request": {
+        "headers": {
+          "Authorization": "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkZXZlbG9wZXJJZCI6ImRldmVsb3Blci1leGFtcGxlIiwiZW1haWwiOiJkZXZAZXhhbXBsZS5pbnZhbGlkIiwiaWF0IjoxNzA0MTY0NjQ1LCJleHAiOjE3MDQyNTEwNDV9.RRkQR4ABD_v1uiVKHsbzOaVG5Iknrj6ELLB8uISsOqo"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "appCount": 0,
+            "webhookCount": 0,
+            "totalApiRequests": 0,
+            "webhookDeliveryCount": 0
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {},
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "Unauthorized: invalid or missing developer token",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/developer/apps/{appId}/webhooks",
+    "source": "DeveloperConsoleController.listWebhooks",
+    "success": {
+      "request": {
+        "path": {
+          "appId": "oauth-app-example"
+        },
+        "headers": {
+          "Authorization": "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkZXZlbG9wZXJJZCI6ImRldmVsb3Blci1leGFtcGxlIiwiZW1haWwiOiJkZXZAZXhhbXBsZS5pbnZhbGlkIiwiaWF0IjoxNzA0MTY0NjQ1LCJleHAiOjE3MDQyNTEwNDV9.RRkQR4ABD_v1uiVKHsbzOaVG5Iknrj6ELLB8uISsOqo"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": []
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "appId": "oauth-app-example"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "App not found or access denied",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/developer/apps/{appId}/webhooks",
+    "source": "DeveloperConsoleController.createWebhook",
+    "success": {
+      "request": {
+        "path": {
+          "appId": "oauth-app-example"
+        },
+        "json": {
+          "url": "https://example.invalid/hook",
+          "events": [
+            "video.ready"
+          ]
+        },
+        "headers": {
+          "Authorization": "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkZXZlbG9wZXJJZCI6ImRldmVsb3Blci1leGFtcGxlIiwiZW1haWwiOiJkZXZAZXhhbXBsZS5pbnZhbGlkIiwiaWF0IjoxNzA0MTY0NjQ1LCJleHAiOjE3MDQyNTEwNDV9.RRkQR4ABD_v1uiVKHsbzOaVG5Iknrj6ELLB8uISsOqo"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "hook-example",
+            "appId": "oauth-app-example",
+            "url": "https://example.invalid/hook",
+            "events": [
+              "video.ready"
+            ],
+            "secret": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "status": "active",
+            "createTime": "2024-01-02T03:04:05.000Z",
+            "updateTime": "2024-01-02T03:04:05.000Z"
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "appId": "oauth-app-example"
+        },
+        "json": {
+          "url": "https://example.invalid/hook",
+          "events": [
+            "video.ready"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "App not found or access denied",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/developer/apps/{appId}/webhooks/{webhookId}",
+    "source": "DeveloperConsoleController.deleteWebhook",
+    "success": {
+      "request": {
+        "path": {
+          "appId": "oauth-app-example",
+          "webhookId": "hook-example"
+        },
+        "headers": {
+          "Authorization": "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkZXZlbG9wZXJJZCI6ImRldmVsb3Blci1leGFtcGxlIiwiZW1haWwiOiJkZXZAZXhhbXBsZS5pbnZhbGlkIiwiaWF0IjoxNzA0MTY0NjQ1LCJleHAiOjE3MDQyNTEwNDV9.RRkQR4ABD_v1uiVKHsbzOaVG5Iknrj6ELLB8uISsOqo"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": null
+        }
+      }
+    },
+    "failure": {
+      "condition": "移除 Authorization",
+      "request": {
+        "path": {
+          "appId": "oauth-app-example",
+          "webhookId": "hook-example"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "App not found or access denied",
+          "data": null
+        }
+      }
+    }
+  }
+]
