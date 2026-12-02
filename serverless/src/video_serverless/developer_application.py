@@ -73,7 +73,7 @@ class DeveloperApplication:
 
 
 def build_developer_application(*, enabled=False, database_provider=None, jwt_secret=None, apps_enabled=False,
-                                app_tokens_enabled=False, oauth_enabled=False):
+                                app_tokens_enabled=False, oauth_enabled=False, webhook_post=None):
     if not enabled:
         return None
     # bcrypt 由 deployment extra 提供（与 Java 同为 2a/成本 10）
@@ -84,9 +84,9 @@ def build_developer_application(*, enabled=False, database_provider=None, jwt_se
                                  lambda: datetime.now(UTC), lambda: str(ObjectId()))
     app_routes = None
     app_tokens = None
-    if apps_enabled:
+    if apps_enabled or webhook_post is not None:
         from video_serverless.developer_app_routes import build_app_routes
-        app_routes = build_app_routes(database_provider, accounts)
+        app_routes = build_app_routes(database_provider, accounts, webhook_post)
     if app_tokens_enabled:
         from video_serverless.adapters.app_tokens import AppTokens
         from video_serverless.adapters.mongo_developer_apps import MongoLegacyApps
