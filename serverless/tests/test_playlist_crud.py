@@ -117,7 +117,8 @@ def call(store, mongo):
 
     def call(action, token="owner", **fields):
         path = "/playlist/" + action
-        req = RequestMetadata(METHODS[path], path, path, "127.0.0.1", ((("token", token),) if token else ()), tuple(fields.items()))
+        headers = (("token", token),) if token else ()
+        req = RequestMetadata(METHODS[path], path, path, "127.0.0.1", headers, tuple(fields.items()))
         return json.loads(app.dispatch(req, json.dumps(fields).encode()).response.body)
 
     return call

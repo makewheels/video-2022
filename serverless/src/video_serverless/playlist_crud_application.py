@@ -20,7 +20,8 @@ _MESSAGES = {"createPlaylist": "playlist created", "updatePlaylist": "playlist u
 METHODS = {"/playlist/" + name: "POST" for name in _MESSAGES}
 _STATE_MESSAGES = {"deletePlaylist": "playlist deleted", "recoverPlaylist": "playlist recovered"}
 METHODS.update({"/playlist/" + name: "GET" for name in (
-    *_STATE_MESSAGES, "getPlaylistById", "getPlaylistByPage", "getMyPlaylistByPage", "getPlayItemListDetail", "getPlaylistByVideoId")})
+    *_STATE_MESSAGES, "getPlaylistById", "getPlaylistByPage", "getMyPlaylistByPage",
+    "getPlayItemListDetail", "getPlaylistByVideoId")})
 
 
 _FIELDS = {
