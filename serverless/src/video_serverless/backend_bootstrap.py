@@ -44,6 +44,7 @@ from video_serverless.business.video_search import VideoSearch
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH
 from video_serverless.comment_application import COMMENT_READ_METHODS, CommentReadApplication
 from video_serverless.comment_write_application import COMMENT_WRITE_METHODS, CommentWriteApplication
+from video_serverless.file_access_application import FILE_ACCESS_PATH, FileAccessApplication
 from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
@@ -86,7 +87,10 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
                               cloud_callback=None, share_links=False, playlist_crud=False,
-traffic_statistics=False, app_version_admin_key=None, video_admin=False, object_metadata=None):
+                              traffic_statistics=False, video_admin=False, object_metadata=None,
+                              file_redirects=None, file_access_events=None, app_version_admin_key=None):
+    if file_access_events is not None and file_redirects is None:
+        raise ValueError("File access events require file redirects")
     if local_transcode_registration and upload_objects is None:
         raise ValueError("Local transcode registration requires explicit object credentials")
     if local_cover_access_base_url is not None and (not local_cover_access_base_url or upload_objects is None):
@@ -210,6 +214,10 @@ traffic_statistics=False, app_version_admin_key=None, video_admin=False, object_
             AppVersions(MongoAppVersions(database_provider), lambda: datetime.now(UTC)),
             users.cycle, app_version_admin_key)
         methods.update(APP_VERSION_METHODS)
+    file_access = None
+    if file_redirects is not None:
+        file_access = FileAccessApplication(file_redirects, users.cycle, file_access_events)
+        methods[FILE_ACCESS_PATH] = "GET"
     admin = None
     if video_admin:
         admin = VideoAdminApplication(VideoAdmin(MongoVideoAdmin(database_provider, lambda: datetime.now(UTC))),
@@ -229,4 +237,4 @@ traffic_statistics=False, app_version_admin_key=None, video_admin=False, object_
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
                               subscription_mutations, notifications, raw_completion, playlists, shares,
                               cloud_callback, traffic_statistics=statistics, video_admin=admin,
-                              object_metadata=metadata, app_versions=app_versions)
+                              object_metadata=metadata, app_versions=app_versions, file_access=file_access)
