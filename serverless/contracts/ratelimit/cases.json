@@ -1,0 +1,174 @@
+[
+  {
+    "name": "app-default",
+    "source": "clientId",
+    "config": null,
+    "tokensBefore": null,
+    "elapsedSeconds": 0,
+    "wallEpochSeconds": 1700000000,
+    "expected": {
+      "chain": true,
+      "headers": {
+        "X-RateLimit-Limit": "60",
+        "X-RateLimit-Remaining": "59",
+        "X-RateLimit-Reset": "1700000060",
+        "X-RateLimit-Daily-Limit": "10000",
+        "X-RateLimit-Daily-Remaining": "9999"
+      }
+    }
+  },
+  {
+    "name": "ip-default",
+    "source": "remoteAddr",
+    "config": null,
+    "tokensBefore": null,
+    "elapsedSeconds": 0,
+    "wallEpochSeconds": 1700000000,
+    "expected": {
+      "chain": true,
+      "headers": {
+        "X-RateLimit-Limit": "30",
+        "X-RateLimit-Remaining": "29",
+        "X-RateLimit-Reset": "1700000060",
+        "X-RateLimit-Daily-Limit": "5000",
+        "X-RateLimit-Daily-Remaining": "4999"
+      }
+    }
+  },
+  {
+    "name": "minute-denied",
+    "source": "remoteAddr",
+    "config": null,
+    "tokensBefore": [
+      0,
+      100
+    ],
+    "elapsedSeconds": 1,
+    "wallEpochSeconds": 1700000000,
+    "expected": {
+      "chain": false,
+      "headers": {
+        "X-RateLimit-Limit": "30",
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": "1700000060",
+        "X-RateLimit-Daily-Limit": "5000",
+        "X-RateLimit-Daily-Remaining": "99",
+        "Retry-After": "1",
+        "Content-Type": "application/json;charset=UTF-8"
+      },
+      "status": 429,
+      "body": {
+        "error": "rate_limit_exceeded",
+        "message": "请求频率超限",
+        "retryAfter": 1
+      }
+    }
+  },
+  {
+    "name": "day-denied",
+    "source": "X-API-Key",
+    "config": {
+      "minuteLimit": 4,
+      "dayLimit": 2,
+      "burstLimit": 120
+    },
+    "tokensBefore": [
+      4,
+      0
+    ],
+    "elapsedSeconds": 0,
+    "wallEpochSeconds": 1700000000,
+    "expected": {
+      "chain": false,
+      "headers": {
+        "X-RateLimit-Limit": "4",
+        "X-RateLimit-Remaining": "3",
+        "X-RateLimit-Reset": "1700000060",
+        "X-RateLimit-Daily-Limit": "2",
+        "X-RateLimit-Daily-Remaining": "0",
+        "Retry-After": "43200",
+        "Content-Type": "application/json;charset=UTF-8"
+      },
+      "status": 429,
+      "body": {
+        "error": "rate_limit_exceeded",
+        "message": "请求频率超限",
+        "retryAfter": 43200
+      }
+    }
+  },
+  {
+    "name": "both-denied",
+    "source": "Bearer",
+    "config": {
+      "minuteLimit": 4,
+      "dayLimit": 2
+    },
+    "tokensBefore": [
+      0,
+      0
+    ],
+    "elapsedSeconds": 1,
+    "wallEpochSeconds": 1700000000,
+    "expected": {
+      "chain": false,
+      "headers": {
+        "X-RateLimit-Limit": "4",
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": "1700000060",
+        "X-RateLimit-Daily-Limit": "2",
+        "X-RateLimit-Daily-Remaining": "0",
+        "Retry-After": "14",
+        "Content-Type": "application/json;charset=UTF-8"
+      },
+      "status": 429,
+      "body": {
+        "error": "rate_limit_exceeded",
+        "message": "请求频率超限",
+        "retryAfter": 14
+      }
+    }
+  },
+  {
+    "name": "refill-at-one",
+    "source": "remoteAddr",
+    "config": null,
+    "tokensBefore": [
+      0,
+      100
+    ],
+    "elapsedSeconds": 2,
+    "wallEpochSeconds": 1700000000,
+    "expected": {
+      "chain": true,
+      "headers": {
+        "X-RateLimit-Limit": "30",
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": "1700000060",
+        "X-RateLimit-Daily-Limit": "5000",
+        "X-RateLimit-Daily-Remaining": "99"
+      }
+    }
+  },
+  {
+    "name": "refill-capped",
+    "source": "clientId",
+    "config": null,
+    "tokensBefore": [
+      0,
+      0
+    ],
+    "elapsedSeconds": 172800,
+    "wallEpochSeconds": 1700000000,
+    "expected": {
+      "chain": true,
+      "headers": {
+        "X-RateLimit-Limit": "60",
+        "X-RateLimit-Remaining": "59",
+        "X-RateLimit-Reset": "1700000060",
+        "X-RateLimit-Daily-Limit": "10000",
+        "X-RateLimit-Daily-Remaining": "9999"
+      }
+    }
+  }
+]
