@@ -1,0 +1,137 @@
+[
+  {
+    "method": "POST",
+    "path": "/oauth/token",
+    "source": "OAuthController.token",
+    "success": {
+      "request": {
+        "form": {
+          "grant_type": "client_credentials",
+          "client_id": "cccccccccccccccccccccccccccccccc",
+          "client_secret": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "accessToken": "11111111111111111111111111111111",
+            "refreshToken": "22222222222222222222222222222222",
+            "tokenType": "Bearer",
+            "expiresIn": 7199,
+            "scope": "video:read"
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "未知 grant_type",
+      "request": {
+        "form": {
+          "grant_type": "example"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "Unsupported grant_type: example",
+          "data": null
+        }
+      }
+    },
+    "refreshSuccess": {
+      "request": {
+        "form": {
+          "grant_type": "refresh_token",
+          "refresh_token": "22222222222222222222222222222222"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "accessToken": "33333333333333333333333333333333",
+            "refreshToken": "44444444444444444444444444444444",
+            "tokenType": "Bearer",
+            "expiresIn": 7199,
+            "scope": "video:read"
+          }
+        }
+      }
+    },
+    "refreshFailure": {
+      "condition": "原 refreshToken 已轮换",
+      "request": {
+        "form": {
+          "grant_type": "refresh_token",
+          "refresh_token": "22222222222222222222222222222222"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "未知错误",
+          "data": null
+        }
+      }
+    },
+    "credentialFailure": {
+      "condition": "应用存在且 active，client_secret 不匹配",
+      "request": {
+        "form": {
+          "grant_type": "client_credentials",
+          "client_id": "cccccccccccccccccccccccccccccccc",
+          "client_secret": "incorrect"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "Invalid client credentials",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/oauth/revoke",
+    "source": "OAuthController.revoke",
+    "success": {
+      "request": {
+        "form": {
+          "token": "11111111111111111111111111111111"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": null
+        }
+      }
+    },
+    "failure": {
+      "condition": "缺少 token 参数",
+      "request": {
+        "form": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "未知错误",
+          "data": null
+        }
+      }
+    }
+  }
+]
