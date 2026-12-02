@@ -8,6 +8,15 @@ class MongoCoverUrls:
         self._database_provider = database_provider
         self._urls = urls
 
+    def signed_one(self, cover_id):
+        if cover_id is None:
+            return None
+        key = ObjectId(cover_id) if ObjectId.is_valid(cover_id) else cover_id
+        doc = self._database_provider().cover.find_one({"_id": key}, {"key": 1})
+        if doc is None or doc.get("key") is None:
+            return None
+        return self._urls.sign(doc["key"], 7200)
+
     def signed(self, cover_ids):
         keys = [ObjectId(value) if ObjectId.is_valid(value) else value for value in cover_ids]
         documents = list(self._database_provider().get_collection("cover").find({"_id": {"$in": keys}}))
