@@ -18,8 +18,9 @@ _MESSAGES = {"createPlaylist": "playlist created", "updatePlaylist": "playlist u
              "addPlaylistItem": "video added to playlist", "deletePlaylistItem": "video removed from playlist",
              "movePlaylistItem": "video position moved"}
 METHODS = {"/playlist/" + name: "POST" for name in _MESSAGES}
+_STATE_MESSAGES = {"deletePlaylist": "playlist deleted", "recoverPlaylist": "playlist recovered"}
 METHODS.update({"/playlist/" + name: "GET" for name in (
-    "getPlaylistById", "getPlaylistByPage", "getMyPlaylistByPage", "getPlayItemListDetail", "getPlaylistByVideoId")})
+    *_STATE_MESSAGES, "getPlaylistById", "getPlaylistByPage", "getMyPlaylistByPage", "getPlayItemListDetail", "getPlaylistByVideoId")})
 
 
 _FIELDS = {
@@ -87,6 +88,9 @@ class PlaylistCrudApplication:
                 else:
                     data = self.store.mutate(action, owner, fields)
                 return _payload(data, message=_MESSAGES[action])
+            if action in _STATE_MESSAGES:
+                self.store.mutate(action, owner, {"playlistId": _parameter(metadata, "playlistId")})
+                return _payload(None, message=_STATE_MESSAGES[action])
             if action == "getPlaylistByVideoId":
                 data = self.store.related(owner, _parameter(metadata, "videoId"))
             elif action in {"getMyPlaylistByPage", "getPlaylistByPage"}:

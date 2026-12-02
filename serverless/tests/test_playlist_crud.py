@@ -106,7 +106,8 @@ def test_move_modes(mode, fields, target):
     assert swap_positions(refs, {"moveMode": mode, "videoId": "a", **fields}) == (0, target)
 
 
-def test_http_contract(store, mongo):
+@pytest.fixture
+def call(store, mongo):
     from video_serverless.playlist_crud_application import METHODS
 
     options = dict(profile="dev", local_clock=lambda: datetime.now(UTC), display_timezone=UTC, worker=0, datacenter=0)
@@ -116,9 +117,13 @@ def test_http_contract(store, mongo):
 
     def call(action, token="owner", **fields):
         path = "/playlist/" + action
-        req = RequestMetadata(METHODS[path], path, path, "127.0.0.1", (("token", token),), tuple(fields.items()))
+        req = RequestMetadata(METHODS[path], path, path, "127.0.0.1", ((("token", token),) if token else ()), tuple(fields.items()))
         return json.loads(app.dispatch(req, json.dumps(fields).encode()).response.body)
 
+    return call
+
+
+def test_http_contract(call, mongo):
     assert call("createPlaylist", title="") == {"code": 1, "message": "播放列表title为空", "data": None}
     created = call("createPlaylist", title="  ", description="描述", visibility="PRIVATE")
     assert created["message"] == "playlist created"
@@ -163,6 +168,49 @@ def test_http_contract(store, mongo):
         page = call(action, userId="owner", skip="0", limit="2")
         assert [p["id"] for p in page["data"]] == [second, pid]
     assert call("getPlaylistById", playlistId="missing")["code"] == 51
-    mongo.playlist.update_one({"_id": key(pid)}, {"$set": {"deleted": True}})
+    before = mongo.playlist.find_one({"_id": key(pid)})
+    items = list(mongo.playItem.find({"playlistId": pid}))
+    assert call("deletePlaylist", playlistId=pid) == {"code": 0, "data": None, "message": "playlist deleted"}
+    assert mongo.playlist.find_one({"_id": key(pid)}) == {**before, "deleted": True}
+    assert list(mongo.playItem.find({"playlistId": pid})) == items
+    for action in ("getPlaylistById", "getPlayItemListDetail", "deletePlaylist"):
+        assert call(action, playlistId=pid)["code"] == 52
+    for action in ("getMyPlaylistByPage", "getPlaylistByPage"):
+        page = call(action, userId="owner", skip="0", limit="0")
+        assert [r["id"] for r in page["data"]] == [third, second]
+    for video in ("a", "b"):
+        assert call("getPlaylistByVideoId", videoId=video)["data"] == [pid]
+    assert call("recoverPlaylist", token="other", playlistId=pid)["code"] == 53
+    assert call("recoverPlaylist", playlistId=pid) == {"code": 0, "data": None, "message": "playlist recovered"}
+    assert mongo.playlist.find_one({"_id": key(pid)}) == before
+    assert list(mongo.playItem.find({"playlistId": pid})) == items
+    assert [r["videoId"] for r in call("getPlayItemListDetail", playlistId=pid)["data"]] == ["b"]
+    assert [r["id"] for r in call("getMyPlaylistByPage", skip="0", limit="0")["data"]] == [third, second, pid]
+    assert call("recoverPlaylist", playlistId=pid) == {"code": 1, "message": "未知错误", "data": None}
+
+
+def test_state_permissions(call):
+    pid = call("createPlaylist", title="权限")["data"]["id"]
+    for action in ("deletePlaylist", "recoverPlaylist", "addPlaylistItem"):
+        assert call(action, token="other", playlistId=pid)["code"] == 53
+    assert call("deletePlaylist", token="", playlistId=pid)["code"] == 14
+    assert call("deletePlaylist", token="", playlistId="missing")["code"] == 51
+    assert call("recoverPlaylist", token="", playlistId="missing")["code"] == 14
+    assert call("recoverPlaylist", playlistId="missing")["code"] == 51
+    assert call("deletePlaylist", playlistId=pid)["code"] == 0
+    assert call("recoverPlaylist", token="", playlistId=pid)["code"] == 14
+    assert call("updatePlaylist", token="other", playlistId=pid, title="x")["code"] == 52
+
+
+def test_concurrent_delete(call):
+    pid = call("createPlaylist", title="并发删除")["data"]["id"]
+    barrier = Barrier(2)
+
+    def delete():
+        barrier.wait(timeout=10)
+        return call("deletePlaylist", playlistId=pid)["code"]
+
+    with ThreadPoolExecutor(2) as pool:
+        results = [pool.submit(delete) for _ in range(2)]
+        assert sorted(f.result() for f in results) == [0, 52]
     assert call("getPlaylistById", playlistId=pid)["code"] == 52
-    assert [r["id"] for r in call("getMyPlaylistByPage", skip="0", limit="0")["data"]] == [third, second]
