@@ -1,0 +1,122 @@
+[
+  {
+    "operation": "get_file_extension",
+    "method": "GET",
+    "path": "/youtube/getFileExtension?youtubeVideoId=yt%2B1%26x",
+    "argument": "yt+1&x",
+    "status": 200,
+    "body": "{\"extension\": \"webm\"}"
+  },
+  {
+    "operation": "get_video_info",
+    "method": "GET",
+    "path": "/youtube/getVideoInfo?youtubeVideoId=yt%2B1%26x",
+    "argument": "yt+1&x",
+    "status": 200,
+    "body": "{\"id\": \"yt1\", \"snippet\": {\"title\": \"示例\"}, \"contentDetails\": {\"duration\": \"PT3M\"}, \"statistics\": {\"viewCount\": \"42\"}}"
+  },
+  {
+    "operation": "get_video_info",
+    "method": "GET",
+    "path": "/youtube/getVideoInfo?youtubeVideoId=unknown",
+    "argument": "unknown",
+    "status": 200,
+    "body": ""
+  },
+  {
+    "operation": "transfer_video",
+    "method": "POST",
+    "path": "/youtube/transferVideo",
+    "argument": {
+      "missionId": "m1",
+      "fileId": "f1",
+      "key": "video/v1/raw/source.webm",
+      "provider": "ALIYUN_OSS",
+      "getUploadCredentialsUrl": "https://callback.invalid/file/getUploadCredentials?fileId=f1&token=example",
+      "fileUploadFinishCallbackUrl": "https://callback.invalid/file/uploadFinish?fileId=f1&token=example",
+      "videoId": "v1",
+      "watchId": "w1",
+      "youtubeVideoId": "yt1",
+      "businessUploadFinishCallbackUrl": "https://callback.invalid/video/rawFileUploadFinish?videoId=v1&token=example"
+    },
+    "status": 200,
+    "body": "{\"missionId\": \"m1\", \"videoId\": \"v1\", \"fileId\": \"f1\", \"youtubeVideoId\": \"yt1\", \"message\": \"我是海外服务器，已收到搬运YouTube任务\"}"
+  },
+  {
+    "operation": "transfer_video",
+    "method": "POST",
+    "path": "/youtube/transferVideo",
+    "argument": {
+      "missionId": "m1",
+      "fileId": "f1",
+      "key": "video/v1/raw/source.webm",
+      "provider": "ALIYUN_OSS",
+      "getUploadCredentialsUrl": "https://callback.invalid/file/getUploadCredentials?fileId=f1&token=example",
+      "fileUploadFinishCallbackUrl": "https://callback.invalid/file/uploadFinish?fileId=f1&token=example",
+      "videoId": "v1",
+      "watchId": "w1",
+      "youtubeVideoId": "yt1",
+      "businessUploadFinishCallbackUrl": "https://callback.invalid/video/rawFileUploadFinish?videoId=v1&token=example"
+    },
+    "status": 202,
+    "body": ""
+  },
+  {
+    "operation": "transfer_file",
+    "method": "POST",
+    "path": "/youtube/transferFile",
+    "argument": {
+      "missionId": "m1",
+      "fileId": "f1",
+      "key": "video/v1/cover.jpg",
+      "provider": "ALIYUN_OSS",
+      "getUploadCredentialsUrl": "https://callback.invalid/file/getUploadCredentials?fileId=f1&token=example",
+      "fileUploadFinishCallbackUrl": "https://callback.invalid/file/uploadFinish?fileId=f1&token=example",
+      "downloadUrl": "https://source.invalid/cover.jpg",
+      "businessUploadFinishCallbackUrl": "https://callback.invalid/cover/finish"
+    },
+    "status": 200,
+    "body": "{\"missionId\": \"m1\", \"fileId\": \"f1\", \"message\": \"我是海外服务器，已收到下载文件任务\"}"
+  },
+  {
+    "operation": "transfer_file",
+    "method": "POST",
+    "path": "/youtube/transferFile",
+    "argument": {
+      "missionId": "m1",
+      "fileId": "f1",
+      "key": "video/v1/cover.jpg",
+      "provider": "ALIYUN_OSS",
+      "getUploadCredentialsUrl": "https://callback.invalid/file/getUploadCredentials?fileId=f1&token=example",
+      "fileUploadFinishCallbackUrl": "https://callback.invalid/file/uploadFinish?fileId=f1&token=example",
+      "downloadUrl": "https://source.invalid/cover.jpg",
+      "businessUploadFinishCallbackUrl": "https://callback.invalid/cover/finish"
+    },
+    "status": 202,
+    "body": ""
+  },
+  {
+    "operation": "health_check",
+    "method": "GET",
+    "path": "/healthCheck",
+    "argument": null,
+    "status": 200,
+    "body": "healthCheck2-2026-01-02 03:04:05"
+  },
+  {
+    "operation": "proxy_health_check",
+    "method": "GET",
+    "path": "/2016-08-15/proxy/video-2022-hongkong.LATEST/video-2022-youtube/healthCheck",
+    "argument": null,
+    "status": 200,
+    "body": "healthCheck1-2026-01-02 03:04:05"
+  },
+  {
+    "operation": "get_video_info",
+    "method": "GET",
+    "path": "/youtube/getVideoInfo?youtubeVideoId=absent",
+    "argument": "absent",
+    "status": 500,
+    "body": "{\"status\": 500, \"error\": \"Internal Server Error\"}"
+  }
+]
