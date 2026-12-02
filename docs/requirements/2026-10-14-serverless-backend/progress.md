@@ -1,5 +1,10 @@
 # 接续记录
 
+## 2026-12-02 M046 两套开发者鉴权契约
+
+- [契约、46 条方法/路径及 M047–M052 实现缺口](tasks/developer-auth-contract.md)，[四组黄金样本](../../../serverless/contracts/developer-auth/)。单数应用 JWT、开发者账号 JWT、OAuth token 分别对照旧调用。该批交付文档与合成测试数据。
+- 已核对 46 个 Java 映射、4 个 JSON 共 113 个请求/响应样本。指定全量命令在本 worktree 交付前后均为 426 passed、7 failed、1369 skipped；失败涉及缺少 oss2，给定参考为 441 passed。未运行 Java MVC/Mongo 重放。
+
 ## 2026-12-02 Python 集成装配与 FC 入口
 
 - 新增环境装配根与独立后端 FC handler。原片完成由 Mongo 收件箱受理、消费和恢复；AUTO 提交器接入 OSS、CPU/GPU 提交适配器，自建和既有云任务按各自存储处理回调与恢复；LOCAL 扫描由私有事件驱动。配置、开关与计数见 [Serverless README](../../../serverless/README.md)。

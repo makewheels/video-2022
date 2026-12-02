@@ -1,0 +1,385 @@
+[
+  {
+    "method": "POST",
+    "path": "/developer/app/create",
+    "source": "DeveloperAppController.create",
+    "success": {
+      "request": {
+        "json": {
+          "appName": "Example"
+        },
+        "headers": {
+          "token": "fixture-user-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "legacy-app",
+            "appName": "Example",
+            "appId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "appSecret": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "userId": "user-example",
+            "webhookUrl": null,
+            "webhookSecret": "ffffffffffffffffffffffffffffffff",
+            "webhookEvents": [],
+            "status": "active",
+            "createdAt": "2024-01-02T03:04:05.000Z",
+            "updatedAt": "2024-01-02T03:04:05.000Z"
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "缺少必需请求体",
+      "request": {
+        "headers": {
+          "token": "fixture-user-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "未知错误",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/developer/app/list",
+    "source": "DeveloperAppController.list",
+    "success": {
+      "request": {
+        "headers": {
+          "token": "fixture-user-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": [
+            {
+              "id": "legacy-app",
+              "appName": "Example",
+              "appId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "appSecret": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "userId": "user-example",
+              "webhookUrl": null,
+              "webhookSecret": "ffffffffffffffffffffffffffffffff",
+              "webhookEvents": [],
+              "status": "active",
+              "createdAt": "2024-01-02T03:04:05.000Z",
+              "updatedAt": "2024-01-02T03:04:05.000Z"
+            }
+          ]
+        }
+      }
+    },
+    "failure": {
+      "condition": "按用户查询抛异常（异常日志可写）",
+      "request": {
+        "headers": {
+          "token": "fixture-user-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "未知错误",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/developer/app/{appId}/update",
+    "source": "DeveloperAppController.update",
+    "success": {
+      "request": {
+        "path": {
+          "appId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "json": {
+          "webhookUrl": "https://example.invalid/hook",
+          "webhookEvents": []
+        },
+        "headers": {
+          "token": "fixture-user-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "legacy-app",
+            "appName": "Example",
+            "appId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "appSecret": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "userId": "user-example",
+            "webhookUrl": "https://example.invalid/hook",
+            "webhookSecret": "ffffffffffffffffffffffffffffffff",
+            "webhookEvents": [],
+            "status": "active",
+            "createdAt": "2024-01-02T03:04:05.000Z",
+            "updatedAt": "2024-01-02T03:04:05.000Z"
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "appId 无记录",
+      "request": {
+        "path": {
+          "appId": "missing"
+        },
+        "json": {
+          "webhookUrl": "https://example.invalid/hook",
+          "webhookEvents": []
+        },
+        "headers": {
+          "token": "fixture-user-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "未知错误",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/developer/app/{appId}/delete",
+    "source": "DeveloperAppController.delete",
+    "success": {
+      "request": {
+        "path": {
+          "appId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "headers": {
+          "token": "fixture-user-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": null
+        }
+      }
+    },
+    "failure": {
+      "condition": "appId 无记录",
+      "request": {
+        "path": {
+          "appId": "missing"
+        },
+        "headers": {
+          "token": "fixture-user-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "未知错误",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/developer/app/{appId}/regenerateSecret",
+    "source": "DeveloperAppController.regenerateSecret",
+    "success": {
+      "request": {
+        "path": {
+          "appId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "headers": {
+          "token": "fixture-user-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "id": "legacy-app",
+            "appName": "Example",
+            "appId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "appSecret": "99999999999999999999999999999999",
+            "userId": "user-example",
+            "webhookUrl": null,
+            "webhookSecret": "ffffffffffffffffffffffffffffffff",
+            "webhookEvents": [],
+            "status": "active",
+            "createdAt": "2024-01-02T03:04:05.000Z",
+            "updatedAt": "2024-01-02T03:04:05.000Z"
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "appId 无记录",
+      "request": {
+        "path": {
+          "appId": "missing"
+        },
+        "headers": {
+          "token": "fixture-user-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "未知错误",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/developer/app/{appId}/testWebhook",
+    "source": "DeveloperAppController.testWebhook",
+    "success": {
+      "request": {
+        "path": {
+          "appId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "headers": {
+          "token": "fixture-user-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "Test webhook sent",
+          "data": null
+        }
+      }
+    },
+    "failure": {
+      "condition": "appId 无记录",
+      "request": {
+        "path": {
+          "appId": "missing"
+        },
+        "headers": {
+          "token": "fixture-user-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "App not found",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/developer/token/create",
+    "source": "DeveloperTokenController.create",
+    "success": {
+      "request": {
+        "json": {
+          "appId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "appSecret": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "token": "eyJhbGciOiJIUzI1NiJ9.eyJhcHBJZCI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwidXNlcklkIjoidXNlci1leGFtcGxlIiwiaWF0IjoxNzA0MTY0NjQ1LCJleHAiOjE3MDQyNTEwNDV9.htu5GdTTkHx8-XmaUhzj80Ysym1_JNmFQ0GiMePPUsw"
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "appId 无记录",
+      "request": {
+        "json": {
+          "appId": "missing",
+          "appSecret": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "未知错误",
+          "data": null
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/developer/token/verify",
+    "source": "DeveloperTokenController.verify",
+    "success": {
+      "request": {
+        "json": {
+          "token": "eyJhbGciOiJIUzI1NiJ9.eyJhcHBJZCI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwidXNlcklkIjoidXNlci1leGFtcGxlIiwiaWF0IjoxNzA0MTY0NjQ1LCJleHAiOjE3MDQyNTEwNDV9.htu5GdTTkHx8-XmaUhzj80Ysym1_JNmFQ0GiMePPUsw"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "message": "success",
+          "data": {
+            "appId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "userId": "user-example",
+            "iat": "2024-01-02T03:04:05.000Z",
+            "exp": "2024-01-03T03:04:05.000Z",
+            "valid": true
+          }
+        }
+      }
+    },
+    "failure": {
+      "condition": "token 无效",
+      "request": {
+        "json": {
+          "token": "invalid"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "code": 1,
+          "message": "Invalid or expired token",
+          "data": null
+        }
+      }
+    }
+  }
+]
