@@ -35,3 +35,22 @@ class MongoTaskInbox:
         return self.collection.find({
             "status": {"$in": ["CREATED", "SUBMITTED", "PROCESSING"]}, "deadline": {"$lte": now}
         }).sort("deadline", 1).limit(limit)
+
+
+class MongoRawDelivery:
+    """A majority-confirmed inbox row doubles as the durable worker mailbox."""
+
+    def __init__(self, inbox):
+        self.inbox = inbox
+
+    def send(self, task_id, attempt_id, delivery_count):
+        result = self.inbox.collection.update_one(
+            {"_id": task_id, "attemptId": attempt_id, "deliveryCount": delivery_count, "status": "SUBMITTED"},
+            {"$set": {"deliveryConfirmed": True}})
+        if not result.matched_count:
+            raise RuntimeError("Raw command delivery lost its lease")
+
+    def pending(self, now, limit):
+        return self.inbox.collection.find({
+            "status": "SUBMITTED", "deliveryConfirmed": True, "deadline": {"$gt": now}
+        }).sort("deadline", 1).limit(limit)

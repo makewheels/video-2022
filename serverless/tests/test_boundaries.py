@@ -72,7 +72,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
         "upload_application.py",
         "file_upload_application.py",
         "raw_completion_application.py",
-        "cloud_task_callback_application.py",
+        "cloud_task_callback_application.py", "local_scan_application.py", "recovery_application.py",
         "video_status_application.py",
         "local_cover_application.py",
         "local_transcode_application.py",
@@ -114,7 +114,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
             "video_serverless.subscription_application",
             "video_serverless.subscription_write_application",
             "video_serverless.notification_application",
-        })
+        } | ({"hmac", "json"} if name == "cloud_task_callback_application.py" else set()))
     source = (ROOT / "request_cycle.py").read_text(encoding="utf-8")
     assert not forbidden_imports(source, "video_serverless", PURE_STDLIB | {
         "video_serverless.http", "video_serverless.ports", "video_serverless.business"

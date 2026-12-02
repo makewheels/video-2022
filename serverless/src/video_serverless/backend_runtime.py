@@ -1,0 +1,169 @@
+"""Environment-driven backend composition for FC HTTP and event invocations."""
+
+import logging
+import os
+import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from threading import Lock
+from urllib.parse import urlsplit
+from urllib.request import urlopen
+from zoneinfo import ZoneInfo
+
+from video_serverless.adapters.cloud_objects import OssCloudObjects
+from video_serverless.adapters.cloud_submit import FcHttpClient
+from video_serverless.adapters.mongo import MongoPublicVideoProbe
+from video_serverless.adapters.mongo_cloud_task_callback import MongoCloudTaskCallbacks
+from video_serverless.adapters.mongo_cloud_tasks import MongoCloudMedia, MongoCloudTaskInbox
+from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
+from video_serverless.adapters.mongo_task_inbox import MongoRawDelivery, MongoTaskInbox
+from video_serverless.adapters.mps_job_query import MpsJobQuery
+from video_serverless.adapters.oss_raw_objects import OssRawObjects
+from video_serverless.backend_application import BackendApplication
+from video_serverless.backend_bootstrap import build_backend_application
+from video_serverless.business.cloud_task_callback import CloudTaskCallback
+from video_serverless.business.cloud_task_submission import CPU, GPU, CloudTaskSubmission
+from video_serverless.business.raw_file_completion import RawFileCompletion
+from video_serverless.business.task_recovery import RawTaskQueue
+from video_serverless.cloud_task_callback_application import CALLBACK_PATH, CloudTaskCallbackApplication
+from video_serverless.local_output_bootstrap import build_local_scan_application
+from video_serverless.local_scan_application import LocalScanApplication
+from video_serverless.recovery_application import RecoveryApplication
+from video_serverless.upload_bootstrap import build_upload_identifiers
+
+
+def _bucket(config):
+    import oss2
+
+    auth = oss2.Auth(config["OSS_ACCESS_KEY_ID"], config["OSS_ACCESS_KEY_SECRET"])
+    return oss2.Bucket(auth, config["OSS_ENDPOINT"], config["OSS_BUCKET"])
+
+
+class SignedUrls:
+    def __init__(self, bucket):
+        self.bucket = bucket
+
+    def sign(self, key, validity_seconds):
+        return self.bucket.sign_url("GET", key, validity_seconds)
+
+
+def _playlist(url):
+    try:
+        with urlopen(url, timeout=10) as response:
+            return response.read().decode("utf-8")
+    except OSError:
+        raise RuntimeError("Signed playlist read failed") from None
+
+
+def _no_mps_lookup(job_id):
+    raise RuntimeError("MPS job lookup is not configured")
+
+
+def _on_ready(video_id):
+    raise RuntimeError("on_ready side effects are not configured")
+
+
+@dataclass(frozen=True)
+class BackendRuntime:
+    application: BackendApplication
+    raw: RecoveryApplication
+    submissions: CloudTaskSubmission
+    local_scan: LocalScanApplication
+    delivery: MongoRawDelivery
+    base_url: str
+
+    def recover(self, limit=100):
+        if type(limit) is not int or limit < 1:
+            raise ValueError("Positive integer scan limit required")
+        counts = {}
+        errors = []
+        for name, recover in (("rawRecovered", self.raw.recover), ("rawConsumed", self.consume_pending),
+                              ("cloudScanned", self.submissions.recover),
+                              ("callbacksScanned", self.application.cloud_callback.recover)):
+            try:
+                counts[name] = recover(limit)
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            raise ExceptionGroup("Backend recovery failed", errors)
+        return counts
+
+    def consume_pending(self, limit):
+        count = 0
+        for row in self.delivery.pending(self.raw.queue.clock(), limit):
+            count += bool(self.raw.consume(row["_id"], row["attemptId"], row["deliveryCount"]))
+        return count
+
+
+_FLAGS = ("public_comment_reads", "comment_writes", "video_reactions", "subscription_reads",
+          "subscription_writes", "notification_reads", "notification_writes")
+
+
+def build_from_env(environ):
+    required = ("MONGODB_URI", "MONGODB_DATABASE", "OSS_BUCKET", "OSS_ENDPOINT", "OSS_ACCESS_KEY_ID",
+                "OSS_ACCESS_KEY_SECRET", "CALLBACK_SECRET", "PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL",
+                "FC_CPU_URL", "FC_GPU_URL", "FC_INVOKE_SECRET")
+    missing = [key for key in required if not environ.get(key, "").strip()]
+    if missing:
+        raise ValueError("Missing backend configuration: " + ", ".join(missing))
+    for key in ("PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL", "FC_CPU_URL", "FC_GPU_URL"):
+        parsed = urlsplit(environ[key])
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+                or parsed.password is not None or parsed.fragment or parsed.query):
+            raise ValueError("Expected HTTPS URL without credentials, fragment or query for " + key)
+    flags = {}
+    for flag in _FLAGS:
+        key = "ENABLE_" + flag.upper()
+        value = environ.get(key, "false").lower()
+        if value not in ("true", "false"):
+            raise ValueError("Expected true or false for " + key)
+        flags[flag] = value == "true"
+    zone = ZoneInfo(environ.get("BACKEND_TIMEZONE", "Asia/Shanghai"))
+
+    def clock():
+        return datetime.now(UTC)
+
+    def local_clock():
+        return datetime.now(zone)
+
+    db = MongoPublicVideoProbe(environ["MONGODB_URI"], environ["MONGODB_DATABASE"]).database
+    bucket = _bucket(environ)
+    base = environ["PUBLIC_BASE_URL"].rstrip("/")
+    worker = int(environ.get("SNOWFLAKE_WORKER", "0"))
+    datacenter = int(environ.get("SNOWFLAKE_DATACENTER", "0"))
+    if not (0 <= worker <= 31 and 0 <= datacenter <= 31):
+        raise ValueError("Snowflake worker and datacenter must be between 0 and 31")
+    ids = build_upload_identifiers(db, local_clock, worker, datacenter)
+    scan = build_local_scan_application(db, bucket, _playlist, ids, clock, _on_ready)
+    objects = OssCloudObjects(bucket)
+    media = MongoCloudMedia(db, ids, clock, zone, environ["COVER_ACCESS_BASE_URL"].rstrip("/") + "/")
+    client = FcHttpClient({CPU: environ["FC_CPU_URL"], GPU: environ["FC_GPU_URL"]}, environ["FC_INVOKE_SECRET"])
+    submissions = CloudTaskSubmission(MongoCloudTaskInbox(db), media, client, objects, clock, _on_ready,
+                                      environ["OSS_BUCKET"], environ["OSS_ENDPOINT"], base + CALLBACK_PATH,
+                                      secrets.token_hex, lambda: secrets.randbelow(10000))
+    legacy_callbacks = CloudTaskCallback(
+        MongoCloudTaskCallbacks(db()), scan.registration.objects, objects.manifest, ids, clock,
+        logging.getLogger(__name__).info, _on_ready, MpsJobQuery(_no_mps_lookup))
+    callback = CloudTaskCallbackApplication(legacy_callbacks, submissions, environ["CALLBACK_SECRET"])
+    inbox = MongoTaskInbox(db)
+    delivery = MongoRawDelivery(inbox)
+    queue = RawTaskQueue(inbox, delivery, clock)
+    raw = RecoveryApplication(queue, RawFileCompletion(MongoRawFileCompletion(db), OssRawObjects(bucket),
+                                                      submissions, clock))
+    app = build_backend_application(db, SignedUrls(bucket), profile="prod", local_clock=local_clock,
+                                    display_timezone=zone, worker=worker, datacenter=datacenter,
+                                    raw_completion_queue=queue, cloud_callback=callback, **flags)
+    return BackendRuntime(app, raw, submissions, scan, delivery, base)
+
+
+_runtime = None
+_lock = Lock()
+
+
+def get_runtime():
+    global _runtime
+    if _runtime is None:
+        with _lock:
+            if _runtime is None:
+                _runtime = build_from_env(os.environ)
+    return _runtime

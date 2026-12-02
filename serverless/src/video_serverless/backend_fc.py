@@ -1,0 +1,52 @@
+"""FC entry point for the integrated backend. Direct events are private invocations."""
+
+import base64
+import binascii
+import json
+from urllib.parse import parse_qsl, urlencode
+
+from video_serverless.adapters.fc import to_fc
+from video_serverless.backend_runtime import get_runtime
+from video_serverless.http import Response
+from video_serverless.ports.request_identity import RequestMetadata
+
+
+def _http(event, runtime):
+    context = event.get("requestContext") or {}
+    http = context.get("http") or {}
+    path = http.get("path") or event.get("rawPath") or event.get("path") or "/"
+    raw_query = event.get("rawQueryString")
+    if raw_query is None:
+        query = event.get("queryParameters") or event.get("queryStringParameters") or {}
+        query = {**query, **(event.get("multiValueQueryStringParameters") or {})}
+        raw_query = urlencode(query, doseq=True)
+    metadata = RequestMetadata(
+        (http.get("method") or event.get("httpMethod") or event.get("method") or "GET").upper(),
+        path, runtime.base_url + path, http.get("sourceIp") or (context.get("identity") or {}).get("sourceIp", ""),
+        tuple((key, str(value)) for key, value in (event.get("headers") or {}).items()),
+        tuple(parse_qsl(raw_query, keep_blank_values=True)), raw_query or None)
+    body = event.get("body") or ""
+    try:
+        body = base64.b64decode(body, validate=True) if event.get("isBase64Encoded") else body.encode()
+    except (binascii.Error, ValueError, AttributeError, TypeError):
+        return to_fc(Response.text("Invalid HTTP body", 400))
+    return to_fc(runtime.application.dispatch(metadata, body).response)
+
+
+def handler(event, context):
+    event = json.loads(event) if isinstance(event, (bytes, str)) else event
+    runtime = get_runtime()
+    if any(key in event for key in ("requestContext", "httpMethod", "method", "path", "rawPath", "headers", "body")):
+        return _http(event, runtime)
+    if "triggerTime" in event or "triggerName" in event:
+        payload = event.get("payload") or {}
+        event = json.loads(payload) if isinstance(payload, str) else payload
+        event = {"action": "recover", **event}
+    action = event.get("action")
+    if action == "recover":
+        return runtime.recover(event.get("limit", 100))
+    if action == "local-scan":
+        return runtime.local_scan.scan(event["videoId"], event.get("fileId"))
+    if action == "consume":
+        return {"consumed": bool(runtime.raw.consume(event["taskId"], event["attemptId"], event["deliveryCount"]))}
+    raise ValueError("Unsupported backend event")

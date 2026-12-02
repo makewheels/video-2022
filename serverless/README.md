@@ -104,3 +104,33 @@ python -B serverless/release/verify_release.py --repo REPO --directory OUTPUT --
 `rollback` 需要填写此前受控 Actions 摘要中的完整 `receiptKey`；键含 receipt SHA，读取后校验身份/摘要及当前 dev version，拒绝过期 receipt。恢复记录中的前版，回读 ZIP 与固定配置并实际冒烟。首次发布的 receipt 不提供不存在的旧版本。
 
 HTTP 触发器限定 GET/POST、RAM `function` 鉴权、dev alias；应用诊断 token 仍保留。工具用 SDK InvokeFunction 做有限健康/空请求/拒绝请求检查，不进行持续保活。S04 才测实际 HTTP 调用、冷/热、原生依赖/Mongo 网络；未跑云端发布时不能称 S03 已验收。
+
+## 集成后端 FC 入口（2026-12-02）
+
+集成包的处理函数为 `video_serverless.backend_fc.handler`，装配根为
+`backend_runtime.build_from_env(environ)`。现有部署脚本仍发布 P1 原型。
+集成包需包含 deployment 依赖组的 oss2。回调事务要求支持事务的 MongoDB。
+
+| 配置 | 用途 |
+| --- | --- |
+| MONGODB_URI、MONGODB_DATABASE | 业务库、任务收件箱和回调事务 |
+| OSS_BUCKET、OSS_ENDPOINT、OSS_ACCESS_KEY_ID、OSS_ACCESS_KEY_SECRET | OSS 对象读写及签名 |
+| PUBLIC_BASE_URL、COVER_ACCESS_BASE_URL | 后端对外 HTTPS 地址、封面对象访问前缀 |
+| FC_CPU_URL、FC_GPU_URL、FC_INVOKE_SECRET | CPU/GPU 异步媒体提交 |
+| CALLBACK_SECRET | 校验回调头 X-Callback-Secret |
+| BACKEND_TIMEZONE、SNOWFLAKE_WORKER、SNOWFLAKE_DATACENTER | 可选，默认 Asia/Shanghai、0、0 |
+
+布尔开关取 true 或 false，默认关闭。支持 ENABLE_PUBLIC_COMMENT_READS、ENABLE_COMMENT_WRITES、
+ENABLE_VIDEO_REACTIONS、ENABLE_SUBSCRIPTION_READS、ENABLE_SUBSCRIPTION_WRITES、
+ENABLE_NOTIFICATION_READS 和 ENABLE_NOTIFICATION_WRITES。其余可选装配如普通创建、文件凭证、
+头像写入、签名播放、观看日志及 LOCAL 封面/档位登记仍关闭。
+
+原片完成请求持久写入 rawCompletionInbox，由消费端按投递代次认领。独立调用
+`{"action":"recover"}` 或 FC timer 的 triggerTime/triggerName 加 JSON payload 可驱动扫描，
+limit 默认 100，分别限制每个扫描器。返回 rawRecovered、rawConsumed、cloudScanned、
+callbacksScanned（原片恢复变更数、实际消费数、两套云任务扫描行数）。
+私有事件 `{"action":"local-scan","videoId":"…"}` 支持可选 fileId；
+consume 事件需要 taskId、attemptId、deliveryCount。HTTP body 仅作为路由请求体处理。
+运行前应安排独立恢复触发，原片正常投递也依赖消费；默认租约五分钟。
+真实 MPS 查询和 on_ready 副作用尚缺，触及时显式报错。LOCAL 扫描可能已更新 READY，
+重复扫描不会补发该副作用。封面 ACL、真实 FC 提交和生产定时器均未联调。
