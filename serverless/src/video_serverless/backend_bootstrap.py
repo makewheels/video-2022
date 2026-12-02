@@ -17,6 +17,7 @@ from video_serverless.adapters.mongo_subscription_reads import MongoSubscription
 from video_serverless.adapters.mongo_subscription_writes import MongoSubscriptionWrites
 from video_serverless.adapters.mongo_traffic_statistics import MongoTrafficReads
 from video_serverless.adapters.mongo_users import MongoUserReads
+from video_serverless.adapters.mongo_video_admin import MongoVideoAdmin
 from video_serverless.adapters.mongo_video_reactions import MongoVideoReactions
 from video_serverless.adapters.mongo_video_search import MongoVideoSearch
 from video_serverless.backend_application import BackendApplication
@@ -31,6 +32,7 @@ from video_serverless.business.share_links import ShareLinks
 from video_serverless.business.subscription_reads import Subscriptions
 from video_serverless.business.subscription_writes import SubscriptionWrites
 from video_serverless.business.traffic_statistics import TrafficStatistics
+from video_serverless.business.video_admin import VideoAdmin
 from video_serverless.business.video_reactions import VideoReactions
 from video_serverless.business.video_search import VideoSearch
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH
@@ -59,6 +61,8 @@ from video_serverless.upload_bootstrap import (
 )
 from video_serverless.user_application import _AVATAR_PATHS, _METHODS, _PROTECTED
 from video_serverless.user_bootstrap import build_user_application
+from video_serverless.video_admin_application import INFO, SETTINGS, VideoAdminApplication
+from video_serverless.video_admin_application import METHODS as ADMIN_METHODS
 from video_serverless.video_reaction_application import (
     VIDEO_REACTION_METHODS,
     VIDEO_REACTION_PROTECTED,
@@ -76,7 +80,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
                               cloud_callback=None, share_links=False, playlist_crud=False,
-                              traffic_statistics=False, file_redirects=None, file_access_events=None):
+                              traffic_statistics=False, video_admin=False,
+                              file_redirects=None, file_access_events=None):
     if file_access_events is not None and file_redirects is None:
         raise ValueError("File access events require file redirects")
     if local_transcode_registration and upload_objects is None:
@@ -93,8 +98,9 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     def display_date(value):
         return None if value is None else value.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S")
 
+    covers = MongoCoverUrls(database_provider, urls)
     videos = PublicVideos(MongoPublicVideos(database_provider, lambda: datetime.now(UTC)),
-                          MongoCoverUrls(database_provider, urls), MongoUserReads(database_provider), display_date)
+                          covers, MongoUserReads(database_provider), display_date)
     search = VideoSearch(MongoVideoSearch(database_provider, lambda: datetime.now(UTC)), videos)
     watch = None if playback_signature_secret is None else build_watch_application(
         database_provider, urls, users.cycle, signature_secret=playback_signature_secret,
@@ -199,6 +205,13 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     if file_redirects is not None:
         file_access = FileAccessApplication(file_redirects, users.cycle, file_access_events)
         methods[FILE_ACCESS_PATH] = "GET"
+    admin = None
+    if video_admin:
+        admin = VideoAdminApplication(VideoAdmin(MongoVideoAdmin(database_provider, lambda: datetime.now(UTC))),
+                                      users.cycle, covers.signed_one,
+                                      display_date)
+        methods.update(ADMIN_METHODS)
+        protected.update((INFO, SETTINGS))
     statistics = None
     if traffic_statistics:
         statistics = TrafficStatisticsApplication(TrafficStatistics(MongoTrafficReads(database_provider)), users.cycle)
@@ -208,4 +221,5 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
                               subscription_mutations, notifications, raw_completion, playlists, shares,
-                              cloud_callback, file_access=file_access, traffic_statistics=statistics)
+                              cloud_callback, traffic_statistics=statistics, video_admin=admin,
+                              file_access=file_access)
