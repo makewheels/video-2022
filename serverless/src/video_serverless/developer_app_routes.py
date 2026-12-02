@@ -1,0 +1,85 @@
+"""Optional M048 HTTP routes for the developer application."""
+
+import json
+import re
+import secrets
+import string
+from dataclasses import dataclass
+from uuid import uuid4
+
+from video_serverless.adapters.mongo_developer_apps import MongoLegacyApps, MongoOAuthApps
+from video_serverless.adapters.mongo_users import MongoUserReads
+from video_serverless.business.developer_apps import DeveloperApps
+from video_serverless.business.request_identity import IdentityResolver
+from video_serverless.http import Response
+from video_serverless.ports.request_identity import RequestMetadata
+
+
+def _body(request, strings=(), lists=()):
+    data = json.loads(request.body)
+    if not isinstance(data, dict):
+        raise ValueError("Expected object")
+    for key in strings:
+        if data.get(key) is not None and not isinstance(data[key], str):
+            raise ValueError("Expected text")
+    for key in lists:
+        items = data.get(key)
+        if items is not None and (not isinstance(items, list) or
+                                  any(item is not None and not isinstance(item, str) for item in items)):
+            raise ValueError("Expected text array")
+    return data
+
+
+@dataclass(frozen=True)
+class AppRoutes:
+    apps: DeveloperApps
+    users: IdentityResolver
+
+    def dispatch(self, request, accounts):
+        path, method = request.path, request.method
+        legacy = re.fullmatch(r"/developer/app/([^/]+)/(update|delete|regenerateSecret)", path)
+        methods = {"update": "PUT", "delete": "DELETE", "regenerateSecret": "POST"}
+        if ((method, path) in {("POST", "/developer/app/create"), ("GET", "/developer/app/list")}
+                or legacy and method == methods[legacy[2]]):
+            meta = RequestMetadata(method, path, path, "", tuple(request.headers.items()), tuple(request.query.items()))
+            owner = self.users.resolve(meta).user_id
+            if legacy is None:
+                if method == "POST":
+                    data = self.apps.create_legacy(owner, _body(request, ("appName",)))
+                else:
+                    data = self.apps.list_legacy(owner)
+            elif method == "PUT":
+                data = self.apps.update_legacy(owner, legacy[1], _body(request, ("webhookUrl",), ("webhookEvents",)))
+            elif method == "DELETE":
+                data = self.apps.legacy.delete_owned(owner, legacy[1])
+            else:
+                data = self.apps.rotate(owner, legacy[1])
+        else:
+            delete = re.fullmatch(r"/developer/apps/([^/]+)", path) if method == "DELETE" else None
+            if not delete and (method, path) not in {("POST", "/developer/apps"), ("GET", "/developer/apps"),
+                                                      ("GET", "/developer/stats")}:
+                return None
+            body = _body(request, ("name", "description"), ("redirectUris", "scopes")) if method == "POST" else None
+            header = next((v for k, v in request.headers.items() if k.lower() == "authorization"), "")
+            owner = accounts.tokens.identity(header, int(accounts.clock().timestamp()))
+            if owner is None:
+                return Response.json({"code": 1, "message": "Unauthorized: invalid or missing developer token",
+                                      "data": None})
+            if delete:
+                data = self.apps.oauth.delete_owned(owner, delete[1])
+            elif body is not None:
+                data = self.apps.create_oauth(owner, body)
+            elif path == "/developer/stats":
+                data = self.apps.oauth.stats(owner)
+            else:
+                data = self.apps.list_oauth(owner)
+        return Response.json({"code": 0, "message": "success", "data": data})
+
+
+def build_app_routes(database_provider, accounts):
+    database = database_provider()
+    apps = DeveloperApps(MongoLegacyApps(database), MongoOAuthApps(database), accounts.clock,
+                         lambda: uuid4().hex,
+                         lambda: "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(32)),
+                         accounts.bcrypt)
+    return AppRoutes(apps, IdentityResolver(MongoUserReads(database_provider)))
