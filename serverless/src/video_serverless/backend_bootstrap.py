@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from video_serverless.adapters.mongo_app_versions import MongoAppVersions
 from video_serverless.adapters.mongo_comment_reads import MongoCommentReads
 from video_serverless.adapters.mongo_comment_writes import MongoCommentWrites
 from video_serverless.adapters.mongo_cover_urls import MongoCoverUrls
@@ -18,7 +19,10 @@ from video_serverless.adapters.mongo_subscription_writes import MongoSubscriptio
 from video_serverless.adapters.mongo_users import MongoUserReads
 from video_serverless.adapters.mongo_video_reactions import MongoVideoReactions
 from video_serverless.adapters.mongo_video_search import MongoVideoSearch
+from video_serverless.app_version_application import METHODS as APP_VERSION_METHODS
+from video_serverless.app_version_application import AppVersionApplication
 from video_serverless.backend_application import BackendApplication
+from video_serverless.business.app_versions import AppVersions
 from video_serverless.business.comment_reads import Comments
 from video_serverless.business.comment_writes import CommentWrites
 from video_serverless.business.local_covers import LocalCovers
@@ -71,7 +75,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               local_transcode_registration=False, public_comment_reads=False, comment_writes=False,
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
-                              cloud_callback=None, share_links=False, playlist_crud=False):
+                              cloud_callback=None, share_links=False, playlist_crud=False, app_version_admin_key=None):
     if local_transcode_registration and upload_objects is None:
         raise ValueError("Local transcode registration requires explicit object credentials")
     if local_cover_access_base_url is not None and (not local_cover_access_base_url or upload_objects is None):
@@ -188,9 +192,15 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         playlists = PlaylistCrudApplication(MongoPlaylists(database_provider, display_timezone), users.cycle)
         methods.update(PLAYLIST_METHODS)
         protected.update(PLAYLIST_PROTECTED)
+    app_versions = None
+    if app_version_admin_key is not None:
+        app_versions = AppVersionApplication(
+            AppVersions(MongoAppVersions(database_provider), lambda: datetime.now(UTC)),
+            users.cycle, app_version_admin_key)
+        methods.update(APP_VERSION_METHODS)
     routing = RoutingApplication(methods, frozenset(protected), users.cycle)
     return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
                               subscription_mutations, notifications, raw_completion, playlists, shares,
-                              cloud_callback)
+                              cloud_callback, app_versions)

@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from video_serverless.app_version_application import METHODS as APP_VERSION_METHODS
+from video_serverless.app_version_application import AppVersionApplication
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH, CloudTaskCallbackApplication
 from video_serverless.comment_application import COMMENT_READ_METHODS, CommentReadApplication
 from video_serverless.comment_write_application import COMMENT_WRITE_METHODS, CommentWriteApplication
@@ -52,7 +54,11 @@ class BackendApplication:
 
     cloud_callback: CloudTaskCallbackApplication | None = None
 
+    app_versions: AppVersionApplication | None = None
+
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
+        if self.app_versions is not None and request.path in APP_VERSION_METHODS:
+            return self.app_versions.dispatch(request, body)
         if self.cloud_callback is not None and request.path == CALLBACK_PATH:
             return self.cloud_callback.dispatch(request, body)
         if self.routing is not None and request.method == "OPTIONS" and request.path in self.routing.methods:
