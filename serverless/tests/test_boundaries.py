@@ -86,6 +86,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
         "playlist_crud_application.py",
         "notification_application.py",
         "share_application.py",
+        "traffic_statistics_application.py",
     ):
         source = (ROOT / name).read_text(encoding="utf-8")
         assert not forbidden_imports(source, "video_serverless", PURE_STDLIB | {
@@ -120,6 +121,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
             "video_serverless.playlist_crud_application", "video_serverless.user_responses",
             "video_serverless.notification_application",
             "video_serverless.share_application",
+            "video_serverless.traffic_statistics_application",
         } | ({"hmac", "json"} if name == "cloud_task_callback_application.py" else set()))
     source = (ROOT / "request_cycle.py").read_text(encoding="utf-8")
     assert not forbidden_imports(source, "video_serverless", PURE_STDLIB | {

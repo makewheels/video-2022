@@ -16,7 +16,7 @@ def _string(request, name):
     return ",".join(values) if values else None
 
 
-def _integer(request, name, default=None):
+def _integer(request, name, default=None, *, bits=32):
     value = request.first_parameter(name)
     if default is not None and (value is None or value == ""):
         return default
@@ -35,8 +35,8 @@ def _integer(request, name, default=None):
         if not re.fullmatch(r"[+-]?\d+", value):
             raise ValueError("Pagination parameter is not an integer")
         number = int(value)
-    if not -(2**31) <= number < 2**31:
-        raise ValueError("Pagination parameter is outside the Java int range")
+    if not -(2**(bits - 1)) <= number < 2**(bits - 1):
+        raise ValueError("Pagination parameter is outside the supported integer range")
     return number
 
 
