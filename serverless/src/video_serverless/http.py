@@ -23,6 +23,13 @@ class Response:
     body: bytes
     headers: dict[str, str] = field(default_factory=dict)
 
+    def with_headers(self, headers: dict[str, str]) -> "Response":
+        if not headers:
+            return self
+        names = {key.lower() for key in headers}
+        original = {key: value for key, value in self.headers.items() if key.lower() not in names}
+        return Response(self.status, self.body, original | headers)
+
     @classmethod
     def text(cls, body: str, status: int = 200) -> "Response":
         return cls(status, body.encode("utf-8"), {"Content-Type": "text/plain; charset=utf-8"})
