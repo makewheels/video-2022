@@ -9,6 +9,8 @@ from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalC
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
 from video_serverless.playlist_application import PLAYLIST_ROUTES
+from video_serverless.playlist_crud_application import METHODS as PLAYLIST_CRUD_METHODS
+from video_serverless.playlist_crud_application import PlaylistCrudApplication
 from video_serverless.ports.request_identity import RequestMetadata
 from video_serverless.public_video_application import PublicVideoApplication
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
@@ -43,10 +45,13 @@ class BackendApplication:
     subscription_writes: SubscriptionWriteApplication | None = None
     notifications: NotificationApplication | None = None
     raw_completion: RawCompletionApplication | None = None
+    playlists: PlaylistCrudApplication | None = None
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
         if self.routing is not None and request.method == "OPTIONS" and request.path in self.routing.methods:
             return self.routing.options(request)
+        if self.playlists is not None and request.path in PLAYLIST_CRUD_METHODS:
+            return self.playlists.dispatch(request, body)
         if self.subscriptions is not None and request.path in SUBSCRIPTION_READ_METHODS:
             return self.subscriptions.dispatch(request, body)
         if self.subscription_writes is not None and request.path in SUBSCRIPTION_WRITE_METHODS:
