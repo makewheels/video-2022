@@ -30,6 +30,7 @@ from video_serverless.business.subscription_reads import Subscriptions
 from video_serverless.business.subscription_writes import SubscriptionWrites
 from video_serverless.business.video_reactions import VideoReactions
 from video_serverless.business.video_search import VideoSearch
+from video_serverless.cloud_task_callback_application import CALLBACK_PATH
 from video_serverless.comment_application import COMMENT_READ_METHODS, CommentReadApplication
 from video_serverless.comment_write_application import COMMENT_WRITE_METHODS, CommentWriteApplication
 from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES
@@ -66,7 +67,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               local_transcode_registration=False, public_comment_reads=False, comment_writes=False,
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
-                              share_links=False):
+                              cloud_callback=None, share_links=False):
     if local_transcode_registration and upload_objects is None:
         raise ValueError("Local transcode registration requires explicit object credentials")
     if local_cover_access_base_url is not None and (not local_cover_access_base_url or upload_objects is None):
@@ -171,6 +172,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         notifications = NotificationApplication(Notifications(MongoNotifications(database_provider)), users.cycle,
                                                 notification_reads, notification_writes)
         methods.update(notifications.methods)
+    if cloud_callback is not None:
+        methods[CALLBACK_PATH] = "POST"
     shares = None
     if share_links:
         shares = ShareApplication(ShareLinks(MongoShareLinks(database_provider), lambda: uuid4().hex[:8],
@@ -180,4 +183,4 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
-                              subscription_mutations, notifications, raw_completion, shares)
+                              subscription_mutations, notifications, raw_completion, shares, cloud_callback)
