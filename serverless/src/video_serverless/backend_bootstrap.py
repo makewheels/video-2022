@@ -1,6 +1,7 @@
 """Explicit isolated backend assembly; production environment and entrypoints stay separate."""
 
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from video_serverless.adapters.mongo_comment_reads import MongoCommentReads
 from video_serverless.adapters.mongo_comment_writes import MongoCommentWrites
@@ -11,6 +12,7 @@ from video_serverless.adapters.mongo_notifications import MongoNotifications
 from video_serverless.adapters.mongo_playlists import MongoPlaylists
 from video_serverless.adapters.mongo_public_videos import MongoPublicVideos
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
+from video_serverless.adapters.mongo_share_links import MongoShareLinks
 from video_serverless.adapters.mongo_subscription_reads import MongoSubscriptionReads
 from video_serverless.adapters.mongo_subscription_writes import MongoSubscriptionWrites
 from video_serverless.adapters.mongo_users import MongoUserReads
@@ -24,6 +26,7 @@ from video_serverless.business.local_transcodes import LocalTranscodes
 from video_serverless.business.notifications import Notifications
 from video_serverless.business.public_videos import PublicVideos
 from video_serverless.business.raw_file_completion import RawCompletionRequests
+from video_serverless.business.share_links import ShareLinks
 from video_serverless.business.subscription_reads import Subscriptions
 from video_serverless.business.subscription_writes import SubscriptionWrites
 from video_serverless.business.video_reactions import VideoReactions
@@ -42,6 +45,7 @@ from video_serverless.public_video_application import PublicVideoApplication
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
 from video_serverless.routing_application import RoutingApplication
 from video_serverless.search_application import SearchApplication
+from video_serverless.share_application import CREATE, ShareApplication
 from video_serverless.subscription_application import SUBSCRIPTION_READ_METHODS, SubscriptionReadApplication
 from video_serverless.subscription_write_application import SUBSCRIPTION_WRITE_METHODS, SubscriptionWriteApplication
 from video_serverless.upload_bootstrap import (
@@ -67,7 +71,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               local_transcode_registration=False, public_comment_reads=False, comment_writes=False,
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
-                              cloud_callback=None, playlist_crud=False):
+                              cloud_callback=None, share_links=False, playlist_crud=False):
     if local_transcode_registration and upload_objects is None:
         raise ValueError("Local transcode registration requires explicit object credentials")
     if local_cover_access_base_url is not None and (not local_cover_access_base_url or upload_objects is None):
@@ -174,6 +178,11 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         methods.update(notifications.methods)
     if cloud_callback is not None:
         methods[CALLBACK_PATH] = "POST"
+    shares = None
+    if share_links:
+        shares = ShareApplication(ShareLinks(MongoShareLinks(database_provider), lambda: uuid4().hex[:8],
+                                             lambda: datetime.now(UTC)), users.cycle)
+        methods[CREATE] = "GET"
     playlists = None
     if playlist_crud:
         playlists = PlaylistCrudApplication(MongoPlaylists(database_provider, display_timezone), users.cycle)
@@ -183,4 +192,5 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
-                              subscription_mutations, notifications, raw_completion, playlists, cloud_callback)
+                              subscription_mutations, notifications, raw_completion, playlists, shares,
+                              cloud_callback)

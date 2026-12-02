@@ -18,6 +18,7 @@ from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, Raw
 from video_serverless.request_cycle import CycleResult
 from video_serverless.routing_application import RoutingApplication
 from video_serverless.search_application import SearchApplication
+from video_serverless.share_application import ShareApplication
 from video_serverless.subscription_application import SUBSCRIPTION_READ_METHODS, SubscriptionReadApplication
 from video_serverless.subscription_write_application import SUBSCRIPTION_WRITE_METHODS, SubscriptionWriteApplication
 from video_serverless.upload_application import UploadApplication
@@ -47,6 +48,7 @@ class BackendApplication:
     notifications: NotificationApplication | None = None
     raw_completion: RawCompletionApplication | None = None
     playlists: PlaylistCrudApplication | None = None
+    shares: ShareApplication | None = None
 
     cloud_callback: CloudTaskCallbackApplication | None = None
 
@@ -57,6 +59,8 @@ class BackendApplication:
             return self.routing.options(request)
         if self.playlists is not None and request.path in PLAYLIST_CRUD_METHODS:
             return self.playlists.dispatch(request, body)
+        if self.shares is not None and self.shares.matches(request.path):
+            return self.shares.dispatch(request, body)
         if self.subscriptions is not None and request.path in SUBSCRIPTION_READ_METHODS:
             return self.subscriptions.dispatch(request, body)
         if self.subscription_writes is not None and request.path in SUBSCRIPTION_WRITE_METHODS:
