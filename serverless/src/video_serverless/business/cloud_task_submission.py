@@ -67,12 +67,21 @@ class CloudTaskSubmission:
                                       siblingTaskIds=list(siblings)))
 
     def transcode(self, video_id):
-        source, prefix = self.media.source(video_id)
+        location = self.media.source(video_id)
+        if location is None:
+            return
+        source, prefix = location
         self.dispatch(self.prepare("PROBE", video_id, None, source, prefix + "/probe/fc-PROBE-" + video_id))
 
     def cover(self, video_id):
-        source, prefix = self.media.source(video_id)
-        ref, key = self.media.prepare_cover(video_id, prefix)
+        location = self.media.source(video_id)
+        if location is None:
+            return
+        source, prefix = location
+        cover = self.media.prepare_cover(video_id, prefix)
+        if cover is None:
+            return
+        ref, key = cover
         self.dispatch(self.prepare("COVER", video_id, ref, source, key.rsplit("/", 1)[0],
                                    imageKey=key, imageFormat="jpg", atSeconds=0))
 
@@ -93,9 +102,10 @@ class CloudTaskSubmission:
             key = f"{directory}/{ref}.m3u8"
             policy = media_policy(media, target)
             provider = GPU if policy["reencode"] else CPU
-            self.media.prepare_lane(video_id, dict(_id=ref, resolution=profile, sourceKey=source,
-                                    m3u8Key=key, provider=provider, currentProvider=provider,
-                                    taskId="fc-TRANSCODE-" + ref))
+            if not self.media.prepare_lane(video_id, dict(
+                    _id=ref, resolution=profile, sourceKey=source, m3u8Key=key, provider=provider,
+                    currentProvider=provider, taskId="fc-TRANSCODE-" + ref)):
+                return
             plans.append((ref, directory, provider, profile, key, policy))
         siblings = ["fc-TRANSCODE-" + p[0] for p in plans]
         rows = [self.prepare("TRANSCODE", video_id, ref, source, directory, provider, timeout, siblings,
@@ -105,7 +115,7 @@ class CloudTaskSubmission:
             self.dispatch(task)
 
     def dispatch(self, row):
-        if row["status"] != "CREATED":
+        if not row or row["status"] != "CREATED" or not self.media.active(row["videoId"]):
             return
         if any(self.inbox.get(key) is None for key in row.get("siblingTaskIds", ())):
             return
@@ -142,9 +152,10 @@ class CloudTaskSubmission:
                               deadline=now + timedelta(milliseconds=10000 + self.jitter())))
         else:
             # Persist the projection obligation before touching another collection.
-            self.inbox.change(row, dict(status="DEAD", finishTime=now, deadline=now,
-                                        errorMessage=reason, failureRecorded=False))
-            self.record_failure(self.inbox.get(row["_id"]))
+            dead = self.inbox.change(row, dict(status="DEAD", finishTime=now, deadline=now,
+                                               errorMessage=reason, failureRecorded=False))
+            if dead:
+                self.record_failure(dead)
 
     def record_failure(self, row):
         if row["status"] == "DEAD" and not row.get("failureRecorded"):
@@ -157,6 +168,8 @@ class CloudTaskSubmission:
         count = 0
         for row in self.inbox.due(self.clock(), limit):
             count += 1
+            if not self.media.active(row["videoId"]):
+                continue
             status = row["status"]
             if status == "PROCESSING":
                 claimed = self.inbox.change(row, {"deadline": self.clock() + timedelta(minutes=5)})
@@ -177,6 +190,8 @@ class CloudTaskSubmission:
     def callback(self, row, body):
         if row["attemptId"] != body["attemptId"] or row["status"] != "SUBMITTED":
             return 200
+        if not self.media.active(row["videoId"]):
+            return 200
         if body["status"] == "FAILED":
             self.failure(row, body.get("errorMessage") or "cloud task failed",
                          body.get("retryable") not in (False, "false", "0"))
@@ -191,6 +206,8 @@ class CloudTaskSubmission:
         return 200
 
     def register(self, row):
+        if not self.media.active(row["videoId"]):
+            return
         try:
             manifest = self.objects.manifest(row["resultManifestKey"])
         except (ValueError, OSError):
