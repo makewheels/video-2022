@@ -83,9 +83,10 @@ def test_private_local_scan_and_consume(runtime, monkeypatch):
 
 def test_callback_selects_task_store(runtime, monkeypatch):
     callbacks = runtime.application.cloud_callback
-    row = {"_id": "p", "operation": "PROBE", "attemptId": "a", "status": "SUBMITTED",
+    row = {"_id": "p", "videoId": "v", "operation": "PROBE", "attemptId": "a", "status": "SUBMITTED",
            "payloadSnapshot": {"outputDir": "out"}}
     monkeypatch.setattr(type(runtime.submissions.inbox), "get", lambda self, key: row if key == "p" else None)
+    monkeypatch.setattr(type(runtime.submissions.media), "active", lambda self, video_id: video_id == "v")
     monkeypatch.setattr(type(callbacks.callbacks), "handle", lambda self, body: 404)
     body = {"taskId": "p", "attemptId": "a", "status": "SUCCEEDED", "outputManifestKey": "other/result.json"}
     assert callbacks.callback(body) == 400

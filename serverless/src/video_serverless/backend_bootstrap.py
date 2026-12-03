@@ -233,7 +233,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         if bucket is not None:
             logger = logging.getLogger(__name__)
             deletion = VideoDeletion(
-                MongoVideoDeletion(database_provider),
+                MongoVideoDeletion(database_provider, lambda: datetime.now(UTC)),
                 lambda step: logger.warning("Video deletion continued after %s failed", step),
                 OssVideoDeletion(bucket),
                 lambda video_id, step, key: logger.warning(

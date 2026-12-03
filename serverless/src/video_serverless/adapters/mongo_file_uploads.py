@@ -1,4 +1,4 @@
-"""Legacy File mapped-field replacement and Long object size, without new schema or retries."""
+"""Legacy File field mapping and Long object size."""
 
 from datetime import UTC, datetime
 
@@ -43,9 +43,10 @@ class MongoUploadFiles:
                   for name, value in document.items() if name in _FIELDS}
         return defaults | mapped
 
-    def save(self, document):
+    def save(self, document, *, upsert=False):
         saved = {name: value for name, value in document.items() if name in _FIELDS and value is not None}
         saved["_id"] = _id(saved["_id"])
         if "size" in saved:
             saved["size"] = Int64(saved["size"])
-        self._database_provider().file.replace_one({"_id": saved["_id"]}, saved, upsert=True)
+        result = self._database_provider().file.replace_one({"_id": saved["_id"]}, saved, upsert=upsert)
+        return result.matched_count == 1

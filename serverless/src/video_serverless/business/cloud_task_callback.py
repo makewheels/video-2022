@@ -51,6 +51,9 @@ class CloudTaskCallback:
             return 200, False
         if task["status"] in ("SUCCEEDED", "FAILED", "DEAD", "FALLBACK_PENDING"):
             return 200, False
+        video = records.video(task["videoId"])
+        if not video or video.get("deletionStarted"):
+            return 200, False
         if body["status"] not in ("SUCCEEDED", "FAILED"):
             return 400, False
         if body["status"] == "SUCCEEDED":
@@ -61,6 +64,8 @@ class CloudTaskCallback:
             return 200, False
         if task["operation"] not in ("TRANSCODE", "COVER"):
             return 400, False
+        if not records.serialize_video(task["videoId"]):
+            return 200, False
         fields = {}
         if isinstance(body.get("requestId"), str):
             fields["fcRequestId"] = body["requestId"]
@@ -82,7 +87,6 @@ class CloudTaskCallback:
 
     def _advance(self, records, task):
         video_id = task["videoId"]
-        records.serialize_video(video_id)
         video = records.video(video_id)
         ids = tuple(video["transcodeIds"])
         if len(records.lanes(ids)) != len(set(ids)):
@@ -95,6 +99,8 @@ class CloudTaskCallback:
         def register(records):
             task = records.get("fcTask", task_id)
             if not task or task["attemptId"] != attempt or task["status"] != "PROCESSING":
+                return
+            if not records.serialize_video(task["videoId"]):
                 return
             if task.get("completionJobId"):
                 lane = records.get("transcode", task["refId"])
@@ -122,7 +128,8 @@ class CloudTaskCallback:
         def claim(records):
             task = records.get("fcTask", task_id)
             now = self.clock()
-            if task and task.get("readyPending") and task["deadline"] <= now:
+            if (task and task.get("readyPending") and task["deadline"] <= now
+                    and records.serialize_video(task["videoId"])):
                 records.patch("fcTask", task_id, {"deadline": now + timedelta(minutes=5)})
                 return task["videoId"]
             return None
@@ -130,7 +137,8 @@ class CloudTaskCallback:
         video_id = self.store.atomic(claim)
         if video_id is not None:
             self.on_ready(video_id)
-            self.store.atomic(lambda records: records.patch("fcTask", task_id, {"readyPending": False}))
+            self.store.atomic(lambda records: records.patch("fcTask", task_id, {"readyPending": False})
+                              if records.get("fcTask", task_id) else None)
 
     def _transcode(self, records, task, result):
         lane = records.get("transcode", task["refId"])
@@ -197,7 +205,8 @@ class CloudTaskCallback:
 
     def _defer(self, records, observed):
         current = records.get("fcTask", observed["_id"])
-        if current and all(current.get(k) == observed.get(k) for k in ("attemptId", "status", "deadline")):
+        if (current and all(current.get(k) == observed.get(k) for k in ("attemptId", "status", "deadline"))
+                and records.serialize_video(current["videoId"])):
             records.patch("fcTask", observed["_id"], {"deadline": self.clock() + timedelta(minutes=5)})
 
     def _recover_task(self, task):
@@ -209,14 +218,23 @@ class CloudTaskCallback:
             self._poll(task)
 
     def _poll(self, observed):
-        lane = self.store.atomic(lambda records: records.get("transcode", observed["refId"]))
+        def lookup(records):
+            video = records.video(observed["videoId"])
+            if not video or video.get("deletionStarted"):
+                return None, False
+            return records.get("transcode", observed["refId"]), True
+
+        lane, active = self.store.atomic(lookup)
+        if not active:
+            return
         job = (lane or {}).get("jobId")
         result = self.jobs.query(job) if job else {"status": "FAILED", "errorMessage": "deadline expired without jobId"}
 
         def accept(records):
             task = records.get("fcTask", observed["_id"])
             if (not task or any(task.get(k) != observed.get(k) for k in ("attemptId", "status", "deadline"))
-                    or (records.get("transcode", task["refId"]) or {}).get("jobId") != job):
+                    or (records.get("transcode", task["refId"]) or {}).get("jobId") != job
+                    or not records.serialize_video(task["videoId"])):
                 return False
             if result["status"] == "FAILED":
                 self._fail(records, task, result.get("errorMessage") or "MPS job failed", "DEAD", {})

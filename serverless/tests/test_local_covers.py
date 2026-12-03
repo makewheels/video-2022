@@ -216,11 +216,11 @@ def test_finish_partial_failure_keeps_ready_cover_and_original_video(database, f
             if not name.startswith("save_"):
                 return original
 
-            def save(document):
+            def save(document, **options):
                 calls.append(name)
                 if len(calls) == failure:
                     raise RuntimeError("synthetic completion failure")
-                original(document)
+                return original(document, **options)
             return save
 
     covers = LocalCovers(FailingStore(), Objects(), Ids(), lambda: NOW, UTC, BASE)

@@ -1,6 +1,7 @@
 """Exercise the legacy deletion endpoint and write ordering against isolated MongoDB."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
 import pytest
 from bson import ObjectId
@@ -10,9 +11,21 @@ from test_playlist_crud import mongo as mongo
 from test_user_mongo_reads import golden_document
 from test_watch_info import Urls
 
+from video_serverless.adapters.mongo_cloud_task_callback import MongoCloudTaskCallbacks
+from video_serverless.adapters.mongo_cloud_tasks import MongoCloudMedia, MongoCloudTaskInbox
+from video_serverless.adapters.mongo_file_uploads import MongoUploadFiles
+from video_serverless.adapters.mongo_local_covers import MongoLocalCovers
+from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
 from video_serverless.adapters.mongo_video_deletion import MongoVideoDeletion
 from video_serverless.adapters.user_asgi import create_user_asgi
 from video_serverless.backend_bootstrap import build_backend_application
+from video_serverless.business.cloud_task_callback import CloudTaskCallback
+from video_serverless.business.cloud_task_submission import CloudTaskSubmission
+from video_serverless.business.file_uploads import FileUploads, UploadFileError
+from video_serverless.business.local_covers import LocalCoverError, LocalCovers
+from video_serverless.business.raw_file_completion import RawCompletionRequests, RawFileCompletion
+from video_serverless.cloud_task_callback_application import CloudTaskCallbackApplication
+from video_serverless.ports.file_uploads import UploadedObject
 from video_serverless.ports.video_deletion import DeletionStep as Step
 from video_serverless.video_admin_application import DELETE
 
@@ -126,6 +139,16 @@ def test_removes_video_owned_rows_and_references(deletion, monkeypatch):
         Step.RAW_FILE, Step.COMMENT_LIKES, Step.COMMENTS, Step.VIDEO_LIKES, Step.SHARE_LINKS, Step.VIDEO,
     ]
     assert _delete(client, video_id).json()["code"] == 22
+    journal = db.videoDeletionJournal.find_one({"videoId": video_id})
+    assert db.videoDeletionJournal.count_documents({}) == 1
+    assert journal["status"] == "completed" and journal["currentStep"] is None
+    assert [row["step"] for row in journal["steps"]] == [
+        Step.PLAY_ITEMS, Step.PLAYLIST_REFERENCES, Step.WATCH_LOGS, Step.HEARTBEATS, Step.PROGRESS,
+        Step.SEGMENTS, Step.TRANSCODE_OBJECTS, Step.TRANSCODES, Step.TASK_OBJECTS, Step.LEGACY_TASKS,
+        Step.CLOUD_TASKS, Step.COVER_OBJECT, Step.COVER_FILE, Step.COVER, Step.RAW_OBJECT, Step.RAW_FILE,
+        Step.COMMENT_LIKES, Step.COMMENTS, Step.VIDEO_LIKES, Step.SHARE_LINKS, Step.VIDEO,
+    ]
+    assert {row["status"] for row in journal["steps"]} == {"completed"}
     assert db.video.find_one()["_id"] == "keep"
     for name in _VIDEO_COLLECTIONS:
         assert set(row["videoId"] for row in db[name].find()) == {"keep"}, name
@@ -138,6 +161,47 @@ def test_removes_video_owned_rows_and_references(deletion, monkeypatch):
     assert playlist["videoList"] == [{"videoId": "keep"}]
     assert playlist["ownerId"] == "other" and playlist["deleted"] is True and playlist["extra"] == 7
     assert db.subscription.find_one({"userId": "other", "channelUserId": "owner"})
+
+
+def test_snapshot_is_readable_before_first_write_and_survives_deletion(deletion, monkeypatch):
+    client, db, video_id, raw_id, bucket = deletion
+    apply = MongoVideoDeletion.apply
+    expected_ids = {
+        name: {str(row["_id"]) for row in db[name].find({"videoId": video_id})}
+        for name in (*_VIDEO_COLLECTIONS, "tsFile")
+    }
+    expected_ids.update({
+        "video": {video_id},
+        "file": {str(row["_id"]) for row in db.file.find({"_id": {"$ne": "keep-file"}})},
+        "cover": {str(db.cover.find_one()["_id"])},
+        "playlist": {str(db.playlist.find_one()["_id"])},
+        "comment_like": {str(db.comment_like.find_one({"commentId": {"$ne": "keep-comment"}})["_id"])},
+    })
+    snapshots = []
+
+    def check_snapshot(store, step, snapshot):
+        if step is Step.PLAY_ITEMS:
+            row = db.videoDeletionJournal.find_one({"videoId": video_id})
+            assert row["status"] == "running" and row["currentStep"] == Step.PLAY_ITEMS
+            assert row["steps"] == [] and bucket.calls == []
+            assert db.playItem.find_one({"videoId": video_id})
+            snapshots.append(row["snapshot"])
+        apply(store, step, snapshot)
+
+    monkeypatch.setattr(MongoVideoDeletion, "apply", check_snapshot)
+    assert _delete(client, video_id).json()["code"] == 0
+    snapshot, = snapshots
+    assert db.videoDeletionJournal.find_one({"videoId": video_id})["snapshot"] == snapshot
+    assert {name: set(ids) for name, ids in snapshot["documentIds"].items()} == expected_ids
+    assert {row["step"]: row["keys"] for row in snapshot["objectKeys"]} == {
+        Step.TRANSCODE_OBJECTS: [_PLAYLIST, _SIDECAR, _SEGMENT],
+        Step.TASK_OBJECTS: [_FC_SIDECAR, _PROBE_SIDECAR, _SIDECAR],
+        Step.COVER_OBJECT: ["cover"],
+        Step.RAW_OBJECT: ["raw"],
+    }
+    assert snapshot["rawReference"] == {
+        "fileId": str(raw_id), "key": "raw", "sharedRecord": False, "sharedObject": False,
+    }
 
 
 def test_cross_user_and_anonymous_cannot_start_snapshot(deletion, monkeypatch):
@@ -154,28 +218,32 @@ def test_cross_user_and_anonymous_cannot_start_snapshot(deletion, monkeypatch):
     assert bucket.calls == []
 
 
-def test_snapshot_failure_leaves_all_records_unchanged(deletion, monkeypatch):
+@pytest.mark.parametrize("method", ["snapshot", "start_journal"])
+def test_snapshot_failure_leaves_all_records_unchanged(deletion, monkeypatch, method):
     client, db, video_id, _, bucket = deletion
     before = {name: list(db[name].find()) for name in db.list_collection_names()}
 
     def snapshot(*args):
         raise RuntimeError("internal detail")
 
-    monkeypatch.setattr(MongoVideoDeletion, "snapshot", snapshot)
+    monkeypatch.setattr(MongoVideoDeletion, method, snapshot)
     result = _delete(client, video_id).json()
     assert result == {"code": 1, "message": "删除视频失败", "data": {"failedStep": "snapshot"}}
     assert {name: list(db[name].find()) for name in before} == before
+    assert db.videoDeletionJournal.count_documents({}) == 0
     assert bucket.calls == []
 
 
-def test_cascade_stops_at_fatal_step_and_owner_can_retry(deletion, monkeypatch):
+@pytest.mark.parametrize("after_write", [False, True])
+def test_cascade_stops_at_fatal_step_and_owner_can_retry(deletion, monkeypatch, after_write):
     client, db, video_id, _, _ = deletion
     apply = MongoVideoDeletion.apply
 
     def fail_comment_likes(store, step, snapshot):
+        if step is not Step.COMMENT_LIKES or after_write:
+            apply(store, step, snapshot)
         if step is Step.COMMENT_LIKES:
             raise RuntimeError("internal detail")
-        apply(store, step, snapshot)
 
     with monkeypatch.context() as patch:
         patch.setattr(MongoVideoDeletion, "apply", fail_comment_likes)
@@ -188,8 +256,37 @@ def test_cascade_stops_at_fatal_step_and_owner_can_retry(deletion, monkeypatch):
     assert db.file.distinct("_id") == ["keep-file"]
     for name in ("comment", "video_like", "shareLink"):
         assert db[name].find_one({"videoId": video_id}), name
+    assert bool(db.comment_like.find_one({"commentId": {"$ne": "keep-comment"}})) is not after_write
     assert db.video.find_one({"_id": ObjectId(video_id)})
+    failed = db.videoDeletionJournal.find_one({"videoId": video_id})
+    assert failed["status"] == "failed" and failed["failedStep"] == Step.COMMENT_LIKES
+    assert failed["steps"][-2:] == [
+        {"step": Step.RAW_FILE, "status": "completed"}, {"step": Step.COMMENT_LIKES, "status": "failed"},
+    ]
+    assert "internal detail" not in repr(failed)
+    assert failed["snapshot"]["documentIds"]["file"]
     assert _delete(client, video_id).json()["code"] == 0
+    retry = db.videoDeletionJournal.find_one({"videoId": video_id, "status": "completed"})
+    assert retry["snapshot"]["documentIds"]["file"] == []
+    assert db.videoDeletionJournal.find_one({"_id": failed["_id"]}) == failed
+
+
+def test_step_with_unrecorded_result_stays_identifiable(deletion, monkeypatch):
+    client, db, video_id, _, _ = deletion
+    record = MongoVideoDeletion.record_step
+
+    def fail_recording_result(store, attempt_id, result, **kwargs):
+        if result.step is Step.PLAY_ITEMS:
+            raise RuntimeError("internal detail")
+        record(store, attempt_id, result, **kwargs)
+
+    monkeypatch.setattr(MongoVideoDeletion, "record_step", fail_recording_result)
+    assert _delete(client, video_id).json()["data"] == {"failedStep": Step.PLAY_ITEMS}
+    assert not db.playItem.find_one({"videoId": video_id})
+    assert db.playlist.find_one({"videoList.videoId": video_id})
+    row = db.videoDeletionJournal.find_one({"videoId": video_id})
+    assert row["status"] == "running" and row["currentStep"] == Step.PLAY_ITEMS and row["steps"] == []
+    assert row["snapshot"]["documentIds"]["playItem"]
 
 
 @pytest.mark.parametrize("failure", [Step.HEARTBEATS, Step.PROGRESS])
@@ -209,6 +306,12 @@ def test_heartbeat_and_progress_failure_is_best_effort(deletion, monkeypatch, ca
     assert db.progress.find_one({"videoId": video_id})
     assert f"after {failure.value} failed" in caplog.text
     assert "internal detail" not in caplog.text
+    journal = db.videoDeletionJournal.find_one({"videoId": video_id})
+    assert journal["status"] == "partial" and "failedStep" not in journal
+    outcomes = {row["step"]: row for row in journal["steps"]}
+    assert outcomes[failure]["status"] == "failed"
+    if failure is Step.HEARTBEATS:
+        assert outcomes[Step.PROGRESS] == {"step": Step.PROGRESS, "status": "skipped", "reason": "heartbeat_failed"}
 
 
 @pytest.mark.parametrize("reference,eligible,keep_row", [
@@ -239,7 +342,7 @@ def test_raw_snapshot_and_shared_reference_protection(deletion, reference, eligi
         if row.get("videoId"):
             db.video.update_one({"_id": "keep"}, {"$set": {"rawFileId": row["_id"]}})
 
-    store = MongoVideoDeletion(lambda: db)
+    store = MongoVideoDeletion(lambda: db, lambda: datetime.now(UTC))
     snapshot = store.snapshot(video_id, store.find_video(video_id))
     assert snapshot.transcode_keys == (_PLAYLIST, _SIDECAR, _SEGMENT)
     assert snapshot.cover_key == "cover"
@@ -286,6 +389,14 @@ def test_raw_reference_added_after_snapshot_is_rechecked(deletion, monkeypatch):
     assert _delete(client, video_id).json()["code"] == 0
     assert db.file.find_one({"_id": raw_id})
     assert "raw" in bucket.keys and ("exists", "raw") not in bucket.calls
+    journal = db.videoDeletionJournal.find_one({"videoId": video_id})
+    assert journal["status"] == "completed"
+    assert journal["snapshot"]["rawReference"]["sharedRecord"] is False
+    assert str(raw_id) in journal["snapshot"]["documentIds"]["file"]
+    assert [row for row in journal["steps"] if row["status"] == "skipped"] == [
+        {"step": Step.RAW_OBJECT, "status": "skipped", "reason": "shared_raw_object"},
+        {"step": Step.RAW_FILE, "status": "skipped", "reason": "shared_raw_record"},
+    ]
 
 
 def test_segment_referenced_by_another_lane_remains(deletion):
@@ -310,6 +421,13 @@ def test_object_failures_log_each_residual_and_keep_cascade_running(deletion, ca
     assert "private SDK detail" not in caplog.text
     assert bucket.calls.count(("delete", _PLAYLIST)) == 1
     assert ("delete", "cover") not in bucket.calls
+    journal = db.videoDeletionJournal.find_one({"videoId": video_id})
+    assert journal["status"] == "partial"
+    assert [row for row in journal["steps"] if row["status"] == "failed"] == [
+        {"step": Step.TRANSCODE_OBJECTS, "status": "failed", "failedKeys": [_PLAYLIST]},
+        {"step": Step.COVER_OBJECT, "status": "failed", "failedKeys": ["cover"]},
+    ]
+    assert "private SDK detail" not in repr(journal)
 
 
 def test_missing_objects_and_disappearing_key_are_success(deletion, caplog):
@@ -321,3 +439,175 @@ def test_missing_objects_and_disappearing_key_are_success(deletion, caplog):
     assert ("exists", _SEGMENT) in bucket.calls and ("delete", _SEGMENT) not in bucket.calls
     assert not db.video.find_one({"_id": ObjectId(video_id)})
     assert "left an OSS object" not in caplog.text
+
+
+def _callback_stack(db):
+    clock = Mock(return_value=datetime(2026, 12, 4, tzinfo=UTC))
+    objects, ids = Mock(), Mock()
+    media = MongoCloudMedia(lambda: db, ids, clock, UTC, "https://example.invalid/")
+    submissions = CloudTaskSubmission(MongoCloudTaskInbox(lambda: db), media, Mock(), objects, clock, Mock(),
+                                      "bucket", "endpoint", "https://example.invalid/callback",
+                                      lambda size: "a" * size, lambda: 0)
+    legacy = CloudTaskCallback(MongoCloudTaskCallbacks(db), objects, objects.manifest, ids, clock,
+                               Mock(), Mock(), Mock())
+    return CloudTaskCallbackApplication(legacy, submissions), objects, clock
+
+
+@pytest.mark.parametrize("collection", ["fcTask", "cloudTaskInbox"])
+def test_deleted_video_discards_old_current_and_repeated_callbacks(deletion, collection):
+    client, db, video_id, _, _ = deletion
+    callback, objects, clock = _callback_stack(db)
+    task = {"_id": "test-transcode", "videoId": video_id, "operation": "TRANSCODE", "refId": "lane",
+            "attemptId": "current", "status": "SUBMITTED", "deadline": clock() - timedelta(seconds=1),
+            "payloadSnapshot": {"outputDir": "out"}}
+    db[collection].insert_one(task)
+    current = {"taskId": task["_id"], "attemptId": "current", "status": "SUCCEEDED",
+               "outputManifestKey": "out/result.json"}
+    old = current | {"attemptId": "old"}
+    assert _delete(client, video_id).json()["code"] == 0
+    assert callback.callback(old) == callback.callback(current) == 404
+
+    # A worker or older deployment can leave a fresh or residual task for an absent video.
+    new_task = task | {"_id": "new-transcode", "attemptId": "new"}
+    db[collection].insert_many([task, new_task])
+    new = current | {"taskId": new_task["_id"], "attemptId": "new"}
+    before = list(db[collection].find({"videoId": video_id}))
+    assert callback.callback(old) == 200
+    assert callback.callback(new) == callback.callback(new) == 200
+    assert callback.callback(new | {"status": "FAILED"}) == 200
+    assert list(db[collection].find({"videoId": video_id})) == before
+    assert not db.video.find_one({"_id": ObjectId(video_id)})
+    assert not db.transcode.find_one({"videoId": video_id})
+    assert not objects.mock_calls
+
+
+@pytest.mark.parametrize("when", ["during-cascade", "during-manifest", "after-lane"])
+def test_probe_callback_cannot_allocate_lanes_once_deletion_starts(deletion, monkeypatch, when):
+    client, db, video_id, _, _ = deletion
+    callback, objects, clock = _callback_stack(db)
+    task = {"_id": "test-probe", "videoId": video_id, "operation": "PROBE", "attemptId": "probe-attempt",
+            "status": "SUBMITTED", "deadline": clock() - timedelta(seconds=1),
+            "outputBaseDir": "video/probe/probe-task",
+            "payloadSnapshot": {"inputKey": "raw", "outputDir": "probe/attempts/current"}}
+    db.cloudTaskInbox.insert_many([task, {"_id": "cover-allocation-" + video_id}])
+    payload = {"taskId": task["_id"], "attemptId": task["attemptId"], "status": "SUCCEEDED",
+               "outputManifestKey": "probe/attempts/current/result.json"}
+
+    def complete_probe(_key):
+        processing = callback.submissions.inbox.get(task["_id"])
+        assert processing["status"] == "PROCESSING"
+        assert processing["deadline"] == clock() + timedelta(minutes=5)
+        assert _delete(client, video_id).json()["code"] == 0
+        return {"schemaVersion": 1, "taskId": task["_id"], "attemptId": task["attemptId"], "operation": "PROBE",
+                "mediaInfo": {"displayWidth": 1920, "displayHeight": 1080}}
+
+    if when == "during-manifest":
+        objects.manifest.side_effect = complete_probe
+        assert callback.callback(payload) == 200
+        objects.manifest.assert_called_once_with(payload["outputManifestKey"])
+    elif when == "after-lane":
+        objects.manifest.return_value = {"schemaVersion": 1, "taskId": task["_id"], "attemptId": task["attemptId"],
+                                         "operation": "PROBE", "mediaInfo": {"displayWidth": 1920,
+                                                                             "displayHeight": 1080}}
+        prepare_lane = callback.submissions.media.prepare_lane
+        lanes = []
+
+        def delete_after_first_lane(vid, record):
+            prepared = prepare_lane(vid, record)
+            if prepared:
+                lanes.append(record["_id"])
+                assert _delete(client, video_id).json()["code"] == 0
+            return prepared
+
+        monkeypatch.setattr(callback.submissions.media, "prepare_lane", delete_after_first_lane)
+        assert callback.callback(payload) == 200
+        assert lanes == [f"tr_fc_{video_id}_720p"]
+        journal = db.videoDeletionJournal.find_one({"videoId": video_id})
+        assert lanes[0] in journal["snapshot"]["documentIds"]["transcode"]
+    else:
+        apply = MongoVideoDeletion.apply
+
+        def deliver_after_fence(store, step, snapshot):
+            if step is Step.PLAY_ITEMS:
+                assert callback.callback(payload) == 200
+            apply(store, step, snapshot)
+
+        monkeypatch.setattr(MongoVideoDeletion, "apply", deliver_after_fence)
+        assert _delete(client, video_id).json()["code"] == 0
+        objects.manifest.assert_not_called()
+
+    assert callback.callback(payload) == 404
+    callback.submissions.client.submit.assert_not_called()
+    assert not db.cloudTaskInbox.find_one({"videoId": video_id})
+    assert not db.cloudTaskInbox.find_one({"_id": "cover-allocation-" + video_id})
+    assert not db.transcode.find_one({"videoId": video_id})
+    assert not db.video.find_one({"_id": ObjectId(video_id)})
+
+
+@pytest.mark.parametrize("object_removed", [False, True])
+def test_file_upload_finish_cannot_restore_file_deleted_during_metadata_lookup(deletion, object_removed):
+    client, db, video_id, file_id, _ = deletion
+    db.file.update_one({"_id": file_id}, {"$set": {"uploaderId": "owner"}})
+
+    def metadata(key):
+        assert key == "raw"
+        assert _delete(client, video_id).json()["code"] == 0
+        if object_removed:
+            raise NoSuchKey(404, {}, b"", {})
+        return UploadedObject(123, "fixture-etag", datetime.now(UTC))
+
+    objects = Mock(metadata=Mock(side_effect=metadata))
+    uploads = FileUploads(MongoUploadFiles(lambda: db), objects)
+    uploads.finish("owner", str(file_id))
+    assert not db.file.find_one({"_id": file_id})
+    with pytest.raises(UploadFileError) as missing:
+        uploads.finish("owner", str(file_id))
+    assert missing.value.code == 31
+    objects.metadata.assert_called_once_with("raw")
+
+
+def test_raw_upload_worker_ignores_deletion_during_md5_and_repeated_delivery(deletion):
+    client, db, video_id, file_id, _ = deletion
+    db.file.update_one({"_id": file_id}, {"$set": {"fileStatus": "READY"}})
+    store, queue, tasks = MongoRawFileCompletion(lambda: db), Mock(), Mock()
+    request = RawCompletionRequests(store, queue)
+    request.accept(video_id)
+    queue.submit.assert_called_once_with(video_id)
+
+    def digest(key):
+        assert key == "raw"
+        assert _delete(client, video_id).json()["code"] == 0
+        return "digest"
+
+    objects = Mock(md5=Mock(side_effect=digest))
+    worker = RawFileCompletion(store, objects, tasks, lambda: datetime.now(UTC))
+    worker.process(video_id)
+    worker.process(video_id)
+    with pytest.raises(UploadFileError) as missing:
+        request.accept(video_id)
+    assert missing.value.code == 22
+    objects.md5.assert_called_once_with("raw")
+    assert not tasks.mock_calls
+    assert not db.file.find_one({"_id": file_id})
+    assert not db.video.find_one({"_id": ObjectId(video_id)})
+
+
+def test_local_cover_finish_cannot_restore_deleted_cover(deletion, monkeypatch):
+    client, db, video_id, _, _ = deletion
+    cover = db.cover.find_one()
+    db.cover.update_one({"_id": cover["_id"]}, {"$set": {"videoId": video_id}})
+    covers = LocalCovers(MongoLocalCovers(lambda: db), Mock(), Mock(), lambda: datetime.now(UTC), UTC, "")
+    authorize = LocalCovers._owned
+
+    def delete_after_authorization(service, vid, owner):
+        authorize(service, vid, owner)
+        assert _delete(client, video_id).json()["code"] == 0
+
+    monkeypatch.setattr(LocalCovers, "_owned", delete_after_authorization)
+    covers.finish("owner", str(cover["_id"]))
+    with pytest.raises(LocalCoverError) as missing:
+        covers.finish("owner", str(cover["_id"]))
+    assert missing.value.code == 41
+    assert not db.cover.find_one({"_id": cover["_id"]})
+    assert not db.file.find_one({"_id": ObjectId(cover["fileId"])})
+    assert not db.video.find_one({"_id": ObjectId(video_id)})

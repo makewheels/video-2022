@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
+from typing import Literal, Protocol
 
 
 class DeletionStep(StrEnum):
@@ -52,10 +52,33 @@ class VideoDeletionSnapshot:
     def raw_object_key(self) -> str | None:
         return None if self.shared_raw_object else self.raw_key
 
+    def object_keys(self) -> dict[DeletionStep, tuple[str, ...]]:
+        return {
+            DeletionStep.TRANSCODE_OBJECTS: self.transcode_keys,
+            DeletionStep.TASK_OBJECTS: self.task_keys,
+            DeletionStep.COVER_OBJECT: (self.cover_key,) if self.cover_key is not None else (),
+            DeletionStep.RAW_OBJECT: (self.raw_object_key,) if self.raw_object_key is not None else (),
+        }
+
+
+@dataclass(frozen=True)
+class DeletionStepResult:
+    step: DeletionStep
+    status: Literal["completed", "failed", "skipped"]
+    failed_keys: tuple[str, ...] = ()
+    reason: str | None = None
+
+
+DeletionStatus = Literal["completed", "partial", "failed"]
+
 
 class VideoDeletionStore(Protocol):
     def find_video(self, video_id: str) -> dict | None: ...
-    def snapshot(self, video_id: str, video: dict) -> VideoDeletionSnapshot: ...
+    def begin(self, video_id: str, uploader_id: str) -> tuple[VideoDeletionSnapshot, str]: ...
+    def start_step(self, attempt_id: str, step: DeletionStep) -> None: ...
+    def record_step(
+        self, attempt_id: str, result: DeletionStepResult, *, status: DeletionStatus | None = None,
+    ) -> None: ...
     def refresh_raw_references(self, snapshot: VideoDeletionSnapshot) -> VideoDeletionSnapshot: ...
     def apply(self, step: DeletionStep, snapshot: VideoDeletionSnapshot) -> None: ...
 

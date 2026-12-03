@@ -43,7 +43,8 @@ class Store:
                      for i, r in self.rows["transcode"].items() if i in ids)
 
     def serialize_video(self, ident):
-        pass
+        video = self.video(ident)
+        return video is not None and not video.get("deletionStarted")
 
     def video(self, ident):
         return self.get("video", ident)

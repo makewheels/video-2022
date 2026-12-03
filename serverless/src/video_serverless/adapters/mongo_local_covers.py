@@ -46,14 +46,15 @@ class MongoLocalCovers:
 
     def video_exists(self, video_id):
         key = None if video_id is None else _id(video_id)
-        return self._collection("video").find_one({"_id": key}, {"_id": 1}) is not None
+        return self._collection("video").find_one(
+            {"_id": key, "deletionStarted": {"$ne": True}}, {"_id": 1}) is not None
 
     def user_exists(self, user_id):
         key = None if user_id is None else _id(user_id)
         return self._collection("user").find_one({"_id": key}, {"_id": 1}) is not None
 
     def video(self, video_id):
-        raw = self._collection("video").find_one({"_id": _id(video_id)})
+        raw = self._collection("video").find_one({"_id": _id(video_id), "deletionStarted": {"$ne": True}})
         if raw is None:
             return None
         now = self._clock()
@@ -89,20 +90,24 @@ class MongoLocalCovers:
             raise ValueError("Legacy file ID must not be null")
         return self._files.find(file_id)
 
-    def save_file(self, document):
-        self._files.save(document)
+    def save_file(self, document, *, upsert=True):
+        return self._files.save(document, upsert=upsert)
 
-    def _save(self, collection, document, fields):
+    def _save(self, collection, document, fields, *, upsert=True):
         saved = _without_nulls({name: value for name, value in document.items() if name in fields})
         if collection == "video":
             for name in _NESTED:
                 if isinstance(saved.get(name), dict):
                     saved[name] = _without_nulls(saved[name])
         saved["_id"] = _id(saved["_id"])
-        self._collection(collection).replace_one({"_id": saved["_id"]}, saved, upsert=True)
+        query = {"_id": saved["_id"]}
+        if collection == "video":
+            query["deletionStarted"] = {"$ne": True}
+        result = self._collection(collection).replace_one(query, saved, upsert=upsert)
+        return result.matched_count == 1
 
     def save_video(self, document):
-        self._save("video", document, _VIDEO)
+        return self._save("video", document, _VIDEO, upsert=False)
 
-    def save_cover(self, document):
-        self._save("cover", document, _COVER)
+    def save_cover(self, document, *, upsert=True):
+        return self._save("cover", document, _COVER, upsert=upsert)

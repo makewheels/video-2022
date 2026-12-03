@@ -39,7 +39,13 @@ class FileUploads:
 
     def finish(self, user_id: str, file_id: str) -> None:
         file = self._owned(user_id, file_id)
-        metadata = self.objects.metadata(file.get("key"))
+        try:
+            metadata = self.objects.metadata(file.get("key"))
+        except Exception:
+            if self.files.exists(file_id):
+                raise
+            return
         completed = file | {"size": metadata.size, "etag": metadata.etag,
                             "uploadTime": metadata.modified_at, "fileStatus": "READY"}
+        # A callback already authorized against a file may outlive its deletion.
         self.files.save(completed)
