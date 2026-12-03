@@ -1,21 +1,24 @@
-"""Optional metadata and watch settings endpoints from VideoController."""
+"""Optional metadata, watch settings and deletion endpoints from VideoController."""
 
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
 
 from video_serverless.business.video_admin import VideoAdmin
+from video_serverless.business.video_deletion import VideoDeletion, VideoDeletionFailed
 from video_serverless.business.video_status import VideoStatusError
 from video_serverless.playback_json import _spring_object
 from video_serverless.request_cycle import CycleResult, RequestCycle
 from video_serverless.upload_json import _VIDEO, _validate
 from video_serverless.user_application import UserBindingError, UserRequestError, _parameter
+from video_serverless.user_responses import _payload
 from video_serverless.video_responses import _date, video_result
 
 DETAIL = "/video/getVideoDetail"
 INFO = "/video/updateInfo"
 SETTINGS = "/video/updateWatchSettings"
-METHODS = {DETAIL: "GET", INFO: "POST", SETTINGS: "POST"}
+DELETE = "/video/delete"
+METHODS = {DETAIL: "GET", INFO: "POST", SETTINGS: "POST", DELETE: "GET"}
 _INFO = {key: _VIDEO[key] for key in ("id", "title", "description", "visibility", "tags", "category")}
 _SETTINGS = {"videoId": "string", "showWatchCount": "bool", "showUploadTime": "bool"}
 _DEFAULTS = {"status": "CREATED", "provider": "ALIYUN_OSS", "tags": [], "mediaInfo": {}, "youTube": {},
@@ -51,6 +54,10 @@ class VideoAdminApplication:
     cycle: RequestCycle
     signed_cover: Callable[[str | None], str | None]
     display_date: Callable
+    deletion: VideoDeletion | None = None
+
+    def matches(self, path: str) -> bool:
+        return path in METHODS and (path != DELETE or self.deletion is not None)
 
     def _detail(self, doc):
         watch = doc.get("watch") or {}
@@ -79,6 +86,9 @@ class VideoAdminApplication:
                 if detail:
                     doc = self.admin.detail(_parameter(metadata, "videoId"), identity.user_id)
                     return video_result(self._detail(doc))
+                if metadata.path == DELETE:
+                    self.deletion.delete(_parameter(metadata, "videoId"), identity.user_id)
+                    return video_result(None)
                 settings = metadata.path == SETTINGS
                 try:
                     fields = _validate(_spring_object(body, metadata.first_header("Content-Type")),
@@ -93,5 +103,7 @@ class VideoAdminApplication:
             except VideoStatusError as error:
                 message = {1: "未知错误", 22: "视频不存在", 23: "视频与上传者不匹配"}[error.code]
                 raise UserRequestError(error.code, message, error.detail) from None
+            except VideoDeletionFailed as error:
+                return _payload({"failedStep": error.step.value}, 1, "删除视频失败")
 
         return self.cycle.run(request, handle, protected=not detail)

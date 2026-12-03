@@ -28,7 +28,6 @@ from video_serverless.subscription_write_application import SUBSCRIPTION_WRITE_M
 from video_serverless.traffic_statistics_application import STATISTICS_METHODS, TrafficStatisticsApplication
 from video_serverless.upload_application import UploadApplication
 from video_serverless.user_application import UserApplication
-from video_serverless.video_admin_application import METHODS as ADMIN_METHODS
 from video_serverless.video_admin_application import VideoAdminApplication
 from video_serverless.video_reaction_application import VIDEO_REACTION_METHODS, VideoReactionApplication
 from video_serverless.viewing_application import VIEWING_ROUTES, ViewingApplication
@@ -76,7 +75,7 @@ class BackendApplication:
             return self.routing.options(request)
         if self.file_access is not None and request.path == FILE_ACCESS_PATH:
             return self.file_access.dispatch(request, body)
-        if self.video_admin is not None and request.path in ADMIN_METHODS:
+        if self.video_admin is not None and self.video_admin.matches(request.path):
             return self.video_admin.dispatch(request, body)
         if self.traffic_statistics is not None and request.path in STATISTICS_METHODS:
             return self.traffic_statistics.dispatch(request, body)
