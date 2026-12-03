@@ -4,19 +4,22 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from video_serverless.business.cloud_covers import InvalidCoverOutput, register_fc_cover
 from video_serverless.business.local_output_registration import LocalOutputRegistration
 from video_serverless.business.output_validation import OutputValidation
 from video_serverless.business.video_readiness import VideoReadiness
-from video_serverless.ports.cloud_task_callback import CallbackStore, MpsJobs
+from video_serverless.ports.cloud_task_callback import CallbackStore, CloudRegistrationObjects, MpsJobs
 from video_serverless.ports.local_covers import CoverIds
-from video_serverless.ports.local_output_registration import RegistrationObjects
 from video_serverless.ports.output_validation import OutputManifest, OutputObject
 
 
 def _version_one(value):
     # Fastjson Number.intValue narrows numeric JSON values to a signed Java int.
     if isinstance(value, (int, float)):
-        return int(value) % (2**32) == 1
+        try:
+            return int(value) % (2**32) == 1
+        except (OverflowError, ValueError):
+            return False
     if isinstance(value, str) and value.removeprefix("+").isascii() and value.removeprefix("+").isdigit():
         return value.removeprefix("+").lstrip("0") == "1"
     return False
@@ -25,7 +28,7 @@ def _version_one(value):
 @dataclass(frozen=True)
 class CloudTaskCallback:
     store: CallbackStore
-    objects: RegistrationObjects
+    objects: CloudRegistrationObjects
     manifest: Callable[[str], dict]
     ids: CoverIds
     clock: Callable[[], datetime]
@@ -108,15 +111,31 @@ class CloudTaskCallback:
                     raise ValueError("MPS job identity changed")
                 result = {"playlistKey": lane["m3u8Key"]}
             else:
-                result = self.manifest(task["resultManifestKey"])
-                if (not result or not _version_one(result.get("schemaVersion")) or result.get("taskId") != task_id
+                try:
+                    result = self.manifest(task["resultManifestKey"])
+                except (ValueError, OSError):
+                    if task["operation"] != "COVER":
+                        raise
+                    result = None
+                if (not isinstance(result, dict) or not _version_one(result.get("schemaVersion"))
+                        or result.get("taskId") != task_id
                         or result.get("attemptId") != attempt or result.get("operation") != task["operation"]):
+                    if task["operation"] == "COVER":
+                        self._fail(records, task, "Invalid manifest identity", "FAILED", {})
+                        return
                     raise ValueError("manifest identity mismatch")
             if task["operation"] == "TRANSCODE":
                 self._transcode(records, task, result)
                 self._advance(records, task)
             elif task["operation"] == "COVER":
-                self._cover(records, task, result)
+                try:
+                    register_fc_cover(records, self.objects, task, result, self.clock)
+                except InvalidCoverOutput as error:
+                    self._fail(records, task, str(error), "FAILED", {})
+                    return
+                except OSError:
+                    records.patch("fcTask", task_id, {"deadline": self.clock() + timedelta(minutes=5)})
+                    return
             else:
                 raise ValueError("unsupported operation")
             records.patch("fcTask", task_id, {"status": "SUCCEEDED", "finishTime": self.clock()})
@@ -166,25 +185,6 @@ class CloudTaskCallback:
                     lane[dst] = result[src]
         lane["finishTime"] = self.clock()
         LocalOutputRegistration(records, self.objects, self.ids, self.clock, self.audit).persist(lane)
-
-    def _cover(self, records, task, result):
-        cover = records.get("cover", task["refId"])
-        if not cover or cover["videoId"] != task["videoId"]:
-            raise ValueError("missing cover")
-        if cover.get("status") == "READY":
-            return
-        key = result.get("imageKey")
-        if not key or key != task["payloadSnapshot"].get("imageKey"):
-            raise ValueError("cover key mismatch")
-        obj = self.objects.metadata(key)
-        if not obj or obj.size <= 0:
-            raise ValueError("empty cover")
-        records.patch("file", cover["fileId"], {"key": key, "fileStatus": "READY", "size": obj.size,
-                      "etag": obj.etag, "storageClass": obj.storage_class, "uploadTime": obj.upload_time})
-        fields = {"status": "READY", "key": key, "finishTime": self.clock(), "result": result}
-        if cover.get("accessUrl") and cover.get("key"):
-            fields["accessUrl"] = cover["accessUrl"].replace(cover["key"], key)
-        records.patch("cover", task["refId"], fields)
 
     def recover(self, limit=100):
         if limit <= 0:

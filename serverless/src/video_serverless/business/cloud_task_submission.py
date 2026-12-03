@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from video_serverless.business.cloud_covers import InvalidCoverOutput, register_fc_cover
 from video_serverless.ports.cloud_tasks import CloudMedia, CloudObjects, CloudSubmitClient
 from video_serverless.ports.task_inbox import TaskInbox
 
@@ -212,8 +213,8 @@ class CloudTaskSubmission:
         except (ValueError, OSError):
             manifest = None
         try:
-            version = int((manifest or {}).get("schemaVersion") or 0) & 0xffffffff
-        except (ValueError, TypeError):
+            version = int(manifest.get("schemaVersion") or 0) & 0xffffffff if isinstance(manifest, dict) else 0
+        except (ValueError, TypeError, OverflowError):
             version = 0
         if version != 1 or any(manifest.get(k) != v for k, v in (
                 ("taskId", row["_id"]), ("attemptId", row["attemptId"]), ("operation", row["operation"]))):
@@ -227,15 +228,21 @@ class CloudTaskSubmission:
                 self.failure(row, "Missing probe mediaInfo", True)
                 return
             self.lanes(row, media)
-        else:
-            if operation == "COVER":
-                valid = manifest.get("imageKey") == payload["imageKey"] and self.objects.exists(payload["imageKey"])
-            elif operation == "TRANSCODE":
-                valid = self.objects.validate_playlist(payload["playlistKey"], manifest)
-            else:
-                valid = False
-            if not valid:
+        elif operation == "COVER":
+            try:
+                register_fc_cover(self.media.cover_records(), self.objects, row, manifest, self.clock)
+            except InvalidCoverOutput as error:
+                self.failure(row, str(error), True)
+                return
+            except OSError:
+                # The PROCESSING lease allows retrying registration with the same paid result.
+                return
+        elif operation == "TRANSCODE":
+            if not self.objects.validate_playlist(payload["playlistKey"], manifest):
                 self.failure(row, "Invalid output objects", True)
                 return
             self.media.finish(row, manifest)
+        else:
+            self.failure(row, "Invalid output objects", True)
+            return
         self.inbox.change(row, dict(status="SUCCEEDED", finishTime=self.clock()))

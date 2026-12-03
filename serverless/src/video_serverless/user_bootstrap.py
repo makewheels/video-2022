@@ -39,7 +39,7 @@ def build_user_application(database_provider, avatar_urls, *, profile: str, loca
     identifiers = Identifiers(sequences, local_clock, clock_ms,
                               lambda: f"{secrets.randbelow(1000):03d}", worker, datacenter)
     reads = MongoUserReads(database_provider)
-    errors = MongoExceptionJournal(database_provider)
+    errors = MongoExceptionJournal(database_provider, utc_clock)
 
     def error_response(error):
         domain = isinstance(error, UserRequestError)

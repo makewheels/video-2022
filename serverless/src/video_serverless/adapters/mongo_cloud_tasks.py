@@ -5,6 +5,7 @@ from datetime import UTC
 from bson.codec_options import CodecOptions
 from pymongo import ReturnDocument, WriteConcern
 
+from video_serverless.adapters.mongo_cloud_task_callback import MongoCompletionRecords
 from video_serverless.adapters.mongo_local_covers import _id
 from video_serverless.adapters.mongo_task_inbox import MongoTaskInbox
 from video_serverless.adapters.mongo_video_deletion import active_video, with_active_video
@@ -119,10 +120,14 @@ class MongoCloudMedia:
         fields.update(duration=media.get("durationMs"), bitrate=media.get("bitrateBps", 0), response={"probe": media})
         self.collection("video").update_one(active_video(video_id), {"$set": {"mediaInfo": fields}})
 
+    def cover_records(self):
+        database = self.database_provider().with_options(
+            codec_options=CodecOptions(tz_aware=True, tzinfo=UTC), write_concern=WriteConcern(w="majority"))
+        return MongoCompletionRecords(database, None)
+
     def finish(self, task, manifest):
         with_active_video(self.database_provider(), task["videoId"],
                           lambda session, video: self._finish(task, manifest, session, video))
-
     def _finish(self, task, manifest, session, video):
         ref = task["refId"]
         if task["operation"] == "COVER":
@@ -142,6 +147,9 @@ class MongoCloudMedia:
             self.collection("transcode").update_one({"_id": ref, "status": {"$nin": TERMINAL}},
                 {"$set": dict(fields, status="FINISHED", finishTime=self.clock())}, session=session)
             self.aggregate(task["videoId"], session=session, video=video)
+        self.collection("transcode").update_one({"_id": task["refId"], "status": {"$nin": TERMINAL}},
+            {"$set": dict(fields, status="FINISHED", finishTime=self.clock())})
+        self.aggregate(task["videoId"])
 
     def failed(self, task):
         with_active_video(self.database_provider(), task["videoId"],
