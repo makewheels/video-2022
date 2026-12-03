@@ -62,6 +62,20 @@ GET https://youtube.videoplus.top:5030/youtube/getFileExtension?youtubeVideoId={
 
 ---
 
+### YouTube 封面业务回调
+
+`GET /cover/youtubeUploadFinishCallback?coverId={coverId}` 由搬运服务调用。请求需携带 `X-Callback-Secret`，URL 中的用户 token 仅保留旧搬运请求的格式。
+
+| 情况 | HTTP | 业务码 |
+|---|---:|---:|
+| 回调凭据错误或缺失 | 403 | 空响应 |
+| 缺少 `coverId` 查询参数 | 400 | 空响应 |
+| Cover 记录不存在 | 200 | 41 |
+| Cover 的 provider 为旧 FC 或 MPS，且 OSS 对象不存在 | 200 | 31 |
+| 完成或重复回调成功 | 200 | 0 |
+
+成功时更新 Cover 的 `status=READY` 和 `finishTime`。File 的上传状态通过独立的 `/file/uploadFinish` 登记。
+
 ### 获取YouTube视频信息
 
 透传Google YouTube Data API返回的视频详情。

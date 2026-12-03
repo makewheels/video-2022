@@ -4,7 +4,11 @@ from dataclasses import dataclass
 
 from video_serverless.app_version_application import METHODS as APP_VERSION_METHODS
 from video_serverless.app_version_application import AppVersionApplication
-from video_serverless.cloud_task_callback_application import CALLBACK_PATH, CloudTaskCallbackApplication
+from video_serverless.cloud_task_callback_application import (
+    CALLBACK_PATH,
+    YOUTUBE_COVER_CALLBACK_PATH,
+    CloudTaskCallbackApplication,
+)
 from video_serverless.comment_application import COMMENT_READ_METHODS, CommentReadApplication
 from video_serverless.comment_write_application import COMMENT_WRITE_METHODS, CommentWriteApplication
 from video_serverless.file_access_application import FILE_ACCESS_PATH, FileAccessApplication
@@ -73,7 +77,7 @@ class BackendApplication:
             return self.app_versions.dispatch(request, body)
         if self.object_metadata is not None and request.path == METADATA_PATH:
             return self.object_metadata.dispatch(request)
-        if self.cloud_callback is not None and request.path == CALLBACK_PATH:
+        if self.cloud_callback is not None and request.path in {CALLBACK_PATH, YOUTUBE_COVER_CALLBACK_PATH}:
             return self.cloud_callback.dispatch(request, body)
         if self.routing is not None and request.method == "OPTIONS" and request.path in self.routing.methods:
             return self.routing.options(request)

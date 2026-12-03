@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from video_serverless.adapters.mps_job_query import MpsJobQuery
+from video_serverless.adapters.oss_output_objects import OssOutputObjects
 from video_serverless.business.cloud_task_callback import CloudTaskCallback
 from video_serverless.cloud_task_callback_application import CloudTaskCallbackApplication
 from video_serverless.ports.local_output_registration import StoredOutput
@@ -37,6 +38,10 @@ class Store:
 
     def patch(self, collection, ident, fields):
         self.rows[collection][ident].update(fields)
+
+    def mark_fc_cover_ready(self, cover_id, fields):
+        if self.rows["cover"][cover_id]["status"] != "READY":
+            self.patch("cover", cover_id, fields)
 
     def lanes(self, ids):
         return tuple(LaneState(r["provider"], r.get("currentProvider"), r["status"])
@@ -94,14 +99,16 @@ def env():
     def metadata(key):
         return StoredOutput(key, 3, "etag", "Standard", NOW)
 
-    objects = SimpleNamespace(metadata=metadata, list_outputs=lambda folder: [metadata(folder + "s.ts")],
+    published = []
+    objects = SimpleNamespace(metadata=metadata, cover_metadata=metadata, publish_cover=published.append,
+                              list_outputs=lambda folder: [metadata(folder + "s.ts")],
                               read_text=lambda key: PLAYLIST, signed_playlist=lambda key: PLAYLIST, size=lambda key: 3)
     ids = iter(range(50))
     service = CloudTaskCallback(db, objects, manifests.__getitem__,
                                 SimpleNamespace(long_id=lambda prefix: prefix + str(next(ids))), lambda: NOW,
                                 logs.append, ready.append, MpsJobQuery(lookup))
     return SimpleNamespace(app=CloudTaskCallbackApplication(service), db=db, ready=ready, logs=logs, queries=queries,
-                           manifests=manifests)
+                           manifests=manifests, published=published)
 
 
 def test_partial_then_ready_and_late_failure(env):
@@ -165,15 +172,56 @@ def test_ready_protected_and_future_job_untouched(env):
     assert env.queries == ["job-b"]
 
 
-def test_cover_file_and_cover_record(env):
-    env.db.patch("fcTask", "a", {"operation": "COVER", "payloadSnapshot": {"outputDir": "a", "imageKey": "a/i"}})
-    env.db.rows["cover"]["a"] = {"fileId": "f", "videoId": "v", "status": "CREATED"}
+@pytest.mark.parametrize("failure", [None, "wrong-key", "missing-object", "missing-file", "bad-manifest"])
+def test_cover_file_and_cover_record(env, failure):
+    key = "a/i.jpg"
+    env.db.patch("fcTask", "a", {"operation": "COVER", "payloadSnapshot": {"outputDir": "a", "imageKey": key}})
+    env.db.rows["cover"]["a"] = {"fileId": "f", "videoId": "v", "status": "CREATED", "extension": "jpg",
+                               "key": "original.jpg", "accessUrl": "https://objects.invalid/original.jpg"}
     env.db.rows["file"]["f"] = {}
-    env.manifests["a/result.json"].update(operation="COVER", imageKey="a/i")
+    manifest = env.manifests["a/result.json"]
+    manifest.update(operation="COVER", imageKey=key if failure != "wrong-key" else "other.jpg")
+    if failure == "bad-manifest":
+        manifest["schemaVersion"] = 2
+    elif failure == "missing-file":
+        del env.db.rows["file"]["f"]
+    elif failure == "missing-object":
+        env.app.callbacks.objects.cover_metadata = lambda key: None
+    env.db.rows["video"]["v"].update(status="READY", title="new title")
+    video = env.db.video("v")
     assert env.app.callback(body("a")) == env.app.callback(body("a")) == 200
-    assert env.db.get("file", "f")["key"] == "a/i"
-    assert env.db.get("cover", "a")["status"] == "READY"
-    assert env.ready == []
+    file, cover = env.db.get("file", "f"), env.db.get("cover", "a")
+    if failure:
+        assert env.db.get("fcTask", "a")["status"] == "FAILED"
+        assert cover["status"] == "CREATED" and not file and not env.published
+    else:
+        assert env.db.get("fcTask", "a")["status"] == "SUCCEEDED"
+        assert file == {"key": key, "fileStatus": "READY", "size": 3, "etag": "etag", "filename": "i.jpg",
+                        "extension": "jpg", "storageClass": "Standard", "uploadTime": NOW, "acl": "public-read"}
+        assert cover == {"fileId": "f", "videoId": "v", "status": "READY", "extension": "jpg", "key": key,
+                         "finishTime": NOW, "result": manifest, "accessUrl": "https://objects.invalid/" + key}
+        assert env.published == [key]
+    assert env.db.video("v") == video and not env.ready
+
+
+def test_oss_cover_metadata_and_acl():
+    from unittest.mock import Mock
+
+    from oss2.exceptions import NoSuchKey
+
+    bucket = Mock()
+    objects = OssOutputObjects(bucket)
+    key = "a/i.jpg"
+    bucket.get_object.side_effect = NoSuchKey(404, {}, "", {})
+    assert objects.cover_metadata(key) is None
+    result = Mock(content_length=0, etag="etag", last_modified=int(NOW.timestamp()),
+                  headers={"x-oss-storage-class": "IA"})
+    bucket.get_object.side_effect = None
+    bucket.get_object.return_value = result
+    assert objects.cover_metadata(key) == StoredOutput(key, 0, "etag", "IA", NOW)
+    result.close.assert_called_once()
+    objects.publish_cover(key)
+    bucket.put_object_acl.assert_called_once_with(key, "public-read")
 
 
 def test_mongo_concurrent_completion_and_notification_recovery(env, tmp_path):
