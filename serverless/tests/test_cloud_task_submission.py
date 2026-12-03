@@ -9,6 +9,7 @@ import pytest
 from video_serverless.adapters.mongo_cloud_tasks import MongoCloudMedia
 from video_serverless.business.cloud_task_submission import CPU, CloudTaskSubmission
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH
+from video_serverless.ports.local_output_registration import StoredOutput
 
 
 class Inbox:
@@ -42,8 +43,12 @@ def tasks():
     media = Mock()
     media.source.return_value = ("source.mp4", "videos/u/202612/v")
     media.prepare_cover.return_value = ("c", "videos/u/202612/v/cover/c/f.jpg")
+    media.cover_records.return_value.get.side_effect = lambda name, ident: (
+        {"videoId": "v", "fileId": "f", "status": "CREATED"} if name == "cover" else {})
+    objects = Mock()
+    objects.cover_metadata.side_effect = lambda key: StoredOutput(key, 1, "etag", "Standard", None)
     return CloudTaskSubmission(Inbox(), media, Mock(submit=Mock(return_value=(202, "request"))),
-                               Mock(), Mock(return_value=datetime(2026, 12, 1, tzinfo=UTC)), Mock(),
+                               objects, Mock(return_value=datetime(2026, 12, 1, tzinfo=UTC)), Mock(),
                                "bucket", "endpoint", "https://example.invalid" + CALLBACK_PATH,
                                lambda n: "t" * n, lambda: 500)
 
@@ -54,21 +59,7 @@ def callback(tasks, key, status="SUCCEEDED", **extra):
     row = tasks.inbox.get(key)
     body = dict(taskId=key, attemptId=row["attemptId"], status=status,
                 outputManifestKey=row["payloadSnapshot"]["outputDir"] + "/result.json") | extra
-    if row["attemptId"] != body["attemptId"] or row["status"] in {"SUCCEEDED", "FAILED", "DEAD"}:
-        return 200
-    if body["status"] == "FAILED":
-        tasks.failure(row, body.get("errorMessage"), body.get("retryable") not in (False, "false", "0"))
-        return 200
-    if body["status"] != "SUCCEEDED":
-        return 400
-    if body.get("outputManifestKey") != row["payloadSnapshot"]["outputDir"] + "/result.json":
-        return 400
-    claimed = tasks.inbox.change(row, dict(status="PROCESSING",
-                                           resultManifestKey=body["outputManifestKey"],
-                                           deadline=tasks.clock()))
-    if claimed:
-        tasks.register(claimed)
-    return 200
+    return tasks.callback(row, body)
 
 
 def manifest(tasks, key, **extra):
@@ -166,8 +157,58 @@ def test_fast_callback_and_late_failure_preserve_success(tasks):
     row = tasks.inbox.get(key)
     assert row["status"] == "SUCCEEDED" and "fcRequestId" not in row
     assert callback(tasks, key) == callback(tasks, key, "FAILED") == 200
-    tasks.media.finish.assert_called_once()
+    tasks.media.cover_records.return_value.mark_fc_cover_ready.assert_called_once()
+    tasks.objects.publish_cover.assert_called_once()
     tasks.media.failed.assert_not_called()
+
+
+def test_missing_cover_object_retries_then_dead_letters_without_touching_media(tasks):
+    tasks.cover("v")
+    key = "fc-COVER-c"
+    row = tasks.inbox.get(key)
+    tasks.objects.cover_metadata.side_effect = None
+    tasks.objects.cover_metadata.return_value = None
+    assert callback(tasks, key, outputManifestKey="other/result.json") == 400
+    for expected in ("RETRY_WAIT", "DEAD"):
+        tasks.objects.manifest.return_value = manifest(tasks, key, imageKey=row["payloadSnapshot"]["imageKey"])
+        assert callback(tasks, key) == 200
+        row = tasks.inbox.get(key)
+        assert row["status"] == expected and row["errorMessage"] == "Missing cover object"
+        if expected == "RETRY_WAIT":
+            tasks.clock.return_value = row["deadline"]
+            tasks.recover()
+            row = tasks.inbox.get(key)
+    tasks.media.cover_records.return_value.patch.assert_not_called()
+    tasks.objects.publish_cover.assert_not_called()
+
+
+def test_cover_acl_error_recovers_same_result_without_another_submission(tasks):
+    tasks.cover("v")
+    key = "fc-COVER-c"
+    row = tasks.inbox.get(key)
+    tasks.objects.manifest.return_value = manifest(tasks, key, imageKey=row["payloadSnapshot"]["imageKey"])
+    tasks.objects.publish_cover.side_effect = [OSError(), None]
+    assert callback(tasks, key) == callback(tasks, key, "FAILED", errorMessage="late failure") == 200
+    row = tasks.inbox.get(key)
+    assert row["status"] == "PROCESSING"
+    tasks.media.cover_records.return_value.mark_fc_cover_ready.assert_not_called()
+    tasks.clock.return_value = row["deadline"]
+    tasks.recover()
+    assert tasks.inbox.get(key)["status"] == "SUCCEEDED"
+    tasks.client.submit.assert_called_once()
+    tasks.media.cover_records.return_value.mark_fc_cover_ready.assert_called_once()
+
+
+def test_inbox_replay_of_ready_cover_skips_output_lookup(tasks):
+    tasks.cover("v")
+    key = "fc-COVER-c"
+    tasks.objects.manifest.return_value = manifest(tasks, key)
+    tasks.media.cover_records.return_value.get.side_effect = None
+    tasks.media.cover_records.return_value.get.return_value = {"videoId": "v", "status": "READY"}
+    assert callback(tasks, key) == 200
+    assert tasks.inbox.get(key)["status"] == "SUCCEEDED"
+    tasks.objects.cover_metadata.assert_not_called()
+    tasks.objects.publish_cover.assert_not_called()
 
 
 def test_probe_prepares_every_lane_before_first_send(tasks):

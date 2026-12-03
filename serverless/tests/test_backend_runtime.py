@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from video_serverless import backend_fc, backend_runtime
-from video_serverless.cloud_task_callback_application import CALLBACK_PATH
+from video_serverless.cloud_task_callback_application import CALLBACK_PATH, YOUTUBE_COVER_CALLBACK_PATH
 from video_serverless.comment_application import COMMENT_READ_METHODS
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH
 
@@ -37,6 +37,7 @@ def test_routes_and_domain_wiring(runtime, config):
     app = runtime.application
     assert app.routing.methods[RAW_COMPLETION_PATH] == "GET"
     assert app.routing.methods[CALLBACK_PATH] == "POST"
+    assert app.routing.methods[YOUTUBE_COVER_CALLBACK_PATH] == "GET"
     assert not COMMENT_READ_METHODS.keys() & app.routing.methods.keys()
     assert runtime.raw.worker.tasks is runtime.submissions is app.cloud_callback.submissions
     assert app.cloud_callback.callbacks.objects is runtime.local_scan.registration.objects
@@ -60,6 +61,25 @@ def test_callback_http(runtime, monkeypatch, event):
     event["headers"] = {"x-callback-secret": "fixture"}
     assert backend_fc.handler(json.dumps(event).encode(), None)["statusCode"] == 200
     assert received == [{"taskId": "sample"}]
+
+
+def test_youtube_cover_callback_http(runtime, monkeypatch):
+    monkeypatch.setattr(backend_fc, "get_runtime", lambda: runtime)
+    completion = runtime.application.cloud_callback.youtube_covers
+    finished = []
+
+    def finish(self, cover_id):
+        finished.append(cover_id)
+        return 0
+
+    monkeypatch.setattr(type(completion), "finish", finish)
+    event = {"httpMethod": "GET", "path": YOUTUBE_COVER_CALLBACK_PATH,
+             "rawQueryString": "coverId=c_cover&token=fixture"}
+    assert backend_fc.handler(event, None)["statusCode"] == 403
+    event["headers"] = {"x-callback-secret": "fixture"}
+    response = backend_fc.handler(event, None)
+    assert response["statusCode"] == 200 and json.loads(response["body"])["code"] == 0
+    assert finished == ["c_cover"]
 
 
 @pytest.mark.parametrize("event", [{"action": "recover", "limit": 4},

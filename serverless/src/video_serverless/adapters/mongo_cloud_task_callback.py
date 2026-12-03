@@ -2,6 +2,7 @@
 
 from datetime import UTC
 
+from bson import Int64
 from bson.codec_options import CodecOptions
 from pymongo import WriteConcern
 
@@ -21,9 +22,15 @@ class MongoCompletionRecords:
         return row
 
     def patch(self, collection, ident, fields):
+        if collection == "file" and "size" in fields:
+            fields = fields | {"size": Int64(fields["size"])}
         result = self.db[collection].update_one({"_id": _id(ident)}, {"$set": fields}, session=self.session)
         if not result.matched_count:
             raise ValueError(f"missing {collection} record")
+
+    def mark_fc_cover_ready(self, cover_id, fields):
+        self.db.cover.update_one({"_id": _id(cover_id), "status": {"$ne": "READY"}},
+                                 {"$set": fields}, session=self.session)
 
     def serialize_video(self, video_id):
         # Even two lanes which individually see PARTLY_COMPLETE must conflict and recompute.
