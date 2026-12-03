@@ -106,3 +106,12 @@ class MongoLocalCovers:
 
     def save_cover(self, document):
         self._save("cover", document, _COVER)
+
+    def attach_cover(self, video_id, cover_id):
+        self._collection("video").update_one({"_id": _id(video_id)}, {"$set": {"coverId": cover_id}})
+
+    def mark_youtube_cover_ready(self, cover_id, finish_time):
+        result = self._collection("cover").update_one({"_id": _id(cover_id)}, {
+            "$set": {"status": "READY", "finishTime": finish_time},
+        })
+        return bool(result.matched_count)

@@ -1,6 +1,7 @@
 """Explicit isolated backend assembly; production environment and entrypoints stay separate."""
 
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -52,6 +53,7 @@ from video_serverless.business.video_admin import VideoAdmin
 from video_serverless.business.video_deletion import VideoDeletion
 from video_serverless.business.video_reactions import VideoReactions
 from video_serverless.business.video_search import VideoSearch
+from video_serverless.business.youtube_covers import YOUTUBE_COVER_CALLBACK_PATH, YoutubeCoverCompletion
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH
 from video_serverless.comment_application import COMMENT_READ_METHODS, CommentReadApplication
 from video_serverless.comment_write_application import COMMENT_WRITE_METHODS, CommentWriteApplication
@@ -211,7 +213,11 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                                                 notification_reads, notification_writes)
         methods.update(notifications.methods)
     if cloud_callback is not None:
-        methods[CALLBACK_PATH] = "POST"
+        methods.update({CALLBACK_PATH: "POST", YOUTUBE_COVER_CALLBACK_PATH: "GET"})
+        if cloud_callback.youtube_covers is None:
+            cloud_callback = replace(cloud_callback, youtube_covers=YoutubeCoverCompletion(
+                MongoLocalCovers(database_provider), cloud_callback.callbacks.objects, lambda: datetime.now(UTC),
+            ))
     shares = None
     if share_links:
         shares = ShareApplication(ShareLinks(MongoShareLinks(database_provider), lambda: uuid4().hex[:8],
