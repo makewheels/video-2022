@@ -37,16 +37,6 @@ class OssOutputRegistration(OssOutputObjects):
         except NoSuchKey:
             return None
 
-    def metadata(self, key):
-        result = self._bucket.get_object(key)
-        if result is None:
-            return None
-        try:
-            return StoredOutput(key, result.content_length, result.etag,
-                                result.headers.get("x-oss-storage-class", "Standard"), _date(result.last_modified))
-        finally:
-            result.close()
-
     def list_outputs(self, prefix):
         outputs, token = [], ""
         while True:

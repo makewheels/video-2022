@@ -9,11 +9,15 @@ from video_serverless.ports.output_validation import OutputManifest, OutputObjec
 
 class OssCloudObjects(OssOutputObjects):
     def manifest(self, key):
-        content = self.read_text(key)
-        return None if content is None else json.loads(content)
+        from oss2.exceptions import NoSuchKey, OssError
 
-    def exists(self, key):
-        return (self.size(key) or 0) > 0
+        try:
+            content = self.read_text(key)
+            return None if content is None else json.loads(content)
+        except NoSuchKey:
+            return None
+        except OssError:
+            raise OSError("Could not read cloud result manifest") from None
 
     def validate_playlist(self, key, manifest):
         objects = manifest.get("objects")

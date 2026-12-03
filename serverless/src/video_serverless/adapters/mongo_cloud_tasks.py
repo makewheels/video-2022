@@ -5,6 +5,7 @@ from datetime import UTC
 from bson.codec_options import CodecOptions
 from pymongo import ReturnDocument, WriteConcern
 
+from video_serverless.adapters.mongo_cloud_task_callback import MongoCompletionRecords
 from video_serverless.adapters.mongo_local_covers import _id
 from video_serverless.adapters.mongo_task_inbox import MongoTaskInbox
 
@@ -90,25 +91,18 @@ class MongoCloudMedia:
         fields.update(duration=media.get("durationMs"), bitrate=media.get("bitrateBps", 0), response={"probe": media})
         self.collection("video").update_one({"_id": _id(video_id)}, {"$set": {"mediaInfo": fields}})
 
+    def cover_records(self):
+        database = self.database_provider().with_options(
+            codec_options=CodecOptions(tz_aware=True, tzinfo=UTC), write_concern=WriteConcern(w="majority"))
+        return MongoCompletionRecords(database, None)
+
     def finish(self, task, manifest):
-        ref = task["refId"]
-        if task["operation"] == "COVER":
-            cover = self.collection("cover").find_one({"_id": ref})
-            key = manifest["imageKey"]
-            file = self.collection("file").update_one({"_id": cover["fileId"]},
-                                                      {"$set": {"fileStatus": "READY", "key": key}})
-            if not file.matched_count:
-                raise RuntimeError("Missing cover file")
-            self.collection("cover").update_one({"_id": ref, "status": {"$ne": "READY"}}, {"$set": dict(
-                status="READY", finishTime=self.clock(), key=key, accessUrl=self.access_base_url + key,
-                result=manifest)})
-        else:
-            fields = {name: manifest[key] for name, key in (
-                ("actualWidth", "width"), ("actualHeight", "height"), ("actualCodecs", "hlsCodecs"),
-                ("actualDynamicRange", "dynamicRange"), ("actualFrameRate", "frameRate")) if key in manifest}
-            self.collection("transcode").update_one({"_id": ref, "status": {"$nin": TERMINAL}},
-                {"$set": dict(fields, status="FINISHED", finishTime=self.clock())})
-            self.aggregate(task["videoId"])
+        fields = {name: manifest[key] for name, key in (
+            ("actualWidth", "width"), ("actualHeight", "height"), ("actualCodecs", "hlsCodecs"),
+            ("actualDynamicRange", "dynamicRange"), ("actualFrameRate", "frameRate")) if key in manifest}
+        self.collection("transcode").update_one({"_id": task["refId"], "status": {"$nin": TERMINAL}},
+            {"$set": dict(fields, status="FINISHED", finishTime=self.clock())})
+        self.aggregate(task["videoId"])
 
     def failed(self, task):
         if task["operation"] == "PROBE":
