@@ -6,11 +6,12 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from video_serverless.adapters.asgi_metadata import from_asgi_metadata
+from video_serverless.exception_log_application import LOOKUP
 
 
 def create_user_asgi(application):
     async def receive(request):
-        metadata = from_asgi_metadata(request)
+        metadata = from_asgi_metadata(request, allow_urlencoded=request.url.path == LOOKUP)
         body = await request.body()
         result = await run_in_threadpool(application.dispatch, metadata, body)
         response = result.response

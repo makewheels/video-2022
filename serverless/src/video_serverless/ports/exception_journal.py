@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, TypedDict
 
 
 @dataclass(frozen=True)
@@ -16,3 +16,16 @@ class ExceptionEntry:
 
 class ExceptionJournal(Protocol):
     def save(self, entry: ExceptionEntry) -> None: ...
+
+
+class ExceptionLog(TypedDict):
+    id: str
+    systemErrorCode: int | None
+    systemErrorMessage: str | None
+    exceptionMessage: str | None
+    exceptionStackTrace: str | None
+    createTime: datetime | None
+
+
+class ExceptionLookup(Protocol):
+    def find_by_id(self, identifier: str) -> ExceptionLog | None: ...

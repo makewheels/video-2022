@@ -8,6 +8,7 @@ from video_serverless.bill_application import BILL_METHODS, BillApplication
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH, CloudTaskCallbackApplication
 from video_serverless.comment_application import COMMENT_READ_METHODS, CommentReadApplication
 from video_serverless.comment_write_application import COMMENT_WRITE_METHODS, CommentWriteApplication
+from video_serverless.exception_log_application import LOOKUP, ExceptionLogApplication
 from video_serverless.file_access_application import FILE_ACCESS_PATH, FileAccessApplication
 from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES, FileUploadApplication
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
@@ -66,6 +67,7 @@ class BackendApplication:
     traffic_statistics: TrafficStatisticsApplication | None = None
     object_metadata: ObjectMetadataApplication | None = None
     bills: BillApplication | None = None
+    exception_logs: ExceptionLogApplication | None = None
     openapi_users: OpenAPIUserApplication | None = None
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
@@ -79,6 +81,8 @@ class BackendApplication:
             return self.cloud_callback.dispatch(request, body)
         if self.routing is not None and request.method == "OPTIONS" and request.path in self.routing.methods:
             return self.routing.options(request)
+        if self.exception_logs is not None and request.path == LOOKUP:
+            return self.exception_logs.dispatch(request, body)
         if self.file_access is not None and request.path == FILE_ACCESS_PATH:
             return self.file_access.dispatch(request, body)
         if self.video_admin is not None and self.video_admin.matches(request.path):
