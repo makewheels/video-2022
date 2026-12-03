@@ -9,7 +9,7 @@ class MetadataMappingError(ValueError):
     """A protocol gap, without request values in the error message."""
 
 
-def from_asgi_metadata(request: Request) -> RequestMetadata:
+def from_asgi_metadata(request: Request, *, allow_urlencoded: bool = False) -> RequestMetadata:
     raw_path = request.scope.get("raw_path")
     if raw_path is None or request.client is None:
         raise MetadataMappingError("Original URI and peer address are required for legacy metadata")
@@ -28,6 +28,9 @@ def from_asgi_metadata(request: Request) -> RequestMetadata:
         raw_query=raw_query.decode("latin-1") if raw_query else None,
     )
     content_type = (metadata.first_header("content-type") or "").split(";", 1)[0].strip().lower()
-    if request.method == "POST" and content_type in {"application/x-www-form-urlencoded", "multipart/form-data"}:
+    rejected_forms = {"multipart/form-data"} if allow_urlencoded else {
+        "application/x-www-form-urlencoded", "multipart/form-data"
+    }
+    if request.method == "POST" and content_type in rejected_forms:
         raise MetadataMappingError("Servlet form parameter merging has not been verified")
     return metadata
