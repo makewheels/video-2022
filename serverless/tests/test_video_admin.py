@@ -12,7 +12,7 @@ from test_watch_info import Urls
 
 from video_serverless.adapters.user_asgi import create_user_asgi
 from video_serverless.backend_bootstrap import build_backend_application
-from video_serverless.video_admin_application import DETAIL, INFO, SETTINGS
+from video_serverless.video_admin_application import DELETE, DETAIL, INFO, SETTINGS
 
 
 @pytest.fixture
@@ -103,6 +103,12 @@ def test_routes_default_off(mongo):
     app = build_backend_application(lambda: mongo, Urls(), profile="prod", local_clock=datetime.now,
                                     display_timezone=UTC, worker=1, datacenter=1)
     with TestClient(create_user_asgi(app)) as client:
-        for path in (DETAIL, INFO, SETTINGS):
+        for path in (DETAIL, INFO, SETTINGS, DELETE):
             assert path not in app.routing.methods
-            assert client.request("GET" if path == DETAIL else "POST", path).status_code == 404
+            assert client.request("GET" if path in {DETAIL, DELETE} else "POST", path).status_code == 404
+
+
+def test_metadata_only_assembly_keeps_delete_unavailable(api):
+    client, videos, key = api
+    result = client.get(DELETE, params={"videoId": str(key)}, headers={"token": "owner"})
+    assert result.status_code == 404 and videos.find_one({"_id": key})
