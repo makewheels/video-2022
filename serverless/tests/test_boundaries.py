@@ -92,6 +92,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
         "exception_log_application.py",
         "openapi_user_application.py",
         "traffic_statistics_application.py",
+        "bill_application.py",
     ):
         source = (ROOT / name).read_text(encoding="utf-8")
         assert not forbidden_imports(source, "video_serverless", PURE_STDLIB | {
@@ -130,6 +131,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
             "video_serverless.share_application",
             "video_serverless.traffic_statistics_application",
             "video_serverless.app_version_application",
+            "video_serverless.bill_application",
             "video_serverless.exception_log_application",
             "video_serverless.openapi_user_application",
         } | (
