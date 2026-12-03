@@ -1,5 +1,6 @@
 """Explicit isolated backend assembly; production environment and entrypoints stay separate."""
 
+import logging
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -11,6 +12,7 @@ from video_serverless.adapters.mongo_exception_journal import MongoExceptionJour
 from video_serverless.adapters.mongo_local_covers import MongoLocalCovers
 from video_serverless.adapters.mongo_local_transcodes import MongoLocalTranscodes
 from video_serverless.adapters.mongo_notifications import MongoNotifications
+from video_serverless.adapters.mongo_oauth import MongoOAuthAccess
 from video_serverless.adapters.mongo_playlists import MongoPlaylists
 from video_serverless.adapters.mongo_public_videos import MongoPublicVideos
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
@@ -20,9 +22,11 @@ from video_serverless.adapters.mongo_subscription_writes import MongoSubscriptio
 from video_serverless.adapters.mongo_traffic_statistics import MongoTrafficReads
 from video_serverless.adapters.mongo_users import MongoUserReads
 from video_serverless.adapters.mongo_video_admin import MongoVideoAdmin
+from video_serverless.adapters.mongo_video_deletion import MongoVideoDeletion
 from video_serverless.adapters.mongo_video_reactions import MongoVideoReactions
 from video_serverless.adapters.mongo_video_search import MongoVideoSearch
 from video_serverless.adapters.mongo_video_status import MongoVideoStatus
+from video_serverless.adapters.oss_video_deletion import OssVideoDeletion
 from video_serverless.app_version_application import METHODS as APP_VERSION_METHODS
 from video_serverless.app_version_application import AppVersionApplication
 from video_serverless.backend_application import BackendApplication
@@ -32,7 +36,9 @@ from video_serverless.business.comment_writes import CommentWrites
 from video_serverless.business.local_covers import LocalCovers
 from video_serverless.business.local_transcodes import LocalTranscodes
 from video_serverless.business.notifications import Notifications
+from video_serverless.business.oauth import OAuthAccess
 from video_serverless.business.object_metadata import VideoObjectMetadata
+from video_serverless.business.openapi_users import OpenAPIUsers
 from video_serverless.business.public_videos import PublicVideos
 from video_serverless.business.raw_file_completion import RawCompletionRequests
 from video_serverless.business.share_links import ShareLinks
@@ -40,6 +46,7 @@ from video_serverless.business.subscription_reads import Subscriptions
 from video_serverless.business.subscription_writes import SubscriptionWrites
 from video_serverless.business.traffic_statistics import TrafficStatistics
 from video_serverless.business.video_admin import VideoAdmin
+from video_serverless.business.video_deletion import VideoDeletion
 from video_serverless.business.video_reactions import VideoReactions
 from video_serverless.business.video_search import VideoSearch
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH
@@ -53,6 +60,7 @@ from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalC
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
 from video_serverless.object_metadata_application import ObjectMetadataApplication
+from video_serverless.openapi_user_application import OpenAPIUserApplication
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_METHODS
 from video_serverless.playlist_crud_application import PROTECTED as PLAYLIST_PROTECTED
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
@@ -71,7 +79,7 @@ from video_serverless.upload_bootstrap import (
 )
 from video_serverless.user_application import _AVATAR_PATHS, _METHODS, _PROTECTED
 from video_serverless.user_bootstrap import build_user_application
-from video_serverless.video_admin_application import INFO, SETTINGS, VideoAdminApplication
+from video_serverless.video_admin_application import DELETE, INFO, SETTINGS, VideoAdminApplication
 from video_serverless.video_admin_application import METHODS as ADMIN_METHODS
 from video_serverless.video_reaction_application import (
     VIDEO_REACTION_METHODS,
@@ -223,11 +231,23 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         methods[FILE_ACCESS_PATH] = "GET"
     admin = None
     if video_admin:
+        bucket = getattr(urls, "bucket", None)
+        deletion = None
+        if bucket is not None:
+            logger = logging.getLogger(__name__)
+            deletion = VideoDeletion(
+                MongoVideoDeletion(database_provider),
+                lambda step: logger.warning("Video deletion continued after %s failed", step),
+                OssVideoDeletion(bucket),
+                lambda video_id, step, key: logger.warning(
+                    "Video deletion left an OSS object: videoId=%s step=%s key=%r", video_id, step, key),
+            )
         admin = VideoAdminApplication(VideoAdmin(MongoVideoAdmin(database_provider, lambda: datetime.now(UTC))),
-                                      users.cycle, covers.signed_one,
-                                      display_date)
-        methods.update(ADMIN_METHODS)
+                                      users.cycle, covers.signed_one, display_date, deletion)
+        methods.update((path, method) for path, method in ADMIN_METHODS.items() if admin.matches(path))
         protected.update((INFO, SETTINGS))
+        if deletion is not None:
+            protected.add(DELETE)
     statistics = None
     if traffic_statistics:
         statistics = TrafficStatisticsApplication(TrafficStatistics(MongoTrafficReads(database_provider)), users.cycle)
@@ -237,6 +257,10 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     exception_logs = ExceptionLogApplication(MongoExceptionJournal(database_provider, lambda: datetime.now(UTC)),
                                              users.cycle)
     methods.update(EXCEPTION_LOG_METHODS)
+    openapi_users = OpenAPIUserApplication(
+        OpenAPIUsers(users.users), OAuthAccess(MongoOAuthAccess(database_provider), lambda: datetime.now(UTC)),
+        users.cycle,
+    )
     routing = RoutingApplication(methods, frozenset(protected), users.cycle)
     return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
@@ -244,4 +268,4 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               subscription_mutations, notifications, raw_completion, playlists, shares,
                               cloud_callback, traffic_statistics=statistics, video_admin=admin,
                               object_metadata=metadata, app_versions=app_versions, file_access=file_access,
-                              exception_logs=exception_logs)
+exception_logs=exception_logs, openapi_users=openapi_users)
