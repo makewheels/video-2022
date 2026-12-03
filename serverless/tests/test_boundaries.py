@@ -89,6 +89,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
         "notification_application.py",
         "share_application.py",
         "app_version_application.py",
+        "openapi_user_application.py",
         "traffic_statistics_application.py",
         "bill_application.py",
     ):
@@ -130,10 +131,10 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
             "video_serverless.traffic_statistics_application",
             "video_serverless.app_version_application",
             "video_serverless.bill_application",
+            "video_serverless.openapi_user_application",
         } | (
-            {"hmac", "json"}
-            if name in {"cloud_task_callback_application.py", "app_version_application.py"}
-            else set()
+            {"hmac", "json"} if name in {"cloud_task_callback_application.py", "app_version_application.py"}
+            else {"json"} if name == "openapi_user_application.py" else set()
         ))
     source = (ROOT / "request_cycle.py").read_text(encoding="utf-8")
     assert not forbidden_imports(source, "video_serverless", PURE_STDLIB | {
