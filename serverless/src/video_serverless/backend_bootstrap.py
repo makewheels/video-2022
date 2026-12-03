@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from video_serverless.adapters.mongo_app_versions import MongoAppVersions
+from video_serverless.adapters.mongo_bill_reads import MongoBillReads
 from video_serverless.adapters.mongo_comment_reads import MongoCommentReads
 from video_serverless.adapters.mongo_comment_writes import MongoCommentWrites
 from video_serverless.adapters.mongo_cover_urls import MongoCoverUrls
@@ -31,7 +32,9 @@ from video_serverless.adapters.oss_video_deletion import OssVideoDeletion
 from video_serverless.app_version_application import METHODS as APP_VERSION_METHODS
 from video_serverless.app_version_application import AppVersionApplication
 from video_serverless.backend_application import BackendApplication
+from video_serverless.bill_application import BILL_METHODS, BillApplication
 from video_serverless.business.app_versions import AppVersions
+from video_serverless.business.bill_reads import Bills
 from video_serverless.business.comment_reads import Comments
 from video_serverless.business.comment_writes import CommentWrites
 from video_serverless.business.local_covers import LocalCovers
@@ -170,14 +173,15 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         ), users.cycle)
         methods.update(LOCAL_TRANSCODE_METHODS)
         protected.update(LOCAL_TRANSCODE_METHODS)
+    comment_queries = Comments(MongoCommentReads(database_provider))
+    comment_commands = CommentWrites(MongoCommentWrites(database_provider), lambda: datetime.now(UTC))
     comments = None
     if public_comment_reads:
-        comments = CommentReadApplication(Comments(MongoCommentReads(database_provider)), users.cycle)
+        comments = CommentReadApplication(comment_queries, users.cycle)
         methods.update(COMMENT_READ_METHODS)
     writes = None
     if comment_writes:
-        writes = CommentWriteApplication(CommentWrites(MongoCommentWrites(database_provider),
-                                                       lambda: datetime.now(UTC)), users.cycle)
+        writes = CommentWriteApplication(comment_commands, users.cycle)
         methods.update(COMMENT_WRITE_METHODS)
         protected.update(COMMENT_WRITE_METHODS)
     raw_completion = None
@@ -236,6 +240,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         file_access = FileAccessApplication(file_redirects, users.cycle, file_access_events)
         methods[FILE_ACCESS_PATH] = "GET"
     admin = None
+    video_entities = VideoAdmin(MongoVideoAdmin(database_provider, lambda: datetime.now(UTC)))
     if video_admin:
         bucket = getattr(urls, "bucket", None)
         deletion = None
@@ -248,16 +253,19 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                 lambda video_id, step, key: logger.warning(
                     "Video deletion left an OSS object: videoId=%s step=%s key=%r", video_id, step, key),
             )
-        admin = VideoAdminApplication(VideoAdmin(MongoVideoAdmin(database_provider, lambda: datetime.now(UTC))),
-                                      users.cycle, covers.signed_one, display_date, deletion)
+        admin = VideoAdminApplication(video_entities, users.cycle, covers.signed_one, display_date, deletion)
         methods.update((path, method) for path, method in ADMIN_METHODS.items() if admin.matches(path))
         protected.update((INFO, SETTINGS))
         if deletion is not None:
             protected.add(DELETE)
     statistics = None
+    bills = None
     if traffic_statistics:
         statistics = TrafficStatisticsApplication(TrafficStatistics(MongoTrafficReads(database_provider)), users.cycle)
         methods.update(STATISTICS_METHODS)
+        bills = BillApplication(Bills(MongoBillReads(database_provider)), users.cycle)
+        methods.update(BILL_METHODS)
+        protected.update(BILL_METHODS)
     metadata = None if object_metadata is None else ObjectMetadataApplication(
         VideoObjectMetadata(MongoVideoStatus(database_provider), object_metadata), users.cycle.identities)
     exception_logs = ExceptionLogApplication(MongoExceptionJournal(database_provider, lambda: datetime.now(UTC)),
@@ -265,7 +273,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     methods.update(EXCEPTION_LOG_METHODS)
     openapi_users = OpenAPIUserApplication(
         OpenAPIUsers(users.users), OAuthAccess(MongoOAuthAccess(database_provider), lambda: datetime.now(UTC)),
-        users.cycle,
+        users.cycle, videos, video_entities, covers.signed_one, comment_queries, comment_commands,
     )
     routing = RoutingApplication(methods, frozenset(protected), users.cycle)
     return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
@@ -274,4 +282,4 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               subscription_mutations, notifications, raw_completion, playlists, shares,
                               cloud_callback, traffic_statistics=statistics, video_admin=admin,
                               object_metadata=metadata, app_versions=app_versions, file_access=file_access,
-exception_logs=exception_logs, openapi_users=openapi_users)
+bills=bills, openapi_users=openapi_users, exception_logs=exception_logs)

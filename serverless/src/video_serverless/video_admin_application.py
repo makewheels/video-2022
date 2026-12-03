@@ -1,7 +1,6 @@
 """Optional metadata, watch settings and deletion endpoints from VideoController."""
 
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Callable
 
 from video_serverless.business.video_admin import VideoAdmin
@@ -12,7 +11,7 @@ from video_serverless.request_cycle import CycleResult, RequestCycle
 from video_serverless.upload_json import _VIDEO, _validate
 from video_serverless.user_application import UserBindingError, UserRequestError, _parameter
 from video_serverless.user_responses import _payload
-from video_serverless.video_responses import _date, video_result
+from video_serverless.video_responses import _json_value, video_detail, video_result
 
 DETAIL = "/video/getVideoDetail"
 INFO = "/video/updateInfo"
@@ -25,16 +24,6 @@ _DEFAULTS = {"status": "CREATED", "provider": "ALIYUN_OSS", "tags": [], "mediaIn
              "watch": {"watchCount": 0, "showUploadTime": True, "showWatchCount": True},
              "storageStatus": {"permanent": True, "rawFileDeleted": False, "transcodeFilesDeleted": False},
              "link": {"hasLink": False}}
-
-
-def _json_value(value):
-    if isinstance(value, datetime):
-        return _date(value)
-    if isinstance(value, dict):
-        return {key: _json_value(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_json_value(item) for item in value]
-    return value
 
 
 def _entity(doc, schema, defaults):
@@ -59,22 +48,6 @@ class VideoAdminApplication:
     def matches(self, path: str) -> bool:
         return path in METHODS and (path != DELETE or self.deletion is not None)
 
-    def _detail(self, doc):
-        watch = doc.get("watch") or {}
-        published = (doc.get("youTube") or {}).get("publishTime") if doc.get("videoType") == "YOUTUBE" else None
-        cover = doc.get("coverId")
-        return {"id": doc["_id"], "userId": doc.get("uploaderId"), "type": doc.get("videoType"),
-                "title": doc.get("title"), "description": doc.get("description"), "category": doc.get("category"),
-                "status": doc.get("status", "CREATED"), "visibility": doc.get("visibility"),
-                "tags": doc.get("tags", []), "watchCount": watch.get("watchCount", 0),
-                **{key: watch.get(key) for key in ("watchId", "watchUrl", "shortUrl")},
-                "duration": (doc.get("mediaInfo") or {}).get("duration"),
-                "coverUrl": self.signed_cover(cover),
-                "createTime": _date(doc.get("createTime")),
-                "createTimeString": self.display_date(doc.get("createTime")),
-                "youtubePublishTime": _date(published), "youtubePublishTimeString": self.display_date(published),
-                "uploaderName": None, "uploaderAvatarUrl": None, "uploaderId": None}
-
     def dispatch(self, request, body=b""):
         detail = request.path == DETAIL
         if request.method != METHODS[request.path] and not (detail and request.method == "HEAD"):
@@ -85,7 +58,7 @@ class VideoAdminApplication:
             try:
                 if detail:
                     doc = self.admin.detail(_parameter(metadata, "videoId"), identity.user_id)
-                    return video_result(self._detail(doc))
+                    return video_result(video_detail(doc, self.signed_cover, self.display_date))
                 if metadata.path == DELETE:
                     self.deletion.delete(_parameter(metadata, "videoId"), identity.user_id)
                     return video_result(None)

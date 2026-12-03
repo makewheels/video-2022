@@ -1,13 +1,21 @@
-"""Legacy public comment paging and counting, without adding visibility or positive-size rules."""
+"""Comment paging and counting with the v1 visibility boundary."""
 
 import math
 from dataclasses import dataclass
 
-from video_serverless.ports.comment_reads import CommentReads
+from video_serverless.business.video_status import VideoStatusError
+from video_serverless.ports.comment_reads import CommentReads, CommentVideo
 
 
 class CommentReadError(RuntimeError):
     pass
+
+
+def require_comment_visibility(video: CommentVideo | None, video_id: str, user_id: str | None) -> None:
+    if video is None:
+        raise VideoStatusError(22, "视频不存在, videoId = " + video_id)
+    if video.visibility == "PRIVATE" and (user_id is None or user_id != video.uploader_id):
+        raise VideoStatusError(1, "该视频为私密视频")
 
 
 @dataclass(frozen=True)
@@ -29,6 +37,14 @@ class Comments:
 
     def page(self, video_id: str, page: int, page_size: int, sort_by: str) -> CommentPage:
         self._video(video_id)
+        return self._page(video_id, page, page_size, sort_by)
+
+    def visible_page(self, video_id: str, page: int, page_size: int, sort_by: str,
+                     user_id: str | None) -> CommentPage:
+        require_comment_visibility(self.reads.comment_video(video_id), video_id, user_id)
+        return self._page(video_id, page, page_size, sort_by)
+
+    def _page(self, video_id: str, page: int, page_size: int, sort_by: str) -> CommentPage:
         size = min(page_size, 50)
         # The old service counts first, then reads the page; no fabricated atomic snapshot.
         total = self.reads.count_top(video_id)
