@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
 
+from video_serverless.business.comment_reads import CommentReadError, PrivateCommentVideo, require_comment_video
 from video_serverless.business.hls import _trim
 from video_serverless.ports.comment_writes import CommentStore
 from video_serverless.ports.users import UserSnapshot
@@ -27,6 +28,15 @@ class CommentWrites:
     def add(self, user: UserSnapshot, video_id: str, content: str | None, parent_id: str | None) -> CommentWriteResult:
         if not self.store.video_exists(video_id):
             raise CommentVideoMissing("视频不存在, videoId = " + ("null" if video_id is None else video_id))
+        return self._add(user, video_id, content, parent_id)
+
+    def add_visible(
+        self, user: UserSnapshot, video_id: str, content: str | None, parent_id: str | None
+    ) -> CommentWriteResult:
+        require_comment_video(self.store, video_id, user.id)
+        return self._add(user, video_id, content, parent_id, check_reply_visibility=True)
+
+    def _add(self, user, video_id, content, parent_id, *, check_reply_visibility=False):
         if content is None or not _trim(content):
             return CommentWriteResult(error_message="评论内容不能为空")
         if sum(2 if ord(char) > 0xFFFF else 1 for char in content) > 2000:
@@ -40,12 +50,29 @@ class CommentWrites:
             if parent is None:
                 return CommentWriteResult(error_message="父评论不存在")
             top_id = parent["id"] if parent.get("parentId") is None else parent["parentId"]
+            if check_reply_visibility and not self._reply_targets_visible(user.id, video_id, parent, top_id):
+                return CommentWriteResult(error_message="父评论不存在")
             row.update(parentId=top_id, replyToUserId=parent.get("userId"),
                        replyToUserPhone=parent.get("userPhone"), replyToUserNickname=parent.get("userNickname"))
             self.store.increment_replies(top_id, 1)
         identifier = self.store.create_comment(row)
         self.store.increment_video_comments(video_id, 1)
         return CommentWriteResult(row | {"id": identifier})
+
+    def _reply_targets_visible(self, user_id, video_id, parent, top_id):
+        # A historical reply can point across videos at either level.
+        parent_video = parent.get("videoId")
+        try:
+            if parent_video is not None and parent_video != video_id:
+                require_comment_video(self.store, parent_video, user_id)
+            if top_id != parent["id"]:
+                top = self.store.comment(top_id)
+                top_video = None if top is None else top.get("videoId")
+                if top_video is not None and top_video not in (video_id, parent_video):
+                    require_comment_video(self.store, top_video, user_id)
+        except (CommentReadError, PrivateCommentVideo):
+            return False
+        return True
 
     def delete(self, user_id: str | None, comment_id: str) -> CommentWriteResult:
         comment = self.store.comment(comment_id)

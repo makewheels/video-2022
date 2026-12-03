@@ -2,8 +2,10 @@
 
 from typing import Protocol
 
+from video_serverless.ports.comment_reads import CommentVideoReads
 
-class CommentStore(Protocol):
+
+class CommentStore(CommentVideoReads, Protocol):
     def video_exists(self, video_id: str) -> bool: ...
     def video_owner(self, video_id: str) -> str | None: ...
     def comment(self, comment_id: str) -> dict | None: ...

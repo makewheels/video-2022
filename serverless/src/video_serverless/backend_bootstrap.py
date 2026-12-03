@@ -11,6 +11,7 @@ from video_serverless.adapters.mongo_cover_urls import MongoCoverUrls
 from video_serverless.adapters.mongo_local_covers import MongoLocalCovers
 from video_serverless.adapters.mongo_local_transcodes import MongoLocalTranscodes
 from video_serverless.adapters.mongo_notifications import MongoNotifications
+from video_serverless.adapters.mongo_oauth import MongoOAuthAccess
 from video_serverless.adapters.mongo_playlists import MongoPlaylists
 from video_serverless.adapters.mongo_public_videos import MongoPublicVideos
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
@@ -34,6 +35,7 @@ from video_serverless.business.comment_writes import CommentWrites
 from video_serverless.business.local_covers import LocalCovers
 from video_serverless.business.local_transcodes import LocalTranscodes
 from video_serverless.business.notifications import Notifications
+from video_serverless.business.oauth import OAuthAccess
 from video_serverless.business.object_metadata import VideoObjectMetadata
 from video_serverless.business.public_videos import PublicVideos
 from video_serverless.business.raw_file_completion import RawCompletionRequests
@@ -54,6 +56,7 @@ from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalC
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
 from video_serverless.object_metadata_application import ObjectMetadataApplication
+from video_serverless.openapi_comment_application import OpenApiCommentApplication
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_METHODS
 from video_serverless.playlist_crud_application import PROTECTED as PLAYLIST_PROTECTED
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
@@ -171,6 +174,12 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                                                        lambda: datetime.now(UTC)), users.cycle)
         methods.update(COMMENT_WRITE_METHODS)
         protected.update(COMMENT_WRITE_METHODS)
+    openapi_comments = None
+    if comments is not None or writes is not None:
+        openapi_comments = OpenApiCommentApplication(
+            OAuthAccess(MongoOAuthAccess(database_provider), lambda: datetime.now(UTC)), users.cycle,
+            None if comments is None else comments.comments, None if writes is None else writes.writes,
+        )
     raw_completion = None
     if raw_completion_queue is not None:
         raw_completion = RawCompletionApplication(
@@ -253,4 +262,5 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
                               subscription_mutations, notifications, raw_completion, playlists, shares,
                               cloud_callback, traffic_statistics=statistics, video_admin=admin,
-                              object_metadata=metadata, app_versions=app_versions, file_access=file_access)
+                              object_metadata=metadata, app_versions=app_versions, file_access=file_access,
+                              openapi_comments=openapi_comments)

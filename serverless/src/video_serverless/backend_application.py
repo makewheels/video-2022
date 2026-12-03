@@ -13,6 +13,7 @@ from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalC
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
 from video_serverless.object_metadata_application import METADATA_PATH, ObjectMetadataApplication
+from video_serverless.openapi_comment_application import OpenApiCommentApplication
 from video_serverless.playlist_application import PLAYLIST_ROUTES
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_CRUD_METHODS
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
@@ -63,8 +64,13 @@ class BackendApplication:
     video_admin: VideoAdminApplication | None = None
     traffic_statistics: TrafficStatisticsApplication | None = None
     object_metadata: ObjectMetadataApplication | None = None
+    openapi_comments: OpenApiCommentApplication | None = None
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
+        if self.openapi_comments is not None:
+            result = self.openapi_comments.dispatch(request, body)
+            if result is not None:
+                return result
         if self.app_versions is not None and request.path in APP_VERSION_METHODS:
             return self.app_versions.dispatch(request, body)
         if self.object_metadata is not None and request.path == METADATA_PATH:

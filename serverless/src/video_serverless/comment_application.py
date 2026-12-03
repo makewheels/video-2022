@@ -22,6 +22,11 @@ def _row(comment):
     return row
 
 
+def _page_data(page):
+    return {"list": [_row(row) for row in page.content], "total": page.total, "totalPages": page.total_pages,
+            "currentPage": page.current_page, "pageSize": page.page_size}
+
+
 @dataclass(frozen=True)
 class CommentReadApplication:
     comments: Comments
@@ -41,10 +46,7 @@ class CommentReadApplication:
                     page = _integer(metadata, "page", 0)
                     size = _integer(metadata, "pageSize", 20)
                     sort_by = metadata.first_parameter("sortBy") or "createTime"
-                    result = self.comments.page(video_id, page, size, sort_by)
-                    data = {"list": [_row(row) for row in result.content], "total": result.total,
-                            "totalPages": result.total_pages, "currentPage": result.current_page,
-                            "pageSize": result.page_size}
+                    data = _page_data(self.comments.page(video_id, page, size, sort_by))
                 elif metadata.path == "/comment/getReplies":
                     result = self.comments.replies(_parameter(metadata, "parentId"),
                                                    _integer(metadata, "skip", 0), _integer(metadata, "limit", 20))
