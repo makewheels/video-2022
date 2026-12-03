@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from video_serverless.business.comment_reads import CommentReadError, Comments
+from video_serverless.business.comment_reads import CommentPage, CommentReadError, Comments
 from video_serverless.http import Response
 from video_serverless.ports.request_identity import RequestMetadata
 from video_serverless.public_video_application import _integer
@@ -20,6 +20,11 @@ def _row(comment):
             value = value.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         row[name] = value
     return row
+
+
+def comment_page(result: CommentPage) -> dict:
+    return {"list": [_row(row) for row in result.content], "total": result.total,
+            "totalPages": result.total_pages, "currentPage": result.current_page, "pageSize": result.page_size}
 
 
 @dataclass(frozen=True)
@@ -41,10 +46,7 @@ class CommentReadApplication:
                     page = _integer(metadata, "page", 0)
                     size = _integer(metadata, "pageSize", 20)
                     sort_by = metadata.first_parameter("sortBy") or "createTime"
-                    result = self.comments.page(video_id, page, size, sort_by)
-                    data = {"list": [_row(row) for row in result.content], "total": result.total,
-                            "totalPages": result.total_pages, "currentPage": result.current_page,
-                            "pageSize": result.page_size}
+                    data = comment_page(self.comments.page(video_id, page, size, sort_by))
                 elif metadata.path == "/comment/getReplies":
                     result = self.comments.replies(_parameter(metadata, "parentId"),
                                                    _integer(metadata, "skip", 0), _integer(metadata, "limit", 20))
