@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
 
+from video_serverless.business.comment_reads import require_comment_visibility
 from video_serverless.business.hls import _trim
 from video_serverless.ports.comment_writes import CommentStore
 from video_serverless.ports.users import UserSnapshot
@@ -24,8 +25,11 @@ class CommentWrites:
     store: CommentStore
     clock: Callable[[], datetime]
 
-    def add(self, user: UserSnapshot, video_id: str, content: str | None, parent_id: str | None) -> CommentWriteResult:
-        if not self.store.video_exists(video_id):
+    def add(self, user: UserSnapshot, video_id: str, content: str | None, parent_id: str | None,
+            *, enforce_visibility: bool = False) -> CommentWriteResult:
+        if enforce_visibility:
+            require_comment_visibility(self.store.comment_video(video_id), video_id, user.id)
+        elif not self.store.video_exists(video_id):
             raise CommentVideoMissing("视频不存在, videoId = " + ("null" if video_id is None else video_id))
         if content is None or not _trim(content):
             return CommentWriteResult(error_message="评论内容不能为空")
@@ -37,9 +41,15 @@ class CommentWrites:
                "parentId": None, "replyToUserId": None, "replyToUserPhone": None, "replyToUserNickname": None}
         if parent_id is not None and parent_id != "":
             parent = self.store.comment(parent_id)
-            if parent is None:
+            if parent is None or (enforce_visibility and parent.get("videoId") != video_id):
                 return CommentWriteResult(error_message="父评论不存在")
-            top_id = parent["id"] if parent.get("parentId") is None else parent["parentId"]
+            top_id = parent.get("parentId")
+            if top_id is None:
+                top_id = parent["id"]
+            elif enforce_visibility:
+                top = self.store.comment(top_id)
+                if top is None or top.get("videoId") != video_id or top.get("parentId") is not None:
+                    return CommentWriteResult(error_message="父评论不存在")
             row.update(parentId=top_id, replyToUserId=parent.get("userId"),
                        replyToUserPhone=parent.get("userPhone"), replyToUserNickname=parent.get("userNickname"))
             self.store.increment_replies(top_id, 1)

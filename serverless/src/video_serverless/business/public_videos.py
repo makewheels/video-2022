@@ -12,7 +12,7 @@ from video_serverless.ports.users import UserReads
 class VideoCard:
     source: PublicVideo
     cover_url: str | None
-    uploader_name: str
+    uploader_name: str | None
     uploader_avatar_url: str | None
     uploader_id: str | None
     create_time_string: str | None
@@ -37,6 +37,14 @@ class PublicVideos:
         result = self.enrich(sources)
         # Preserve the separate count after page enrichment; no pretend atomic snapshot.
         return PublicPage(result, self.videos.count(keyword))
+
+    def owned_page(self, user_id: str, skip: int, limit: int) -> PublicPage:
+        sources = self.videos.owned_page(user_id, skip, limit)
+        covers = self.covers.signed(tuple(video.cover_id for video in sources if video.cover_id is not None))
+        cards = tuple(VideoCard(video, covers.get(video.cover_id), None, None, None,
+                                self.display_date(video.create_time), self.display_date(video.youtube_publish_time))
+                      for video in sources)
+        return PublicPage(cards, self.videos.owned_count(user_id))
 
     def enrich(self, sources: tuple[PublicVideo, ...]) -> tuple[VideoCard, ...]:
         covers = self.covers.signed(tuple(video.cover_id for video in sources if video.cover_id is not None))

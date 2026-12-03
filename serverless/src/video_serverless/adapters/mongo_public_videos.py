@@ -112,6 +112,12 @@ class MongoPublicVideos:
     def count(self, keyword):
         return self._collection().count_documents(_filter(keyword))
 
+    def owned_page(self, user_id, skip, limit):
+        return self._page({"uploaderId": user_id}, skip, limit)
+
+    def owned_count(self, user_id):
+        return self._collection().count_documents({"uploaderId": user_id})
+
     def _map(self, document):
         raw_watch = _nested(document, "watch")
         watch = {} if raw_watch is None else raw_watch

@@ -36,6 +36,11 @@ class MongoVideoAdmin:
     def find(self, video_id):
         return self._entity(self.database_provider().video.find_one({"_id": _id(video_id)}))
 
+    def transcodes(self, video_id):
+        collection = self.database_provider().get_collection("transcode")
+        with collection.find({"videoId": video_id}) as cursor:
+            return tuple(_portable({"createTime": self.clock(), "status": "CREATED"} | doc) for doc in cursor)
+
     def update_owned(self, video_id, uploader_id, fields):
         collection = self.database_provider().video
         query = {"_id": _id(video_id), "uploaderId": uploader_id}
