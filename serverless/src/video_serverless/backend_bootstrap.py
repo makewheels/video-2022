@@ -9,6 +9,7 @@ from video_serverless.adapters.mongo_app_versions import MongoAppVersions
 from video_serverless.adapters.mongo_comment_reads import MongoCommentReads
 from video_serverless.adapters.mongo_comment_writes import MongoCommentWrites
 from video_serverless.adapters.mongo_cover_urls import MongoCoverUrls
+from video_serverless.adapters.mongo_exception_journal import MongoExceptionJournal
 from video_serverless.adapters.mongo_local_covers import MongoLocalCovers
 from video_serverless.adapters.mongo_local_transcodes import MongoLocalTranscodes
 from video_serverless.adapters.mongo_notifications import MongoNotifications
@@ -53,6 +54,8 @@ from video_serverless.business.youtube_covers import YOUTUBE_COVER_CALLBACK_PATH
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH
 from video_serverless.comment_application import COMMENT_READ_METHODS, CommentReadApplication
 from video_serverless.comment_write_application import COMMENT_WRITE_METHODS, CommentWriteApplication
+from video_serverless.exception_log_application import METHODS as EXCEPTION_LOG_METHODS
+from video_serverless.exception_log_application import ExceptionLogApplication
 from video_serverless.file_access_application import FILE_ACCESS_PATH, FileAccessApplication
 from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
@@ -257,6 +260,9 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         methods.update(STATISTICS_METHODS)
     metadata = None if object_metadata is None else ObjectMetadataApplication(
         VideoObjectMetadata(MongoVideoStatus(database_provider), object_metadata), users.cycle.identities)
+    exception_logs = ExceptionLogApplication(MongoExceptionJournal(database_provider, lambda: datetime.now(UTC)),
+                                             users.cycle)
+    methods.update(EXCEPTION_LOG_METHODS)
     openapi_users = OpenAPIUserApplication(
         OpenAPIUsers(users.users), OAuthAccess(MongoOAuthAccess(database_provider), lambda: datetime.now(UTC)),
         users.cycle,
@@ -268,4 +274,4 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               subscription_mutations, notifications, raw_completion, playlists, shares,
                               cloud_callback, traffic_statistics=statistics, video_admin=admin,
                               object_metadata=metadata, app_versions=app_versions, file_access=file_access,
-                              openapi_users=openapi_users)
+exception_logs=exception_logs, openapi_users=openapi_users)

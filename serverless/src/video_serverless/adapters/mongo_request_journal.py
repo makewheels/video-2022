@@ -1,4 +1,4 @@
-"""Uninstalled synchronous legacy requestLog storage, sharing the lazy database provider."""
+"""Synchronous legacy requestLog storage, sharing the lazy database provider."""
 
 from datetime import UTC, datetime, timedelta
 
