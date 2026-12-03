@@ -7,6 +7,7 @@ from pymongo import ReturnDocument, WriteConcern
 
 from video_serverless.adapters.mongo_local_covers import _id
 from video_serverless.adapters.mongo_task_inbox import MongoTaskInbox
+from video_serverless.adapters.mongo_video_deletion import LIVE_VIDEO, write_for_live_video
 
 SUCCESS = ("FINISHED", "TranscodeSuccess")
 TERMINAL = (*SUCCESS, "FAILED")
@@ -18,6 +19,11 @@ class MongoCloudTaskInbox(MongoTaskInbox):
         return self.database_provider().get_collection(
             "cloudTaskInbox", codec_options=CodecOptions(tz_aware=True, tzinfo=UTC),
             write_concern=WriteConcern(w="majority"))
+
+    def create(self, document):
+        return write_for_live_video(self.collection.database, document["videoId"], lambda session:
+            self.collection.find_one_and_update({"_id": document["_id"]}, {"$setOnInsert": document},
+                                                upsert=True, return_document=ReturnDocument.AFTER, session=session))
 
     def change(self, observed, fields):
         match = {k: observed[k] for k in ("_id", "attemptId", "status", "deadline")}
@@ -41,42 +47,58 @@ class MongoCloudMedia:
         return self.database_provider().get_collection(name, codec_options=CodecOptions(tz_aware=True, tzinfo=UTC),
                                                       write_concern=WriteConcern(w="majority"))
 
-    def video(self, video_id):
-        return self.collection("video").find_one({"_id": _id(video_id)})
+    def video(self, video_id, session=None):
+        return self.collection("video").find_one({"_id": _id(video_id), **LIVE_VIDEO}, session=session)
+
+    def video_active(self, video_id):
+        return self.video(video_id) is not None
 
     def source(self, video_id):
         video = self.video(video_id)
+        if video is None:
+            return None, None
         source = self.collection("file").find_one({"_id": _id(video["rawFileId"])})
+        if source is None and not self.video_active(video_id):
+            return None, None
         month = video["createTime"].astimezone(self.timezone).strftime("%Y%m")
         return source["key"], f"videos/{video['uploaderId']}/{month}/{video_id}"
 
     def prepare_cover(self, video_id, prefix):
-        video = self.video(video_id)
+        return write_for_live_video(self.database_provider(), video_id,
+                                    lambda session: self._prepare_cover(video_id, prefix, session))
+
+    def _prepare_cover(self, video_id, prefix, session):
+        video = self.video(video_id, session)
         # One durable allocation for retries, even before either legacy record exists.
         allocation = self.collection("cloudTaskInbox").find_one_and_update(
             {"_id": "cover-allocation-" + video_id}, {"$setOnInsert": {
-                "fileId": self.ids.long_id("f_"), "coverId": self.ids.long_id("c_")}},
-            upsert=True, return_document=ReturnDocument.AFTER)
+                "fileId": self.ids.long_id("f_"), "coverId": self.ids.long_id("c_"), "videoId": video_id}},
+            upsert=True, return_document=ReturnDocument.AFTER, session=session)
         ref, file_id = allocation["coverId"], allocation["fileId"]
         key = f"{prefix}/cover/{ref}/{file_id}.jpg"
         now = self.clock()
         self.collection("file").update_one({"_id": file_id}, {"$setOnInsert": dict(
             uploaderId=video["uploaderId"], videoId=video_id, fileType="COVER", videoType=video["videoType"],
             fileStatus="CREATED", provider="ALIYUN_OSS", key=key, deleted=False, hasLink=False,
-            createTime=now, updateTime=now)}, upsert=True)
+            createTime=now, updateTime=now)}, upsert=True, session=session)
         self.collection("cover").update_one({"_id": ref}, {"$setOnInsert": dict(
             createTime=now, userId=video["uploaderId"], videoId=video_id, status="CREATED", fileId=file_id,
             key=key, accessUrl=self.access_base_url + key, extension="jpg", provider="ALIYUN_CLOUD_FUNCTION_COVER",
-            jobId="fc-COVER-" + ref)}, upsert=True)
-        self.collection("video").update_one({"_id": _id(video_id)}, {"$set": {"coverId": ref}})
+            jobId="fc-COVER-" + ref)}, upsert=True, session=session)
+        self.collection("video").update_one({"_id": _id(video_id)}, {"$set": {"coverId": ref}}, session=session)
         return ref, key
 
     def prepare_lane(self, video_id, record):
-        video = self.video(video_id)
+        write_for_live_video(self.database_provider(), video_id,
+                             lambda session: self._prepare_lane(video_id, record, session))
+
+    def _prepare_lane(self, video_id, record, session):
+        video = self.video(video_id, session)
         self.collection("transcode").update_one({"_id": record["_id"]}, {"$setOnInsert": dict(
             record, videoId=video_id, userId=video["uploaderId"], status="CREATED", createTime=self.clock())},
-            upsert=True)
-        self.collection("video").update_one({"_id": _id(video_id)}, {"$addToSet": {"transcodeIds": record["_id"]}})
+            upsert=True, session=session)
+        self.collection("video").update_one({"_id": _id(video_id)}, {"$addToSet": {"transcodeIds": record["_id"]}},
+                                            session=session)
 
     def playlist(self, ref_id, key):
         self.collection("transcode").update_one({"_id": ref_id, "status": {"$nin": TERMINAL}},
@@ -88,42 +110,54 @@ class MongoCloudMedia:
                   "colorPrimaries", "colorTransfer", "colorSpace", "colorRange", "dynamicRange",
                   "audioTrackCount", "audioTracks") if k in media}
         fields.update(duration=media.get("durationMs"), bitrate=media.get("bitrateBps", 0), response={"probe": media})
-        self.collection("video").update_one({"_id": _id(video_id)}, {"$set": {"mediaInfo": fields}})
+        self.collection("video").update_one({"_id": _id(video_id), **LIVE_VIDEO}, {"$set": {"mediaInfo": fields}})
 
     def finish(self, task, manifest):
+        write_for_live_video(self.database_provider(), task["videoId"],
+                             lambda session: self._finish(task, manifest, session))
+
+    def _finish(self, task, manifest, session):
         ref = task["refId"]
         if task["operation"] == "COVER":
-            cover = self.collection("cover").find_one({"_id": ref})
+            cover = self.collection("cover").find_one({"_id": ref, "videoId": task["videoId"]}, session=session)
             key = manifest["imageKey"]
             file = self.collection("file").update_one({"_id": cover["fileId"]},
-                                                      {"$set": {"fileStatus": "READY", "key": key}})
+                                                      {"$set": {"fileStatus": "READY", "key": key}}, session=session)
             if not file.matched_count:
                 raise RuntimeError("Missing cover file")
             self.collection("cover").update_one({"_id": ref, "status": {"$ne": "READY"}}, {"$set": dict(
                 status="READY", finishTime=self.clock(), key=key, accessUrl=self.access_base_url + key,
-                result=manifest)})
+                result=manifest)}, session=session)
         else:
             fields = {name: manifest[key] for name, key in (
                 ("actualWidth", "width"), ("actualHeight", "height"), ("actualCodecs", "hlsCodecs"),
                 ("actualDynamicRange", "dynamicRange"), ("actualFrameRate", "frameRate")) if key in manifest}
-            self.collection("transcode").update_one({"_id": ref, "status": {"$nin": TERMINAL}},
-                {"$set": dict(fields, status="FINISHED", finishTime=self.clock())})
-            self.aggregate(task["videoId"])
+            self.collection("transcode").update_one(
+                {"_id": ref, "videoId": task["videoId"], "status": {"$nin": TERMINAL}},
+                {"$set": dict(fields, status="FINISHED", finishTime=self.clock())}, session=session)
+            self.aggregate(task["videoId"], session)
 
     def failed(self, task):
+        write_for_live_video(self.database_provider(), task["videoId"], lambda session: self._failed(task, session))
+
+    def _failed(self, task, session):
         if task["operation"] == "PROBE":
             self.collection("video").update_one({"_id": _id(task["videoId"]), "status": {"$ne": "READY"}},
-                                                {"$set": {"status": "TRANSCODE_FAILED"}})
+                                                {"$set": {"status": "TRANSCODE_FAILED"}}, session=session)
         if task["operation"] == "TRANSCODE":
-            self.collection("transcode").update_one({"_id": task["refId"], "status": {"$nin": TERMINAL}},
-                {"$set": {"status": "FAILED", "errorMessage": task["errorMessage"]}})
-            self.aggregate(task["videoId"])
+            self.collection("transcode").update_one(
+                {"_id": task["refId"], "videoId": task["videoId"], "status": {"$nin": TERMINAL}},
+                {"$set": {"status": "FAILED", "errorMessage": task["errorMessage"]}}, session=session)
+            self.aggregate(task["videoId"], session)
 
-    def aggregate(self, video_id):
-        video = self.video(video_id)
+    def aggregate(self, video_id, session=None):
+        options = {} if session is None else {"session": session}
+        video = self.video(video_id, **options)
+        if video is None:
+            return
         ids = video["transcodeIds"]
         statuses = [r.get("status") for r in self.collection("transcode").find(
-            {"_id": {"$in": [_id(ref) for ref in ids]}}, {"status": 1})]
+            {"_id": {"$in": [_id(ref) for ref in ids]}}, {"status": 1}, **options)]
         if not statuses:
             return
         successes = sum(status in SUCCESS for status in statuses)
@@ -139,4 +173,4 @@ class MongoCloudMedia:
         if status == "TRANSCODING":
             protected.extend(["TRANSCODING_PARTLY_COMPLETE", "TRANSCODE_FAILED"])
         self.collection("video").update_one({"_id": _id(video_id), "status": {"$nin": protected}},
-                                            {"$set": {"status": status}})
+                                            {"$set": {"status": status}}, **options)

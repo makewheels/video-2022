@@ -66,12 +66,23 @@ class CloudTaskSubmission:
                                       siblingTaskIds=list(siblings)))
 
     def transcode(self, video_id):
+        if not self.media.video_active(video_id):
+            return
         source, prefix = self.media.source(video_id)
+        if not source:
+            return
         self.dispatch(self.prepare("PROBE", video_id, None, source, prefix + "/probe/fc-PROBE-" + video_id))
 
     def cover(self, video_id):
+        if not self.media.video_active(video_id):
+            return
         source, prefix = self.media.source(video_id)
-        ref, key = self.media.prepare_cover(video_id, prefix)
+        if not source:
+            return
+        prepared = self.media.prepare_cover(video_id, prefix)
+        if prepared is None:
+            return
+        ref, key = prepared
         self.dispatch(self.prepare("COVER", video_id, ref, source, key.rsplit("/", 1)[0],
                                    imageKey=key, imageFormat="jpg", atSeconds=0))
 
@@ -104,7 +115,7 @@ class CloudTaskSubmission:
             self.dispatch(task)
 
     def dispatch(self, row):
-        if row["status"] != "CREATED":
+        if not row or row["status"] != "CREATED" or self._discard_deleted(row):
             return
         if any(self.inbox.get(key) is None for key in row.get("siblingTaskIds", ())):
             return
@@ -134,6 +145,8 @@ class CloudTaskSubmission:
             self.failure(claimed, f"FC rejected submission (HTTP {status})", False)
 
     def failure(self, row, reason, retryable):
+        if self._discard_deleted(row):
+            return
         now = self.clock()
         if retryable and row["attemptCount"] < row["maxAttempts"]:
             self.inbox.change(row, dict(status="RETRY_WAIT", attemptCount=row["attemptCount"] + 1,
@@ -146,7 +159,7 @@ class CloudTaskSubmission:
             self.record_failure(self.inbox.get(row["_id"]))
 
     def record_failure(self, row):
-        if row["status"] == "DEAD" and not row.get("failureRecorded"):
+        if row and row["status"] == "DEAD" and not row.get("failureRecorded") and not self._discard_deleted(row):
             self.media.failed(row)
             self.inbox.change(row, {"failureRecorded": True})
 
@@ -156,6 +169,8 @@ class CloudTaskSubmission:
         count = 0
         for row in self.inbox.due(self.clock(), limit):
             count += 1
+            if self._discard_deleted(row):
+                continue
             status = row["status"]
             if status == "PROCESSING":
                 claimed = self.inbox.change(row, {"deadline": self.clock() + timedelta(minutes=5)})
@@ -176,6 +191,8 @@ class CloudTaskSubmission:
     def callback(self, row, body):
         if row["attemptId"] != body["attemptId"] or row["status"] != "SUBMITTED":
             return 200
+        if self._discard_deleted(row):
+            return 200
         if body["status"] == "FAILED":
             self.failure(row, body.get("errorMessage") or "cloud task failed",
                          body.get("retryable") not in (False, "false", "0"))
@@ -190,6 +207,8 @@ class CloudTaskSubmission:
         return 200
 
     def register(self, row):
+        if self._discard_deleted(row):
+            return
         try:
             manifest = self.objects.manifest(row["resultManifestKey"])
         except (ValueError, OSError):
@@ -222,3 +241,10 @@ class CloudTaskSubmission:
                 return
             self.media.finish(row, manifest)
         self.inbox.change(row, dict(status="SUCCEEDED", finishTime=self.clock()))
+
+    def _discard_deleted(self, row):
+        if self.media.video_active(row["videoId"]):
+            return False
+        self.inbox.change(row, dict(status="DEAD", finishTime=self.clock(), failureRecorded=True,
+                                    errorMessage="Video deleted"))
+        return True

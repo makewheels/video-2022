@@ -45,6 +45,9 @@ class Store:
     def serialize_video(self, ident):
         pass
 
+    def deleted_task(self, ident):
+        return False
+
     def video(self, ident):
         return self.get("video", ident)
 
@@ -127,6 +130,14 @@ def test_attempt_and_path_before_registration(env):
     assert env.app.callback(body("a") | {"outputManifestKey": "b/result.json"}) == 400
     assert env.app.callback(body("missing")) == 404
     assert env.db.rows == before
+
+
+def test_current_attempt_is_accepted_after_execution_deadline_until_recovery_claims_it(env):
+    env.db.patch("fcTask", "a", {"deadline": NOW - timedelta(seconds=1)})
+    assert env.app.callback(body("a")) == 200
+    task = env.db.get("fcTask", "a")
+    assert task["status"] == "SUCCEEDED"
+    assert task["deadline"] == NOW + timedelta(minutes=5)
 
 
 def test_registration_recovery_ignores_out_of_order_failure(env):

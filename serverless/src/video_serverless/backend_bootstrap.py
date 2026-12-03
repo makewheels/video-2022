@@ -1,5 +1,6 @@
 """Explicit isolated backend assembly; production environment and entrypoints stay separate."""
 
+import logging
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -19,9 +20,11 @@ from video_serverless.adapters.mongo_subscription_writes import MongoSubscriptio
 from video_serverless.adapters.mongo_traffic_statistics import MongoTrafficReads
 from video_serverless.adapters.mongo_users import MongoUserReads
 from video_serverless.adapters.mongo_video_admin import MongoVideoAdmin
+from video_serverless.adapters.mongo_video_deletion import MongoVideoDeletion, MongoVideoDeletionJournal
 from video_serverless.adapters.mongo_video_reactions import MongoVideoReactions
 from video_serverless.adapters.mongo_video_search import MongoVideoSearch
 from video_serverless.adapters.mongo_video_status import MongoVideoStatus
+from video_serverless.adapters.oss_video_deletion import OssVideoDeletion
 from video_serverless.app_version_application import METHODS as APP_VERSION_METHODS
 from video_serverless.app_version_application import AppVersionApplication
 from video_serverless.backend_application import BackendApplication
@@ -39,6 +42,7 @@ from video_serverless.business.subscription_reads import Subscriptions
 from video_serverless.business.subscription_writes import SubscriptionWrites
 from video_serverless.business.traffic_statistics import TrafficStatistics
 from video_serverless.business.video_admin import VideoAdmin
+from video_serverless.business.video_deletion import VideoDeletion
 from video_serverless.business.video_reactions import VideoReactions
 from video_serverless.business.video_search import VideoSearch
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH
@@ -68,7 +72,7 @@ from video_serverless.upload_bootstrap import (
 )
 from video_serverless.user_application import _AVATAR_PATHS, _METHODS, _PROTECTED
 from video_serverless.user_bootstrap import build_user_application
-from video_serverless.video_admin_application import INFO, SETTINGS, VideoAdminApplication
+from video_serverless.video_admin_application import DELETE, INFO, SETTINGS, VideoAdminApplication
 from video_serverless.video_admin_application import METHODS as ADMIN_METHODS
 from video_serverless.video_reaction_application import (
     VIDEO_REACTION_METHODS,
@@ -220,11 +224,24 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         methods[FILE_ACCESS_PATH] = "GET"
     admin = None
     if video_admin:
+        bucket = getattr(urls, "bucket", None)
+        deletion = None
+        if bucket is not None:
+            logger = logging.getLogger(__name__)
+            deletion = VideoDeletion(
+                MongoVideoDeletion(database_provider),
+                lambda step: logger.warning("Video deletion continued after %s failed", step),
+                OssVideoDeletion(bucket),
+                lambda video_id, step, key: logger.warning(
+                    "Video deletion left an OSS object: videoId=%s step=%s key=%r", video_id, step, key),
+                MongoVideoDeletionJournal(database_provider, lambda: datetime.now(UTC), lambda: uuid4().hex),
+            )
         admin = VideoAdminApplication(VideoAdmin(MongoVideoAdmin(database_provider, lambda: datetime.now(UTC))),
-                                      users.cycle, covers.signed_one,
-                                      display_date)
-        methods.update(ADMIN_METHODS)
+                                      users.cycle, covers.signed_one, display_date, deletion)
+        methods.update((path, method) for path, method in ADMIN_METHODS.items() if admin.matches(path))
         protected.update((INFO, SETTINGS))
+        if deletion is not None:
+            protected.add(DELETE)
     statistics = None
     if traffic_statistics:
         statistics = TrafficStatisticsApplication(TrafficStatistics(MongoTrafficReads(database_provider)), users.cycle)

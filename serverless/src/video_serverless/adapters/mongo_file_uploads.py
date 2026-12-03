@@ -14,9 +14,10 @@ def _id(value):
 
 
 class MongoUploadFiles:
-    def __init__(self, database_provider, clock=None):
+    def __init__(self, database_provider, clock=None, *, session=None):
         self._database_provider = database_provider
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._session = session
 
     def exists(self, file_id):
         return self._database_provider().file.find_one({"_id": _id(file_id)}, {"_id": 1}) is not None
@@ -27,10 +28,10 @@ class MongoUploadFiles:
         return None if value is None else str(value)
 
     def find(self, file_id):
-        return self._mapped(self._database_provider().file.find_one({"_id": _id(file_id)}))
+        return self._mapped(self._database_provider().file.find_one({"_id": _id(file_id)}, session=self._session))
 
     def find_by_key(self, key):
-        return self._mapped(self._database_provider().file.find_one({"key": key}))
+        return self._mapped(self._database_provider().file.find_one({"key": key}, session=self._session))
 
     def _mapped(self, document):
         if document is None:
@@ -43,9 +44,31 @@ class MongoUploadFiles:
                   for name, value in document.items() if name in _FIELDS}
         return defaults | mapped
 
-    def save(self, document):
+    def save(self, document, *, existing=False):
+        return self._save(document, existing=existing, deleted=False)
+
+    def _save(self, document, *, existing, deleted):
         saved = {name: value for name, value in document.items() if name in _FIELDS and value is not None}
         saved["_id"] = _id(saved["_id"])
         if "size" in saved:
             saved["size"] = Int64(saved["size"])
-        self._database_provider().file.replace_one({"_id": saved["_id"]}, saved, upsert=True)
+        query = {"_id": saved["_id"]}
+        if existing:
+            query["deleted"] = True if deleted else {"$ne": True}
+            query["key"] = saved.get("key")
+        result = self._database_provider().file.replace_one(query, saved, upsert=not existing, session=self._session)
+        return result.matched_count == 1
+
+    def save_completion(self, document):
+        if self.completion_allowed(document):
+            self._save(document, existing=True, deleted=document.get("deleted") is True)
+
+    def completion_allowed(self, document):
+        video_id = document.get("videoId")
+        if not video_id:
+            return True
+        db = self._database_provider()
+        video = db.video.find_one({"_id": _id(video_id)}, {"cascadeDeleting": 1})
+        if video is not None:
+            return video.get("cascadeDeleting") is not True
+        return db.videoDeletionJournal.find_one({"videoId": video_id}, {"_id": 1}) is None

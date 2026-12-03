@@ -7,6 +7,7 @@ from bson.codec_options import CodecOptions
 
 from video_serverless.adapters.mongo_file_uploads import MongoUploadFiles
 from video_serverless.adapters.mongo_users import _text
+from video_serverless.adapters.mongo_video_deletion import LIVE_VIDEO
 
 _COVER = frozenset("_id userId videoId provider fileId jobId createTime finishTime status "
                    "accessUrl extension key result".split())
@@ -36,24 +37,25 @@ def _without_nulls(document):
 
 
 class MongoLocalCovers:
-    def __init__(self, database_provider, clock=None):
+    def __init__(self, database_provider, clock=None, *, session=None):
         self._database_provider = database_provider
         self._clock = clock or (lambda: datetime.now(UTC))
-        self._files = MongoUploadFiles(database_provider, self._clock)
+        self._session = session
+        self._files = MongoUploadFiles(database_provider, self._clock, session=session)
 
     def _collection(self, name):
         return self._database_provider().get_collection(name, codec_options=CodecOptions(tz_aware=True, tzinfo=UTC))
 
     def video_exists(self, video_id):
         key = None if video_id is None else _id(video_id)
-        return self._collection("video").find_one({"_id": key}, {"_id": 1}) is not None
+        return self._collection("video").find_one({"_id": key, **LIVE_VIDEO}, {"_id": 1}) is not None
 
     def user_exists(self, user_id):
         key = None if user_id is None else _id(user_id)
         return self._collection("user").find_one({"_id": key}, {"_id": 1}) is not None
 
     def video(self, video_id):
-        raw = self._collection("video").find_one({"_id": _id(video_id)})
+        raw = self._collection("video").find_one({"_id": _id(video_id), **LIVE_VIDEO}, session=self._session)
         if raw is None:
             return None
         now = self._clock()
@@ -89,20 +91,30 @@ class MongoLocalCovers:
             raise ValueError("Legacy file ID must not be null")
         return self._files.find(file_id)
 
-    def save_file(self, document):
-        self._files.save(document)
+    def save_file(self, document, *, existing=False):
+        self._files.save(document, existing=existing)
 
-    def _save(self, collection, document, fields):
+    def _save(self, collection, document, fields, *, existing=False):
         saved = _without_nulls({name: value for name, value in document.items() if name in fields})
         if collection == "video":
             for name in _NESTED:
                 if isinstance(saved.get(name), dict):
                     saved[name] = _without_nulls(saved[name])
         saved["_id"] = _id(saved["_id"])
-        self._collection(collection).replace_one({"_id": saved["_id"]}, saved, upsert=True)
+        if collection == "video" and existing:
+            result = self._collection("video").update_one({"_id": saved["_id"], **LIVE_VIDEO}, [
+                {"$replaceWith": {"$mergeObjects": [
+                    {"$literal": saved},
+                    {"cloudCompletionRevision": {"$add": [{"$ifNull": ["$cloudCompletionRevision", 0]}, 1]}},
+                ]}},
+            ], session=self._session)
+            return result.matched_count == 1
+        self._collection(collection).replace_one({"_id": saved["_id"]}, saved, upsert=not existing,
+                                                  session=self._session)
+        return None
 
-    def save_video(self, document):
-        self._save("video", document, _VIDEO)
+    def save_video(self, document, *, existing=False):
+        return self._save("video", document, _VIDEO, existing=existing)
 
-    def save_cover(self, document):
-        self._save("cover", document, _COVER)
+    def save_cover(self, document, *, existing=False):
+        self._save("cover", document, _COVER, existing=existing)

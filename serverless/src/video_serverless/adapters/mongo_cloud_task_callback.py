@@ -6,6 +6,7 @@ from bson.codec_options import CodecOptions
 from pymongo import WriteConcern
 
 from video_serverless.adapters.mongo_local_covers import _id
+from video_serverless.adapters.mongo_video_deletion import LIVE_VIDEO
 from video_serverless.ports.video_readiness import LaneState
 
 
@@ -27,7 +28,14 @@ class MongoCompletionRecords:
 
     def serialize_video(self, video_id):
         # Even two lanes which individually see PARTLY_COMPLETE must conflict and recompute.
-        self.db.video.update_one({"_id": _id(video_id)}, {"$inc": {"cloudCompletionRevision": 1}}, session=self.session)
+        self.db.video.update_one({"_id": _id(video_id), **LIVE_VIDEO},
+                                 {"$inc": {"cloudCompletionRevision": 1}}, session=self.session)
+
+    def deleted_task(self, task_id):
+        journals = self.db.videoDeletionJournal.find(
+            {"snapshot.callbackTaskIds": task_id}, {"videoId": 1}, session=self.session)
+        return any(self.db.video.find_one({"_id": _id(row["videoId"]), **LIVE_VIDEO},
+                                          {"_id": 1}, session=self.session) is None for row in journals)
 
     def video(self, video_id):
         return self.get("video", video_id)

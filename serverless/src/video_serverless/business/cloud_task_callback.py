@@ -45,11 +45,13 @@ class CloudTaskCallback:
     def _claim(self, records, body):
         task = records.get("fcTask", body["taskId"])
         if task is None:
-            return 404, False
+            return (200 if records.deleted_task(body["taskId"]) else 404), False
         if task["attemptId"] != body["attemptId"]:
             self.audit(f"ignored stale attempt task={task['_id']} attempt={body['attemptId']}")
             return 200, False
         if task["status"] in ("SUCCEEDED", "FAILED", "DEAD", "FALLBACK_PENDING"):
+            return 200, False
+        if self._discard_deleted(records, task):
             return 200, False
         if body["status"] not in ("SUCCEEDED", "FAILED"):
             return 400, False
@@ -70,6 +72,16 @@ class CloudTaskCallback:
         records.patch("fcTask", task["_id"], fields | {"status": "PROCESSING",
                       "resultManifestKey": body["outputManifestKey"], "deadline": self.clock() + timedelta(minutes=5)})
         return 200, True
+
+    def _discard_deleted(self, records, task):
+        video = records.video(task["videoId"])
+        if video is not None and video.get("cascadeDeleting") is not True:
+            return False
+        fields = {"readyPending": False}
+        if task["status"] in ("SUBMITTED", "PROCESSING", "FALLBACK_PENDING"):
+            fields.update(status="DEAD", finishTime=self.clock(), errorMessage="Video deleted")
+        records.patch("fcTask", task["_id"], fields)
+        return True
 
     def _fail(self, records, task, reason, status, fields):
         records.patch("fcTask", task["_id"], fields | {"status": status, "errorMessage": str(reason)[:500],
@@ -96,6 +108,9 @@ class CloudTaskCallback:
             task = records.get("fcTask", task_id)
             if not task or task["attemptId"] != attempt or task["status"] != "PROCESSING":
                 return
+            if self._discard_deleted(records, task):
+                return
+            records.serialize_video(task["videoId"])
             if task.get("completionJobId"):
                 lane = records.get("transcode", task["refId"])
                 if not lane or lane.get("jobId") != task["completionJobId"]:
@@ -123,6 +138,8 @@ class CloudTaskCallback:
             task = records.get("fcTask", task_id)
             now = self.clock()
             if task and task.get("readyPending") and task["deadline"] <= now:
+                if self._discard_deleted(records, task):
+                    return None
                 records.patch("fcTask", task_id, {"deadline": now + timedelta(minutes=5)})
                 return task["videoId"]
             return None
@@ -130,7 +147,11 @@ class CloudTaskCallback:
         video_id = self.store.atomic(claim)
         if video_id is not None:
             self.on_ready(video_id)
-            self.store.atomic(lambda records: records.patch("fcTask", task_id, {"readyPending": False}))
+            def clear(records):
+                if records.get("fcTask", task_id) is not None:
+                    records.patch("fcTask", task_id, {"readyPending": False})
+
+            self.store.atomic(clear)
 
     def _transcode(self, records, task, result):
         lane = records.get("transcode", task["refId"])
@@ -209,7 +230,15 @@ class CloudTaskCallback:
             self._poll(task)
 
     def _poll(self, observed):
-        lane = self.store.atomic(lambda records: records.get("transcode", observed["refId"]))
+        def lookup(records):
+            task = records.get("fcTask", observed["_id"])
+            if not task or self._discard_deleted(records, task):
+                return False, None
+            return True, records.get("transcode", observed["refId"])
+
+        active, lane = self.store.atomic(lookup)
+        if not active:
+            return
         job = (lane or {}).get("jobId")
         result = self.jobs.query(job) if job else {"status": "FAILED", "errorMessage": "deadline expired without jobId"}
 
@@ -217,6 +246,8 @@ class CloudTaskCallback:
             task = records.get("fcTask", observed["_id"])
             if (not task or any(task.get(k) != observed.get(k) for k in ("attemptId", "status", "deadline"))
                     or (records.get("transcode", task["refId"]) or {}).get("jobId") != job):
+                return False
+            if self._discard_deleted(records, task):
                 return False
             if result["status"] == "FAILED":
                 self._fail(records, task, result.get("errorMessage") or "MPS job failed", "DEAD", {})

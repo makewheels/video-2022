@@ -65,6 +65,20 @@ def test_local_stops_after_prepare(database, worker):
     assert not worker.objects.method_calls and not worker.tasks.method_calls
 
 
+def test_accepted_upload_does_not_dispatch_after_video_deleted_during_md5(database, worker):
+    def remove_video(_):
+        database.video.delete_one({"_id": "v"})
+        database.file.delete_one({"_id": "f"})
+        return "digest"
+
+    worker.objects.md5.side_effect = remove_video
+    worker.process("v")
+    worker.process("v")
+    worker.objects.md5.assert_called_once_with("new")
+    assert not worker.tasks.method_calls
+    assert database.video.find_one() is None and database.file.find_one() is None
+
+
 @pytest.mark.parametrize("kind", ["USER_UPLOAD", "YOUTUBE"])
 def test_new_source_launches_tasks(database, worker, kind):
     database.video.update_one({}, {"$set": {"videoType": kind}})

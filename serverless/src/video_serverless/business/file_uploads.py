@@ -39,7 +39,16 @@ class FileUploads:
 
     def finish(self, user_id: str, file_id: str) -> None:
         file = self._owned(user_id, file_id)
-        metadata = self.objects.metadata(file.get("key"))
-        completed = file | {"size": metadata.size, "etag": metadata.etag,
-                            "uploadTime": metadata.modified_at, "fileStatus": "READY"}
-        self.files.save(completed)
+        if not self.files.completion_allowed(file):
+            return
+        try:
+            metadata = self.objects.metadata(file.get("key"))
+            completed = file | {"size": metadata.size, "etag": metadata.etag,
+                                "uploadTime": metadata.modified_at, "fileStatus": "READY"}
+        except Exception:
+            current = self.files.find(file_id)
+            if (current is None or current.get("deleted") != file.get("deleted")
+                    or not self.files.completion_allowed(current)):
+                return
+            raise
+        self.files.save_completion(completed)

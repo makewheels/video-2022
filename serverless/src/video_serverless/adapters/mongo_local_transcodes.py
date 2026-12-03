@@ -23,7 +23,7 @@ def _integer(value):
 
 class MongoLocalTranscodes(MongoLocalCovers):
     def transcode(self, transcode_id):
-        raw = self._collection("transcode").find_one({"_id": _id(transcode_id)})
+        raw = self._collection("transcode").find_one({"_id": _id(transcode_id)}, session=self._session)
         if raw is None:
             return None
         document = {"createTime": self._clock(), "status": "CREATED"} | {

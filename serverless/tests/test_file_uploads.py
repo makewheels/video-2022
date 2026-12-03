@@ -165,7 +165,7 @@ def test_write_failure_is_not_retried_or_hidden(database):
     class Failing(MongoUploadFiles):
         calls = 0
 
-        def save(self, document):
+        def save_completion(self, document):
             self.calls += 1
             raise RuntimeError("synthetic Mongo failure")
 
@@ -175,6 +175,32 @@ def test_write_failure_is_not_retried_or_hidden(database):
         FileUploads(files, objects).finish("fixture-uploader", "fixture-file")
     assert files.calls == len(objects.calls) == 1
     assert database.file.find_one() == before
+
+
+@pytest.mark.parametrize("soft_deleted", [False, True])
+def test_upload_callback_cannot_restore_a_file_deleted_during_metadata_lookup(database, soft_deleted):
+    database.file.insert_one(inflate(CASES[0]["before"]))
+
+    class DeletingObjects(Objects):
+        def metadata(self, key):
+            if soft_deleted:
+                database.file.update_one({}, {"$set": {"deleted": True, "deleteTime": NOW}})
+            else:
+                database.file.delete_one({})
+            return super().metadata(key)
+
+    objects = DeletingObjects()
+    uploads = FileUploads(MongoUploadFiles(lambda: database), objects)
+    uploads.finish("fixture-uploader", "fixture-file")
+    if soft_deleted:
+        saved = database.file.find_one()
+        assert saved["deleted"] is True and saved["fileStatus"] == "CREATED"
+    else:
+        with pytest.raises(UploadFileError) as missing:
+            uploads.finish("fixture-uploader", "fixture-file")
+        assert missing.value.code == 31
+        assert database.file.find_one() is None
+    assert len(objects.calls) == 1
 
 
 def test_legacy_missing_request_holder_is_checked_after_file_existence(database):

@@ -51,14 +51,15 @@ class RawFileCompletion:
 
     def process(self, video_id: str) -> None:
         video = self.store.video(video_id)
-        if video is None:
-            raise RuntimeError("Raw upload video disappeared")
-        if video.get("status") in _GUARDED:
+        if video is None or video.get("status") in _GUARDED:
             return
         file = self.store.file(video["rawFileId"])
         if file is None:
+            if self.store.video(video_id) is None:
+                return
             raise RuntimeError("Raw upload file disappeared")
-        self.store.update_status(video_id, "PREPARE_TRANSCODING")
+        if not self.store.update_status(video_id, "PREPARE_TRANSCODING"):
+            return
         if video.get("transcodeMode") == "LOCAL":
             return
 
@@ -66,25 +67,30 @@ class RawFileCompletion:
         try:
             digest = self.objects.md5(key)
         except Exception as error:
+            if self.store.video(video_id) is None:
+                return
             raise UploadFileError(1, "计算文件MD5失败，key = " + key) from error
         old_file = self.store.by_md5(digest)
         origin = self._origin_video(old_file)
         self.store.update_md5(file["_id"], digest)
         if origin is None:
-            self.store.update_status(video_id, "TRANSCODING")
+            if not self.store.update_status(video_id, "TRANSCODING"):
+                return
             self.tasks.transcode(video_id)
             if video.get("videoType") != "YOUTUBE":
                 self.tasks.cover(video_id)
             return
 
         file.update(md5=digest, hasLink=True, linkFileId=old_file["_id"], linkFileKey=old_file["key"])
-        self.store.save_file(file)
+        if not self.store.save_file(file):
+            return
         video["link"].update(hasLink=True, linkVideoId=old_file["videoId"])
         video.update(status="PREPARE_TRANSCODING", transcodeIds=origin.get("transcodeIds"),
                      coverId=origin.get("coverId"), ownerId=origin.get("ownerId"))
-        self.store.save_video(video)
+        if not self.store.save_video(video):
+            return
         self.objects.delete(key)
         file.update(deleted=True, deleteTime=self.clock(), updateTime=self.clock())
         self.store.save_file(file)
-        self.store.update_status(video_id, "READY")
-        self.tasks.video_ready(video_id)
+        if self.store.update_status(video_id, "READY"):
+            self.tasks.video_ready(video_id)

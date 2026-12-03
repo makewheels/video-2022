@@ -13,8 +13,11 @@ class LocalScanApplication:
     registration: LocalOutputRegistration
     readiness: VideoReadiness
     on_ready: Callable[[str], None]
+    atomic_scan: Callable[[str, str | None], dict] | None = None
 
     def scan(self, video_id: str, file_id: str | None = None):
+        if self.atomic_scan is not None:
+            return self.atomic_scan(video_id, file_id)
         store = self.registration.store
         video = store.video(video_id)
         if video is None or video.get("transcodeMode") != "LOCAL":

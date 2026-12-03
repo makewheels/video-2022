@@ -78,13 +78,13 @@ class LocalCovers:
             raise LocalCoverError(41, "封面不存在: " + cover_id)
         self._owned(cover.get("videoId"), user_id)
         cover.update(status="READY", finishTime=self.clock())
-        self.store.save_cover(cover)
+        self.store.save_cover(cover, existing=True)
         file = self.store.file(cover.get("fileId"))
         if file is not None:
             file["fileStatus"] = "READY"
-            self.store.save_file(file)
+            self.store.save_file(file, existing=True)
         video = self.store.video(cover.get("videoId"))
         if video is None:
-            raise RuntimeError("Video disappeared after local cover completion")
+            return
         video["coverId"] = cover_id
-        self.store.save_video(video)
+        self.store.save_video(video, existing=True)
