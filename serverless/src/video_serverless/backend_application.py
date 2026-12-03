@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from video_serverless.app_version_application import METHODS as APP_VERSION_METHODS
 from video_serverless.app_version_application import AppVersionApplication
+from video_serverless.bill_application import BILL_METHODS, BillApplication
 from video_serverless.cloud_task_callback_application import (
     CALLBACK_PATH,
     YOUTUBE_COVER_CALLBACK_PATH,
@@ -69,6 +70,7 @@ class BackendApplication:
     video_admin: VideoAdminApplication | None = None
     traffic_statistics: TrafficStatisticsApplication | None = None
     object_metadata: ObjectMetadataApplication | None = None
+    bills: BillApplication | None = None
     exception_logs: ExceptionLogApplication | None = None
     openapi_users: OpenAPIUserApplication | None = None
 
@@ -91,6 +93,8 @@ class BackendApplication:
             return self.video_admin.dispatch(request, body)
         if self.traffic_statistics is not None and request.path in STATISTICS_METHODS:
             return self.traffic_statistics.dispatch(request, body)
+        if self.bills is not None and request.path in BILL_METHODS:
+            return self.bills.dispatch(request, body)
         if self.playlists is not None and request.path in PLAYLIST_CRUD_METHODS:
             return self.playlists.dispatch(request, body)
         if self.shares is not None and self.shares.matches(request.path):
