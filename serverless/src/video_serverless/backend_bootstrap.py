@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from video_serverless.adapters.mongo_app_versions import MongoAppVersions
+from video_serverless.adapters.mongo_bill_reads import MongoBillReads
 from video_serverless.adapters.mongo_comment_reads import MongoCommentReads
 from video_serverless.adapters.mongo_comment_writes import MongoCommentWrites
 from video_serverless.adapters.mongo_cover_urls import MongoCoverUrls
@@ -25,7 +26,9 @@ from video_serverless.adapters.mongo_video_status import MongoVideoStatus
 from video_serverless.app_version_application import METHODS as APP_VERSION_METHODS
 from video_serverless.app_version_application import AppVersionApplication
 from video_serverless.backend_application import BackendApplication
+from video_serverless.bill_application import BILL_METHODS, BillApplication
 from video_serverless.business.app_versions import AppVersions
+from video_serverless.business.bill_reads import Bills
 from video_serverless.business.comment_reads import Comments
 from video_serverless.business.comment_writes import CommentWrites
 from video_serverless.business.local_covers import LocalCovers
@@ -226,9 +229,13 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         methods.update(ADMIN_METHODS)
         protected.update((INFO, SETTINGS))
     statistics = None
+    bills = None
     if traffic_statistics:
         statistics = TrafficStatisticsApplication(TrafficStatistics(MongoTrafficReads(database_provider)), users.cycle)
         methods.update(STATISTICS_METHODS)
+        bills = BillApplication(Bills(MongoBillReads(database_provider)), users.cycle)
+        methods.update(BILL_METHODS)
+        protected.update(BILL_METHODS)
     metadata = None if object_metadata is None else ObjectMetadataApplication(
         VideoObjectMetadata(MongoVideoStatus(database_provider), object_metadata), users.cycle.identities)
     routing = RoutingApplication(methods, frozenset(protected), users.cycle)
@@ -237,4 +244,5 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
                               subscription_mutations, notifications, raw_completion, playlists, shares,
                               cloud_callback, traffic_statistics=statistics, video_admin=admin,
-                              object_metadata=metadata, app_versions=app_versions, file_access=file_access)
+                              object_metadata=metadata, app_versions=app_versions, file_access=file_access,
+                              bills=bills)
