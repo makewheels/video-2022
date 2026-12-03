@@ -6,6 +6,7 @@ from bson import ObjectId
 from bson.codec_options import CodecOptions
 
 from video_serverless.adapters.mongo_users import _date, _long, _text
+from video_serverless.ports.comment_reads import CommentVideo
 
 _TEXT = frozenset("videoId userId userPhone userNickname userAvatarUrl content parentId replyToUserId "
                   "replyToUserPhone replyToUserNickname".split())
@@ -22,6 +23,11 @@ class MongoCommentReads:
     def video_exists(self, video_id):
         key = ObjectId(video_id) if ObjectId.is_valid(video_id) else video_id
         return self._database_provider().video.find_one({"_id": key}, {"_id": 1}) is not None
+
+    def comment_video(self, video_id):
+        key = ObjectId(video_id) if ObjectId.is_valid(video_id) else video_id
+        row = self._database_provider().video.find_one({"_id": key}, {"uploaderId": 1, "visibility": 1})
+        return None if row is None else CommentVideo(_text(row.get("uploaderId")), _text(row.get("visibility")))
 
     def count_top(self, video_id):
         return self._collection().count_documents({"videoId": video_id, "parentId": None})

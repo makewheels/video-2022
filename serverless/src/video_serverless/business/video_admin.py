@@ -11,21 +11,25 @@ from video_serverless.ports.video_admin import VideoAdminStore
 class VideoAdmin:
     store: VideoAdminStore
 
-    def _find(self, video_id):
+    def get(self, video_id):
         doc = self.store.find(video_id)
         if doc is None:
             raise VideoStatusError(22, "视频不存在, videoId = " + video_id)
         return doc
 
     def detail(self, video_id, user_id):
-        doc = self._find(video_id)
+        doc = self.get(video_id)
         if doc.get("visibility") not in ("PUBLIC", "UNLISTED"):
             if user_id is None or user_id != doc.get("uploaderId"):
                 raise VideoStatusError(1, "该视频为私密视频")
         return doc
 
+    def transcodes(self, video_id):
+        self.get(video_id)
+        return self.store.transcodes(video_id)
+
     def update(self, video_id, user_id, fields, *, watch_settings):
-        doc = self._find(video_id)
+        doc = self.get(video_id)
         owner = doc.get("uploaderId")
         if user_id is None or user_id != owner:
             raise VideoStatusError(23, f"视频不属于user, videoId = {video_id}, ownerId = {owner}, userId = {user_id}")
@@ -41,6 +45,6 @@ class VideoAdmin:
                 raise ValueError("Invalid category")
         result = self.store.update_owned(video_id, user_id, patch)
         if result is None:
-            self._find(video_id)
+            self.get(video_id)
             raise VideoStatusError(23, "视频与上传者不匹配")
         return result
