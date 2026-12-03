@@ -27,7 +27,7 @@ class RawTaskQueue:
             "deadline": now, "createTime": now, "payloadSnapshot": {"videoId": video_id},
             "deliveryCount": 0, "deliveryConfirmed": False,
         })
-        if row["status"] == "CREATED":
+        if row and row["status"] == "CREATED":
             if self.dispatch(row):
                 return
             row = self.inbox.get(task_id)
