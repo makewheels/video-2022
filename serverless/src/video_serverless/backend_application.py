@@ -76,7 +76,7 @@ class BackendApplication:
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
         if self.openapi_users is not None and self.openapi_users.matches(request.path):
-            return self.openapi_users.dispatch(request)
+            return self.openapi_users.dispatch(request, body)
         if self.app_versions is not None and request.path in APP_VERSION_METHODS:
             return self.app_versions.dispatch(request, body)
         if self.object_metadata is not None and request.path == METADATA_PATH:
