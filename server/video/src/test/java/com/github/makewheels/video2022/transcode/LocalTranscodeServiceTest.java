@@ -228,7 +228,6 @@ class LocalTranscodeServiceTest extends BaseIntegrationTest {
         verify(videoReadyService).onVideoReady(video.getId());
 
         // The whole point of local transcode: no paid cloud transcoding is ever called
-        verifyNoInteractions(aliyunMpsService);
         verifyNoInteractions(cloudFunctionTranscodeService);
     }
 
@@ -260,13 +259,12 @@ class LocalTranscodeServiceTest extends BaseIntegrationTest {
         assertEquals(VideoStatus.READY,
                 mongoTemplate.findById(video.getId(), Video.class).getStatus());
         verify(videoReadyService).onVideoReady(video.getId());
-        verifyNoInteractions(aliyunMpsService);
     }
     @Test
     void rawLocalUploadFinish_doesNotInvokeCloudMd5OrMediaProcessing() {
         Video video = createLocalVideo();
         rawFileService.onRawFileUploadFinish(video.getId());
-        verifyNoInteractions(aliyunMpsService, cloudFunctionTranscodeService);
+        verifyNoInteractions(cloudFunctionTranscodeService);
         assertEquals(VideoStatus.PREPARE_TRANSCODING,
                 mongoTemplate.findById(video.getId(), Video.class).getStatus());
     }

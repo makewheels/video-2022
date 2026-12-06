@@ -24,9 +24,3 @@ T = TypeVar("T")
 class CallbackStore(Protocol):
     def atomic(self, operation: Callable[[CompletionRecords], T]) -> T: ...
     def due(self, now, limit: int) -> Iterable[dict]: ...
-
-
-class MpsJobs(Protocol):
-    def query(self, job_id: str) -> dict:
-        """Return status RUNNING, SUCCEEDED or FAILED and optional errorMessage."""
-        ...

@@ -13,8 +13,6 @@ public class TranscodeStatus {
     public static final String FAILED = "FAILED";
     /** 自建执行失败，等待重试或兜底 */
     public static final String RETRY_WAIT = "RETRY_WAIT";
-    /** 自建重试耗尽，等待 MPS 兜底 */
-    public static final String FALLBACK_PENDING = "FALLBACK_PENDING";
     /** 产物验证与登记中（原子认领登记权，防重复登记） */
     public static final String REGISTERING = "REGISTERING";
 

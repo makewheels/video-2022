@@ -6,14 +6,10 @@ import cn.hutool.http.HttpUtil;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
-import com.aliyun.mts20140618.models.QueryJobListResponse;
-import com.aliyun.mts20140618.models.SubmitJobsResponse;
 import com.github.makewheels.video2022.system.environment.EnvironmentService;
 import com.github.makewheels.video2022.transcode.cloudfunction.CloudFunctionTranscodeService;
 import com.github.makewheels.video2022.transcode.contants.TranscodeProvider;
 import com.github.makewheels.video2022.transcode.factory.AliyunCfTranscodeImpl;
-import com.github.makewheels.video2022.transcode.factory.TranscodeFactory;
-import com.github.makewheels.video2022.transcode.mps.MpsFallbackService;
 import com.github.makewheels.video2022.transcode.task.FcTask;
 import com.github.makewheels.video2022.video.VideoRepository;
 import org.bson.Document;
@@ -24,11 +20,9 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -36,7 +30,6 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 class LegacyCloudTaskContractTest extends CloudTaskContractSupport {
-    @Autowired private TranscodeFactory factory;
     @Autowired private TranscodeRepository transcodes;
     @Autowired private VideoRepository videos;
     @Autowired private AliyunCfTranscodeImpl legacyCf;
@@ -139,140 +132,14 @@ class LegacyCloudTaskContractTest extends CloudTaskContractSupport {
         return end(row);
     }
 
-    private void query(String status, boolean failure) {
-        fixedDates.put(Instant.parse("2026-10-01T00:00:00Z").toEpochMilli(), "<mps-finish>");
-        when(aliyunMpsService.queryTranscodeJob(anyString())).thenAnswer(invocation -> {
-            calls.add(new JSONObject(Map.of("kind", "mps.query", "jobId", invocation.getArgument(0), "atQuery", state())));
-            if (failure) throw new IllegalStateException("synthetic MPS query failure");
-            return JSON.parseObject("{\"body\":{\"jobList\":{\"job\":[{\"jobId\":\"fixture-legacy-job\","
-                    + "\"state\":\"" + status + "\",\"finishTime\":\"2026-10-01T00:00:00Z\","
-                    + "\"output\":{\"properties\":{\"width\":\"1280\",\"height\":\"720\",\"fps\":\"30\","
-                    + "\"streams\":{\"audioStreamList\":{\"audioStream\":[]}}}}}]}}}", QueryJobListResponse.class);
-        });
-    }
-
-    private void mpsSubmit(boolean failure) {
-        when(aliyunMpsService.submitTranscodeJobByResolution(anyString(), anyString(), anyString())).thenAnswer(invocation -> {
-            calls.add(new JSONObject(Map.of("kind", "mps.submit", "inputKey", invocation.getArgument(0),
-                    "playlistKey", invocation.getArgument(1), "resolution", invocation.getArgument(2), "atSend", state())));
-            if (failure) throw new IllegalStateException("synthetic MPS submit failure");
-            return JSON.parseObject("{\"body\":{\"jobResultList\":{\"jobResult\":["
-                    + "{\"job\":{\"jobId\":\"fixture-mps-job\",\"state\":\"Submitted\"}}]}}}", SubmitJobsResponse.class);
-        });
-        CompletableFuture<Void> scheduled = new CompletableFuture<>();
-        // Intercept only the legacy loop; Mongo's other CompletableFuture operations stay real.
-        try (var futures = mockStatic(CompletableFuture.class, invocation -> {
-            if ("runAsync".equals(invocation.getMethod().getName()) && invocation.getArguments().length == 1) {
-                calls.add(new JSONObject(Map.of("kind", "mps.legacy-poll-scheduled", "atDispatch", state())));
-                return scheduled;
-            }
-            return invocation.callRealMethod();
-        })) {
-            factory.getService(TranscodeProvider.ALIYUN_MPS)
-                    .transcode(videos.getById("fixture-video"), transcodes.getById("fixture-transcode"));
-        }
-    }
-
-    private JSONObject recordMps(String scenario) {
-        startCase(TranscodeProvider.ALIYUN_MPS);
-        if ("same-status".equals(scenario)) mongoTemplate.getCollection("transcode").updateOne(
-                new Document("_id", "fixture-transcode"), new Document("$set", new Document("status", "TranscodeSuccess")));
-        String status = List.of("TranscodeFail", "TranscodeCancelled", "Transcoding", "Submitted").contains(scenario)
-                ? scenario : "TranscodeSuccess";
-        query(status, "query-error".equals(scenario));
-        JSONObject row = begin("legacy-mps-" + scenario);
-        row.put("errorClass", null);
-        try {
-            if (scenario.startsWith("submit")) mpsSubmit("submit-error".equals(scenario));
-            else factory.getService(TranscodeProvider.ALIYUN_MPS)
-                    .callback("unknown-job".equals(scenario) ? "unknown-job" : "fixture-legacy-job");
-        } catch (RuntimeException failure) {
-            row.put("errorClass", failure.getClass().getName());
-        }
-        return end(row);
-    }
-
-    private MpsFallbackService isolatedFallback() {
-        MpsFallbackService service = new MpsFallbackService();
-        ReflectionTestUtils.setField(service, "aliyunMpsService", aliyunMpsService);
-        ReflectionTestUtils.setField(service, "videoRepository", videos);
-        ReflectionTestUtils.setField(service, "transcodeRepository", transcodes);
-        ReflectionTestUtils.setField(service, "fcTaskRepository", tasks);
-        ReflectionTestUtils.setField(service, "mongoTemplate", mongoTemplate);
-        ReflectionTestUtils.setField(service, "callbackService", registrations);
-        ReflectionTestUtils.setField(service, "recoveryEnabled", true);
-        ReflectionTestUtils.setField(service, "fallbackEnabled", true);
-        ReflectionTestUtils.setField(service, "fallbackTemplate720p", "fixture-template");
-        ReflectionTestUtils.setField(service, "fallbackTemplate1080p", "fixture-template");
-        return service;
-    }
-
-    private JSONObject recordFallback(String scenario) {
-        startCase(GPU);
-        MpsFallbackService service = isolatedFallback();
-        ReflectionTestUtils.setField(callbacks, "mpsFallbackService", service);
-        FcTask task = task("TRANSCODE", GPU);
-        task.setAttemptCount(2);
-        boolean poll = scenario.startsWith("poll-");
-        if (poll && !scenario.endsWith("expired")) {
-            Date deadline = new Date(System.currentTimeMillis() + 600_000L);
-            fixedDates.put(deadline.getTime(), "<seed-active-deadline>"); task.setDeadline(deadline);
-        }
-        store(task, poll ? "FALLBACK_PENDING" : "SUBMITTED");
-        if (poll) {
-            Document fields = new Document("status", "Submitted").append("currentProvider", TranscodeProvider.ALIYUN_MPS)
-                    .append("fallbackCount", 1).append("fallbackPollAfter", new Date(2000));
-            if (scenario.contains("missing-job")) fields.put("jobId", null);
-            if ("poll-held".equals(scenario)) {
-                Date held = new Date(System.currentTimeMillis() + 900_000L);
-                fixedDates.put(held.getTime(), "<seed-query-lease>"); fields.put("fallbackPollAfter", held);
-            }
-            mongoTemplate.getCollection("transcode").updateOne(
-                    new Document("_id", "fixture-transcode"), new Document("$set", fields));
-            query(scenario.contains("success") || scenario.contains("registration") ? "TranscodeSuccess"
-                    : scenario.contains("failed") ? "TranscodeFail" : "Transcoding", scenario.contains("query-error"));
-            if (scenario.contains("registration")) doAnswer(invocation -> {
-                hook("register.transcode", invocation.getArgument(0), invocation.getArgument(1));
-                throw new TranscodeCallbackService.RegistrationException(new IllegalStateException("synthetic registration"));
-            }).when(registrations).onSelfHostedTranscodeFinish(any(), any());
-        } else {
-            when(aliyunMpsService.submitFallbackTranscodeJob(anyString(), anyString(), anyString(), any()))
-                    .thenAnswer(invocation -> {
-                        calls.add(new JSONObject(Map.of("kind", "mps.fallback.submit", "inputKey", invocation.getArgument(0),
-                                "playlistKey", invocation.getArgument(1), "resolution", invocation.getArgument(2),
-                                "overrides", invocation.getArgument(3), "atSend", state())));
-                        if ("submit-error".equals(scenario)) throw new IllegalStateException("synthetic MPS submit failure");
-                        return "submit-unknown".equals(scenario) ? null : "fixture-fallback-job";
-                    });
-        }
-        JSONObject row = begin("fallback-" + scenario);
-        if (poll) service.pollFallbacks();
-        else {
-            JSONObject failure = new JSONObject(Map.of("taskId", task.getId(), "attemptId", ATTEMPT,
-                    "status", "FAILED", "retryable", false, "errorMessage", "fixture exhausted"));
-            row.put("returned", callbacks.handleCallback(failure));
-            if ("submit-repeat".equals(scenario)) row.put("duplicateReturned", callbacks.handleCallback(failure));
-            verify(aliyunMpsService, times(1)).submitFallbackTranscodeJob(anyString(), anyString(), anyString(), any());
-        }
-        if ("poll-success".equals(scenario)) assertEquals("SUCCEEDED", tasks.getById(task.getId()).getStatus());
-        return end(row);
-    }
-
     @Test
-    void legacyProvidersAndMpsLeasesKeepTypedBsonPartialWritesAndDispatchOrder() throws Exception {
+    void legacyCloudFunctionCallbacksKeepTypedBsonPartialWritesAndDispatchOrder() throws Exception {
         MockMvc mvc = mvc();
         try {
             JSONArray cases = new JSONArray();
             for (String scenario : List.of("submit", "submit-error", "wire", "valid", "duplicate",
                     "secret-missing", "secret-wrong", "missing-job", "unknown-job", "null-job-on-record", "handler-error")) {
                 cases.add(recordCf(mvc, scenario));
-            }
-            for (String scenario : List.of("submit", "submit-error", "valid", "TranscodeFail", "TranscodeCancelled",
-                    "Transcoding", "Submitted", "same-status", "query-error", "unknown-job")) cases.add(recordMps(scenario));
-            for (String scenario : List.of("submit", "submit-repeat", "submit-unknown", "submit-error",
-                    "poll-active", "poll-held", "poll-success", "poll-failed", "poll-registration",
-                    "poll-missing-job", "poll-missing-job-expired", "poll-query-error", "poll-query-error-expired")) {
-                cases.add(recordFallback(scenario));
             }
             contract("legacy", cases);
         } finally {

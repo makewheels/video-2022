@@ -99,11 +99,6 @@
         </dependency>
 
         <!--阿里云MTS视频转码-->
-        <dependency>
-            <groupId>com.aliyun</groupId>
-            <artifactId>mts20140618</artifactId>
-            <version>3.3.56</version>
-        </dependency>
 
         <!--阿里云 云函数-->
         <dependency>

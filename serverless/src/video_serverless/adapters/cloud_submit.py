@@ -1,4 +1,4 @@
-"""Single-exchange FC HTTP adapter. MPS signing and job lookup belong to its transport."""
+"""Single-exchange FC HTTP adapter."""
 
 import json
 from http.client import HTTPSConnection
@@ -27,11 +27,3 @@ class FcHttpClient:
             return response.status, response.getheader("X-Fc-Request-Id")
         finally:
             connection.close()
-
-
-class MpsSubmitClient:
-    def __init__(self, signed_transport):
-        self.transport = signed_transport
-
-    def submit(self, operation, payload):
-        return self.transport(operation, payload)

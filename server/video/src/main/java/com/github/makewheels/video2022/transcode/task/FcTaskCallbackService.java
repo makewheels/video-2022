@@ -5,8 +5,6 @@ import com.alibaba.fastjson.JSONObject;
 import com.github.makewheels.video2022.file.FileService;
 import com.github.makewheels.video2022.transcode.TranscodeCallbackService;
 import com.github.makewheels.video2022.transcode.TranscodeLauncher;
-import com.github.makewheels.video2022.transcode.contants.TranscodeProvider;
-import com.github.makewheels.video2022.transcode.mps.MpsFallbackService;
 import com.github.makewheels.video2022.video.VideoRepository;
 import com.github.makewheels.video2022.video.bean.entity.Video;
 import lombok.extern.slf4j.Slf4j;
@@ -22,7 +20,7 @@ import java.util.Date;
  * 自建云函数回调统一入口（POST /transcode/cloudFunctionCallback 的处理逻辑）。
  * <p>
  * 职责：校验任务身份与 attempt、下载产物 manifest、按 operation 分发；
- * 失败时按 attempt 轮次决定重试或 MPS 兜底。重复与晚到回调记录 ignored，不重复登记。
+ * 失败时按 attempt 轮次决定重试或终止。重复与晚到回调记录 ignored，不重复登记。
  */
 @Service
 @Slf4j
@@ -37,8 +35,6 @@ public class FcTaskCallbackService {
     private TranscodeLauncher transcodeLauncher;
     @Resource
     private TranscodeCallbackService transcodeCallbackService;
-    @Resource
-    private MpsFallbackService mpsFallbackService;
 
     @Value("${transcode.retry.backoff-ms:10000}")
     private long retryBackoffMs;
@@ -139,18 +135,16 @@ public class FcTaskCallbackService {
             task.setStatus(FcTaskStatus.RETRY_WAIT);
             return 200;
         }
-        // 不再执行下一次自建调用：保留最后实际尝试的身份和计数，认领后只能兜底或结束。
-        if (!fcTaskRepository.updateCurrent(task, task.getStatus(),
-                new Update().set("status", FcTaskStatus.FALLBACK_PENDING)
-                        .set("errorMessage", truncate(errorMessage)))) return 200;
-        task.setStatus(FcTaskStatus.FALLBACK_PENDING);
-        if ("TRANSCODE".equals(task.getOperation())
-                && mpsFallbackService.canFallback(task.getVideoId(), task.getRefId())
-                && mpsFallbackService.fallback(task)) return 200;
-        fcTaskRepository.finish(task.getId(), task.getAttemptId(),
-                FcTaskStatus.FAILED, new Date(), truncate(errorMessage));
-        transcodeCallbackService.onFcTaskFailed(task, truncate(errorMessage));
+        failCurrent(task, truncate(errorMessage));
         return 200;
+    }
+
+    void failCurrent(FcTask task, String errorMessage) {
+        if (fcTaskRepository.updateCurrent(task, task.getStatus(),
+                new Update().set("status", FcTaskStatus.FAILED)
+                        .set("errorMessage", errorMessage).set("finishTime", new Date()))) {
+            transcodeCallbackService.onFcTaskFailed(task, errorMessage);
+        }
     }
 
     private long retryBackoff(long jitterMs) {

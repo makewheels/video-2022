@@ -1,9 +1,10 @@
 package com.github.makewheels.video2022.cover;
 
 import com.alibaba.fastjson.JSONObject;
-import com.aliyun.mts20140618.models.QuerySnapshotJobListResponseBody;
-import com.aliyun.mts20140618.models.SubmitSnapshotJobResponse;
-import com.aliyun.mts20140618.models.SubmitSnapshotJobResponseBody;
+import com.github.makewheels.video2022.transcode.cloudfunction.CloudFunctionClient;
+import com.github.makewheels.video2022.transcode.task.FcTask;
+import com.github.makewheels.video2022.transcode.task.FcTaskRepository;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.aliyun.oss.model.OSSObject;
 import com.aliyun.oss.model.ObjectMetadata;
 import com.github.makewheels.video2022.BaseIntegrationTest;
@@ -48,6 +49,11 @@ class CoverServiceTest extends BaseIntegrationTest {
     @Autowired
     private CoverRepository coverRepository;
 
+    @MockitoBean
+    private CloudFunctionClient cloudFunctionClient;
+    @Autowired
+    private FcTaskRepository fcTaskRepository;
+
     private User testUser;
     private Video testVideo;
 
@@ -80,7 +86,10 @@ class CoverServiceTest extends BaseIntegrationTest {
         testVideo.setRawFileId(rawFile.getId());
         mongoTemplate.save(testVideo);
 
-        // Mock ossVideoService.getObject() so aliyunCoverCallback → file.setObjectInfo() doesn't NPE
+        when(cloudFunctionClient.buildPayload(any(), any(), any(), any(), any())).thenCallRealMethod();
+        when(cloudFunctionClient.submit(anyString(), any(JSONObject.class))).thenReturn(accepted());
+
+        // Supply metadata for tests that inspect the cover object.
         when(ossVideoService.getObject(anyString())).thenAnswer(invocation -> {
             String inputKey = invocation.getArgument(0);
             OSSObject ossObject = new OSSObject();
@@ -100,31 +109,15 @@ class CoverServiceTest extends BaseIntegrationTest {
         cleanDatabase();
     }
 
-    /**
-     * Build mock responses for AliyunMpsService.submitSnapshotJob and simpleQueryOneJob.
-     */
-    private void mockAliyunMpsForSnapshot(String fakeJobId, String jobState) {
-        SubmitSnapshotJobResponse submitResponse = new SubmitSnapshotJobResponse();
-        SubmitSnapshotJobResponseBody body = new SubmitSnapshotJobResponseBody();
-        SubmitSnapshotJobResponseBody.SubmitSnapshotJobResponseBodySnapshotJob snapshotJob =
-                new SubmitSnapshotJobResponseBody.SubmitSnapshotJobResponseBodySnapshotJob();
-        snapshotJob.setId(fakeJobId);
-        body.setSnapshotJob(snapshotJob);
-        submitResponse.setBody(body);
-        when(aliyunMpsService.submitSnapshotJob(anyString(), anyString())).thenReturn(submitResponse);
-
-        QuerySnapshotJobListResponseBody.QuerySnapshotJobListResponseBodySnapshotJobListSnapshotJob
-                queryJob = new QuerySnapshotJobListResponseBody
-                .QuerySnapshotJobListResponseBodySnapshotJobListSnapshotJob();
-        queryJob.setState(jobState);
-        when(aliyunMpsService.simpleQueryOneJob(fakeJobId)).thenReturn(queryJob);
+    private CloudFunctionClient.SubmitResult accepted() {
+        CloudFunctionClient.SubmitResult result = new CloudFunctionClient.SubmitResult();
+        result.setAccepted(true);
+        result.setHttpStatus(202);
+        return result;
     }
-
-    // ──────────────────── USER_UPLOAD cover creation ────────────────────
 
     @Test
     void createCover_userUpload_savesCoverWithStatusCreated() {
-        mockAliyunMpsForSnapshot("job-001", "Success");
 
         coverLauncher.createCover(testUser, testVideo);
 
@@ -137,41 +130,37 @@ class CoverServiceTest extends BaseIntegrationTest {
     }
 
     @Test
-    void createCover_userUpload_callsAliyunSubmitSnapshotJob() {
-        mockAliyunMpsForSnapshot("job-002", "Success");
+    void createCover_userUpload_submitsCpuCoverTask() {
 
         coverLauncher.createCover(testUser, testVideo);
 
-        verify(aliyunMpsService).submitSnapshotJob(anyString(), anyString());
+        verify(cloudFunctionClient).submit(eq("ALIYUN_CLOUD_FUNCTION_TRANSCODE_CPU"), any(JSONObject.class));
     }
 
     @Test
     void createCover_userUpload_setsJobIdOnCover() {
-        String fakeJobId = "job-003";
-        mockAliyunMpsForSnapshot(fakeJobId, "Success");
 
         coverLauncher.createCover(testUser, testVideo);
 
         Cover cover = coverRepository.getByVideoId(testVideo.getId());
         assertNotNull(cover);
-        assertEquals(fakeJobId, cover.getJobId(),
-                "Cover jobId should match the Aliyun MPS job ID");
+        FcTask task = fcTaskRepository.getById(cover.getJobId());
+        assertNotNull(task);
+        assertEquals(cover.getId(), task.getRefId());
     }
 
     @Test
-    void createCover_userUpload_updatesCoverStatusFromAliyunJob() {
-        mockAliyunMpsForSnapshot("job-004", "Success");
+    void createCover_userUpload_recordsInitialCoverStatus() {
 
         coverLauncher.createCover(testUser, testVideo);
 
         Cover cover = coverRepository.getByVideoId(testVideo.getId());
         assertNotNull(cover);
-        assertNotNull(cover.getStatus(), "Cover should have a status set by Aliyun job query");
+        assertEquals(CoverStatus.CREATED, cover.getStatus());
     }
 
     @Test
     void createCover_userUpload_setsKeyPath() {
-        mockAliyunMpsForSnapshot("job-005", "Success");
 
         coverLauncher.createCover(testUser, testVideo);
 
@@ -186,7 +175,6 @@ class CoverServiceTest extends BaseIntegrationTest {
 
     @Test
     void createCover_userUpload_setsAccessUrl() {
-        mockAliyunMpsForSnapshot("job-006", "Success");
 
         coverLauncher.createCover(testUser, testVideo);
 
@@ -199,7 +187,6 @@ class CoverServiceTest extends BaseIntegrationTest {
 
     @Test
     void createCover_userUpload_createsFileWithCoverType() {
-        mockAliyunMpsForSnapshot("job-007", "Success");
 
         coverLauncher.createCover(testUser, testVideo);
 
@@ -215,7 +202,6 @@ class CoverServiceTest extends BaseIntegrationTest {
 
     @Test
     void createCover_userUpload_updatesVideoWithCoverId() {
-        mockAliyunMpsForSnapshot("job-008", "Success");
 
         coverLauncher.createCover(testUser, testVideo);
 
@@ -230,29 +216,21 @@ class CoverServiceTest extends BaseIntegrationTest {
     }
 
     /**
-     * 回归测试：截帧轮询是同步阻塞的（最长 3 分钟），转码回调会在轮询期间
+     * 回归测试：提交截帧时，转码回调可能同时
      * 把 video.status 更新为 READY。createCover 结束时只能用字段级更新写
      * coverId，不能用旧快照整文档 save，否则会把 READY 覆盖回 TRANSCODING。
      * 线上案例：watchId 2UGS25（2026-09-18）。
      */
     @Test
-    void createCover_userUpload_doesNotOverwriteStatusUpdatedDuringSnapshotPolling() {
-        mockAliyunMpsForSnapshot("job-race", "Success");
+    void createCover_userUpload_doesNotOverwriteStatusUpdatedDuringSubmission() {
         // 模拟竞态：createCover 执行中途（提交截帧任务时），转码回调把状态改成 READY
-        when(aliyunMpsService.submitSnapshotJob(anyString(), anyString())).thenAnswer(invocation -> {
+        when(cloudFunctionClient.submit(anyString(), any(JSONObject.class))).thenAnswer(invocation -> {
             mongoTemplate.updateFirst(
                     Query.query(Criteria.where("id").is(testVideo.getId())),
                     new Update().set("status", VideoStatus.READY),
                     Video.class);
 
-            SubmitSnapshotJobResponse submitResponse = new SubmitSnapshotJobResponse();
-            SubmitSnapshotJobResponseBody body = new SubmitSnapshotJobResponseBody();
-            SubmitSnapshotJobResponseBody.SubmitSnapshotJobResponseBodySnapshotJob snapshotJob =
-                    new SubmitSnapshotJobResponseBody.SubmitSnapshotJobResponseBodySnapshotJob();
-            snapshotJob.setId("job-race");
-            body.setSnapshotJob(snapshotJob);
-            submitResponse.setBody(body);
-            return submitResponse;
+            return accepted();
         });
 
         coverLauncher.createCover(testUser, testVideo);
@@ -266,7 +244,6 @@ class CoverServiceTest extends BaseIntegrationTest {
 
     @Test
     void createCover_userUpload_coverIdStartsWithC() {
-        mockAliyunMpsForSnapshot("job-009", "Success");
 
         coverLauncher.createCover(testUser, testVideo);
 
@@ -278,7 +255,6 @@ class CoverServiceTest extends BaseIntegrationTest {
 
     @Test
     void createCover_userUpload_fileIdStartsWithF() {
-        mockAliyunMpsForSnapshot("job-010", "Success");
 
         coverLauncher.createCover(testUser, testVideo);
 
@@ -326,7 +302,6 @@ class CoverServiceTest extends BaseIntegrationTest {
 
     @Test
     void createCover_videoAlreadyHasCover_overwritesCoverId() {
-        mockAliyunMpsForSnapshot("job-first", "Success");
         coverLauncher.createCover(testUser, testVideo);
 
         Video videoAfterFirst = mongoTemplate.findById(testVideo.getId(), Video.class);
@@ -338,7 +313,6 @@ class CoverServiceTest extends BaseIntegrationTest {
         testVideo = mongoTemplate.findById(testVideo.getId(), Video.class);
         assertNotNull(testVideo);
 
-        mockAliyunMpsForSnapshot("job-second", "Success");
         coverLauncher.createCover(testUser, testVideo);
 
         Video videoAfterSecond = mongoTemplate.findById(testVideo.getId(), Video.class);

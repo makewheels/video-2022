@@ -4,7 +4,6 @@ import com.alibaba.fastjson.JSONObject;
 import com.github.makewheels.video2022.BaseIntegrationTest;
 import com.github.makewheels.video2022.file.bean.File;
 import com.github.makewheels.video2022.file.constants.ObjectStorageProvider;
-import com.github.makewheels.video2022.transcode.TranscodeLauncher;
 import com.github.makewheels.video2022.transcode.cloudfunction.CloudFunctionClient;
 import com.github.makewheels.video2022.transcode.task.FcTask;
 import com.github.makewheels.video2022.transcode.task.FcTaskStatus;
@@ -14,7 +13,6 @@ import com.github.makewheels.video2022.video.constants.VideoType;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Date;
 
@@ -27,13 +25,11 @@ import static org.mockito.Mockito.verify;
 
 class CoverTaskSubmissionTest extends BaseIntegrationTest {
     @Autowired private CoverLauncher coverLauncher;
-    @Autowired private TranscodeLauncher transcodeLauncher;
     @MockitoSpyBean private CloudFunctionClient cloudFunctionClient;
 
     @Test
     void selfHostedUpload_submitsCoverWithDurablePayloadAndAttempt() {
         cleanDatabase();
-        ReflectionTestUtils.setField(transcodeLauncher, "pipeline", "self-hosted");
         try {
             User user = new User();
             user.setId("u_cover_submission");
@@ -75,7 +71,6 @@ class CoverTaskSubmissionTest extends BaseIntegrationTest {
             assertEquals(1, task.getAttemptCount());
             assertEquals(300_000L, task.getExecutionTimeoutMs());
         } finally {
-            ReflectionTestUtils.setField(transcodeLauncher, "pipeline", "legacy");
             cleanDatabase();
         }
     }

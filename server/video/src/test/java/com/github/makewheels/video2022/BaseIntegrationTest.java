@@ -1,8 +1,6 @@
 package com.github.makewheels.video2022;
 
-import com.github.makewheels.video2022.oss.service.OssDataService;
 import com.github.makewheels.video2022.oss.service.OssVideoService;
-import com.github.makewheels.video2022.transcode.aliyun.AliyunMpsService;
 import com.github.makewheels.video2022.transcode.cloudfunction.CloudFunctionTranscodeService;
 import com.github.makewheels.video2022.utils.IpService;
 import com.github.makewheels.video2022.video.service.YoutubeService;
@@ -17,7 +15,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * Base class for integration tests.
  * <p>
  * Uses real MongoDB (video-2022-test), but mocks all external HTTP services
- * (OSS, MPS, IP API, cloud functions, YouTube).
+ * (OSS, IP API, cloud functions, YouTube).
  * <p>
  * Subclasses should call {@link #cleanDatabase()} in @BeforeEach if they need a clean state.
  */
@@ -31,12 +29,6 @@ public abstract class BaseIntegrationTest {
     // Mock all external services to prevent real HTTP calls
     @MockitoBean
     protected OssVideoService ossVideoService;
-
-    @MockitoBean
-    protected OssDataService ossDataService;
-
-    @MockitoBean
-    protected AliyunMpsService aliyunMpsService;
 
     @MockitoBean
     protected CloudFunctionTranscodeService cloudFunctionTranscodeService;

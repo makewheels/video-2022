@@ -101,7 +101,7 @@ public class FcTaskRepository {
     public List<FcTask> findTimeoutUnfinished(Date now) {
         Query query = Query.query(Criteria.where("deadline").lt(now)
                 .and("status").in(FcTaskStatus.SUBMITTED, FcTaskStatus.RETRY_WAIT,
-                        FcTaskStatus.PROCESSING, FcTaskStatus.CREATED));
+                        FcTaskStatus.PROCESSING, FcTaskStatus.CREATED, FcTaskStatus.FALLBACK_PENDING));
         return mongoTemplate.find(query, FcTask.class);
     }
 }

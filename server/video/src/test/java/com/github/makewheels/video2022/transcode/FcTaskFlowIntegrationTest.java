@@ -9,7 +9,6 @@ import com.alibaba.fastjson.JSONObject;
 import com.github.makewheels.video2022.BaseIntegrationTest;
 import com.github.makewheels.video2022.file.bean.TsFile;
 import com.github.makewheels.video2022.file.TsFileRepository;
-import com.github.makewheels.video2022.transcode.aliyun.AliyunMpsService;
 import com.github.makewheels.video2022.transcode.bean.Transcode;
 import com.github.makewheels.video2022.transcode.cloudfunction.CloudFunctionClient;
 import com.github.makewheels.video2022.transcode.contants.TranscodeProvider;
@@ -28,7 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.ByteArrayInputStream;
@@ -44,12 +42,8 @@ import static org.mockito.Mockito.*;
 
 /**
  * 自建链路任务流集成测试：probe 回调选档建档（T06）、回调身份校验（T08）、
- * 重复/晚到回调幂等（T09）、产物校验失败不就绪（T13）、重试耗尽 MPS 兜底至多一次（T11）。
+ * 重复/晚到回调幂等（T09）、产物校验失败不就绪（T13）、重试耗尽 进入失败终态（T11）。
  */
-@TestPropertySource(properties = {
-        "aliyun.mps.fallback-template.720p=tpl-fallback-720p",
-        "aliyun.mps.fallback-template.1080p=tpl-fallback-1080p"
-})
 class FcTaskFlowIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
@@ -370,11 +364,9 @@ class FcTaskFlowIntegrationTest extends BaseIntegrationTest {
     // ──────────────────── T11 ────────────────────
 
     @Test
-    void retryExhausted_mpsFallbackAtMostOnce() {
+    void retryExhausted_marksTaskAndLaneFailed() {
         List<Transcode> transcodes = runProbeFlow("v_t11", 1280, 720);
         Transcode lane = transcodes.get(0);
-        when(aliyunMpsService.submitFallbackTranscodeJob(anyString(), anyString(), anyString(), any(JSONObject.class)))
-                .thenReturn("mps-job-1");
 
         // 第一次失败：还有重试额度（maxAttempts=2）
         FcTask task = mongoTemplate.findById(lane.getTaskId(), FcTask.class);
@@ -396,7 +388,7 @@ class FcTaskFlowIntegrationTest extends BaseIntegrationTest {
         FcTask resubmitted = mongoTemplate.findById(task.getId(), FcTask.class);
         assertEquals(FcTaskStatus.SUBMITTED, resubmitted.getStatus());
 
-        // 第二次失败（用重提交后的 attemptId）：额度耗尽 → MPS 兜底
+        // 第二次失败（用重提交后的 attemptId）：额度耗尽，结束任务
         JSONObject fail2 = new JSONObject();
         fail2.put("taskId", task.getId());
         fail2.put("attemptId", resubmitted.getAttemptId());
@@ -406,23 +398,12 @@ class FcTaskFlowIntegrationTest extends BaseIntegrationTest {
         FcTask exhausted = fcTaskRepository.getById(task.getId());
         assertEquals(2, exhausted.getAttemptCount());
         assertEquals(resubmitted.getAttemptId(), exhausted.getAttemptId());
-        assertEquals(FcTaskStatus.FALLBACK_PENDING, exhausted.getStatus());
-
-        Transcode afterFallback = mongoTemplate.findById(lane.getId(), Transcode.class);
-        assertEquals(1, afterFallback.getFallbackCount());
-        assertEquals(TranscodeProvider.ALIYUN_MPS, afterFallback.getCurrentProvider());
-        assertEquals("mps-job-1", afterFallback.getJobId());
-        verify(aliyunMpsService, times(1))
-                .submitFallbackTranscodeJob(anyString(), anyString(), anyString(), any(JSONObject.class));
-
-        // 兜底后再来失败回调：不重复兜底
-        JSONObject fail3 = new JSONObject();
-        fail3.put("taskId", task.getId());
-        fail3.put("attemptId", "another-attempt");
-        fail3.put("status", "FAILED");
-        assertEquals(200, fcTaskCallbackService.handleCallback(fail3));
-        verify(aliyunMpsService, times(1))
-                .submitFallbackTranscodeJob(anyString(), anyString(), anyString(), any(JSONObject.class));
+        assertEquals(FcTaskStatus.FAILED, exhausted.getStatus());
+        Transcode failed = mongoTemplate.findById(lane.getId(), Transcode.class);
+        assertEquals(TranscodeStatus.FAILED, failed.getStatus());
+        assertNull(failed.getFallbackCount());
+        assertEquals(200, fcTaskCallbackService.handleCallback(fail2));
+        assertEquals(exhausted.getFinishTime(), fcTaskRepository.getById(task.getId()).getFinishTime());
     }
 
     // ──────────────────── T05 ────────────────────

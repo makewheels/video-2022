@@ -1,12 +1,9 @@
 package com.github.makewheels.video2022.transcode;
 
 import cn.hutool.core.util.IdUtil;
-import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
-import com.aliyun.mts20140618.models.SubmitMediaInfoJobResponseBody;
 import com.github.makewheels.video2022.file.FileService;
 import com.github.makewheels.video2022.system.environment.EnvironmentService;
-import com.github.makewheels.video2022.transcode.aliyun.AliyunMpsService;
 import com.github.makewheels.video2022.transcode.bean.Transcode;
 import com.github.makewheels.video2022.transcode.cloudfunction.CloudFunctionClient;
 import com.github.makewheels.video2022.transcode.contants.Resolution;
@@ -23,10 +20,8 @@ import com.github.makewheels.video2022.utils.IdService;
 import com.github.makewheels.video2022.utils.OssPathUtil;
 import com.github.makewheels.video2022.video.bean.entity.MediaInfo;
 import com.github.makewheels.video2022.video.bean.entity.Video;
-import com.github.makewheels.video2022.video.constants.VideoCodec;
 import com.github.makewheels.video2022.video.constants.VideoStatus;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -43,8 +38,7 @@ import java.util.List;
 /**
  * 发起转码。
  * <p>
- * transcode.pipeline = legacy：原有链路（MPS 探测 + 旧选档决策）；无适用档位明确失败。
- * transcode.pipeline = self-hosted：自建链路——CPU 函数 ffprobe 探测，探测回调后按显示短边
+ * CPU 函数 ffprobe 探测，探测回调后按显示短边
  * 选档，先持久化全部档位任务再逐档提交 CPU（remux）/ GPU（重编码）函数。
  */
 @Service
@@ -52,9 +46,6 @@ import java.util.List;
 public class TranscodeLauncher {
     @Resource
     private EnvironmentService environmentService;
-
-    @Value("${transcode.pipeline:legacy}")
-    private String pipeline;
 
     @Value("${aliyun.oss.video.bucket}")
     private String bucket;
@@ -72,8 +63,6 @@ public class TranscodeLauncher {
     private FileService fileService;
 
     @Resource
-    private AliyunMpsService aliyunMpsService;
-    @Resource
     private TranscodeFactory transcodeFactory;
     @Resource
     private IdService idService;
@@ -87,21 +76,13 @@ public class TranscodeLauncher {
     @Resource
     private CloudFunctionClient cloudFunctionClient;
 
-    public boolean isSelfHostedEnabled() {
-        return "self-hosted".equals(pipeline);
-    }
-
     // ==================== 入口 ====================
 
     /**
      * 开始转码（RawFileService 上传完成入口）
      */
     public void transcodeVideo(User user, Video video) {
-        if (isSelfHostedEnabled()) {
-            startProbe(video);
-        } else {
-            legacyTranscode(user, video);
-        }
+        startProbe(video);
     }
 
     // ==================== 自建链路 ====================
@@ -242,152 +223,5 @@ public class TranscodeLauncher {
 
     private long clampDeadline(long seconds) {
         return Math.min(Math.max(seconds, 300), 1740) * 1000;
-    }
-
-    // ==================== legacy 链路（保持原行为） ====================
-
-    private boolean isResolutionOverThanTarget(int width, int height, String resolution) {
-        switch (resolution) {
-            case Resolution.R_480P:
-                return width * height > 854 * 480;
-            case Resolution.R_720P:
-                return width * height > 1280 * 720;
-            case Resolution.R_1080P:
-                return width * height > 1920 * 1080;
-        }
-        return false;
-    }
-
-    /**
-     * 决定用谁转码
-     */
-    private String getTranscodeProvider(Video video, String targetResolution) {
-        // 旧 FC 已退役。legacy 回滚只走仍保留的 MPS，历史回调读取不变。
-        return TranscodeProvider.ALIYUN_MPS;
-    }
-
-    /**
-     * 创建新transcode对象
-     */
-    private Transcode createLegacyTranscode(User user, Video video, String targetResolution) {
-        String userId = user.getId();
-        String videoId = video.getId();
-
-        //新建transcode对象，保存到数据库
-        Transcode transcode = new Transcode();
-        transcode.setId(idService.getTranscodeId());
-        transcode.setUserId(userId);
-        transcode.setVideoId(videoId);
-        transcode.setResolution(targetResolution);
-        String rawFileKey = fileService.getKeyByFileId(video.getRawFileId());
-        transcode.setSourceKey(rawFileKey);
-
-        //决定用谁转码
-        String transcodeProvider = getTranscodeProvider(video, targetResolution);
-        transcode.setProvider(transcodeProvider);
-
-        String transcodeId = transcode.getId();
-        Assert.notNull(transcodeId, "transcodeId is null");
-
-        //设置m3u8 url
-        transcode.setM3u8Key(OssPathUtil.getM3u8Key(video, transcode));
-        mongoTemplate.save(transcode);
-        return transcode;
-    }
-
-    /**
-     * 转码单个分辨率
-     */
-    private void transcodeSingleResolution(User user, Video video, String targetResolution) {
-        String videoId = video.getId();
-
-        //创建新transcode对象
-        Transcode transcode = createLegacyTranscode(user, video, targetResolution);
-        String transcodeId = transcode.getId();
-
-        //反向追加，更新video的transcodeIds
-        List<String> transcodeIds = video.getTranscodeIds();
-        if (transcodeIds == null) transcodeIds = new ArrayList<>();
-        transcodeIds.add(transcodeId);
-        video.setTranscodeIds(transcodeIds);
-
-        mongoTemplate.save(video);
-
-        //发起转码
-        String transcodeProvider = transcode.getProvider();
-        log.info("发起 " + targetResolution + " 转码：videoId = " + videoId + ", transcodeProvider = "
-                + transcodeProvider);
-
-        //根据供应商，发起对应转码
-        TranscodeService transcodeService = transcodeFactory.getService(transcodeProvider);
-        transcodeService.transcode(video, transcode);
-    }
-
-    /**
-     * 加载媒体信息mediaInfo
-     */
-    private void loadMediaInfoIntoVideo(Video video) {
-        String videoId = video.getId();
-        String sourceKey = fileService.getKeyByFileId(video.getRawFileId());
-
-        log.info("通过阿里云MPS获取视频信息，videoId = {}, title = {}", videoId, video.getTitle());
-        //获取视频媒体信息，确定只用阿里云mps，不用其它供应商
-        var mediaInfoResponse = aliyunMpsService.getMediaInfo(sourceKey);
-        if (mediaInfoResponse == null || mediaInfoResponse.getBody() == null) {
-            throw new IllegalStateException(
-                    "阿里云MPS获取媒体信息失败（返回为空），videoId = " + videoId + ", sourceKey = " + sourceKey);
-        }
-        SubmitMediaInfoJobResponseBody body = mediaInfoResponse.getBody();
-        SubmitMediaInfoJobResponseBody.SubmitMediaInfoJobResponseBodyMediaInfoJob job
-                = body.getMediaInfoJob();
-        log.info("阿里云MPS获取视频媒体信息，jobId ={}，接口返回：{}", job.getJobId(), JSON.toJSONString(job));
-
-        //设置mediaInfo
-        MediaInfo mediaInfo = video.getMediaInfo();
-        mediaInfo.setResponse(JSONObject.parseObject(JSON.toJSONString(job)));
-        SubmitMediaInfoJobResponseBody.SubmitMediaInfoJobResponseBodyMediaInfoJobProperties
-                properties = job.getProperties();
-        mediaInfo.setDuration((long) (Double.parseDouble(properties.getDuration()) * 1000));
-        mediaInfo.setHeight(Integer.parseInt(properties.getHeight()));
-        mediaInfo.setWidth(Integer.parseInt(properties.getWidth()));
-        mediaInfo.setBitrate((int) Double.parseDouble(properties.getBitrate()));
-        SubmitMediaInfoJobResponseBody.SubmitMediaInfoJobResponseBodyMediaInfoJobPropertiesStreams
-                streams = properties.getStreams();
-        mediaInfo.setVideoCodec(streams.getVideoStreamList().getVideoStream().get(0).getCodecName());
-
-        List<SubmitMediaInfoJobResponseBody
-                .SubmitMediaInfoJobResponseBodyMediaInfoJobPropertiesStreamsAudioStreamListAudioStream>
-                audioStream = streams.getAudioStreamList().getAudioStream();
-        // 可能没有音频流，比如无人机拍的视频
-        if (CollectionUtils.isNotEmpty(audioStream)) {
-            mediaInfo.setAudioCodec(audioStream.get(0).getCodecName());
-        }
-    }
-
-    /**
-     * 开始转码（legacy）
-     */
-    private void legacyTranscode(User user, Video video) {
-        //加载媒体信息mediaInfo
-        loadMediaInfoIntoVideo(video);
-        mongoTemplate.save(video);
-
-        //发起转码
-        Integer width = video.getMediaInfo().getWidth();
-        Integer height = video.getMediaInfo().getHeight();
-        if ((long) width * height <= 854L * 480) {
-            log.warn("旧通道没有适用档位，结束为失败：videoId = {}", video.getId());
-            mongoTemplate.updateFirst(Query.query(Criteria.where("id").is(video.getId())),
-                    new Update().set("status", VideoStatus.TRANSCODE_FAILED), Video.class);
-            return;
-        }
-        //720p
-        if ((long) width * height > 854L * 480) {
-            transcodeSingleResolution(user, video, Resolution.R_720P);
-        }
-        //1080p
-        if (width * height > 1280 * 720) {
-            transcodeSingleResolution(user, video, Resolution.R_1080P);
-        }
     }
 }

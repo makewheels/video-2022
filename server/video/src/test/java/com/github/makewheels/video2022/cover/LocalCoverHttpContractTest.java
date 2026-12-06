@@ -161,7 +161,7 @@ class LocalCoverHttpContractTest extends BaseIntegrationTest {
                     row.put("exceptionLogs", mongoTemplate.getCollection("exceptionLog").countDocuments());
                     row.put("remoteCalls", mockingDetails(ossVideoService).getInvocations().size());
                     cases.add(row);
-                    verifyNoInteractions(aliyunMpsService, cloudFunctionTranscodeService);
+                    verifyNoInteractions(cloudFunctionTranscodeService);
                 }
             }
             String output = System.getProperty("contract.local-cover.output.dir");

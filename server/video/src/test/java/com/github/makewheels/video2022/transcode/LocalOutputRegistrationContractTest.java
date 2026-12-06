@@ -334,7 +334,7 @@ class LocalOutputRegistrationContractTest extends BaseIntegrationTest {
         }
         row.put("after", state()); row.put("calls", calls); row.put("idPrefixes", prefixes);
         assertEquals("TRANSCODING", mongoTemplate.getCollection("transcode").find().first().getString("status"));
-        verifyNoInteractions(webhooks, ready, aliyunMpsService, cloudFunctionTranscodeService, youtubeService);
+        verifyNoInteractions(webhooks, ready, cloudFunctionTranscodeService, youtubeService);
         for (Document document : mongoTemplate.getCollection("tsFile").find(new Document("fileStatus", "READY"))) {
             assertInstanceOf(Long.class, document.get("size"));
             assertFalse(document.containsKey("timeLength"));

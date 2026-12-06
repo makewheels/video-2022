@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class TranscodeFactory {
 
-    //让spring把所有实现类都注入在这里，比如：key = aliyunMpsTranscodeImpl
+    //让spring把所有实现类都注入在这里，以实现类名为键
     @Resource
     private Map<String, TranscodeService> transcodeServiceMap = new ConcurrentHashMap<>();
 
@@ -32,8 +32,6 @@ public class TranscodeFactory {
      */
     public TranscodeService getService(String provider) {
         switch (provider) {
-            case TranscodeProvider.ALIYUN_MPS:
-                return transcodeServiceMap.get(getClassName(AliyunMpsTranscodeImpl.class));
             case TranscodeProvider.ALIYUN_CLOUD_FUNCTION:
                 return transcodeServiceMap.get(getClassName(AliyunCfTranscodeImpl.class));
             case TranscodeProvider.ALIYUN_CLOUD_FUNCTION_GPU:

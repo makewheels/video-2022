@@ -96,6 +96,5 @@ class LocalCoverServiceTest extends BaseIntegrationTest {
                 mongoTemplate.findById(cover.getFileId(), File.class).getFileStatus());
         assertEquals(coverId, mongoTemplate.findById(video.getId(), Video.class).getCoverId());
 
-        verifyNoInteractions(aliyunMpsService);
     }
 }

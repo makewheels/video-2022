@@ -141,7 +141,7 @@ class SubscriptionReadHttpContractTest extends BaseIntegrationTest {
                     row.put("exceptionLogs", mongoTemplate.getCollection("exceptionLog").countDocuments());
                     cases.add(row);
                     assertEquals(before, state());
-                    verifyNoInteractions(ossVideoService, aliyunMpsService, cloudFunctionTranscodeService);
+                    verifyNoInteractions(ossVideoService, cloudFunctionTranscodeService);
                 }
             }
             contract.put("cases", cases);

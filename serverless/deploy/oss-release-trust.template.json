@@ -5,7 +5,7 @@
       "Effect": "Allow",
       "Action": "sts:AssumeRole",
       "Principal": {
-        "RAM": ["acs:ram::<ACCOUNT_ID>:user/video-2022-oss-data-dev"]
+        "RAM": ["acs:ram::<ACCOUNT_ID>:user/video-2022"]
       }
     }
   ]

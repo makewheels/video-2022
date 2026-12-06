@@ -8,7 +8,7 @@ from video_serverless.business.cloud_covers import InvalidCoverOutput, register_
 from video_serverless.business.local_output_registration import LocalOutputRegistration
 from video_serverless.business.output_validation import OutputValidation
 from video_serverless.business.video_readiness import VideoReadiness
-from video_serverless.ports.cloud_task_callback import CallbackStore, CloudRegistrationObjects, MpsJobs
+from video_serverless.ports.cloud_task_callback import CallbackStore, CloudRegistrationObjects
 from video_serverless.ports.local_covers import CoverIds
 from video_serverless.ports.output_validation import OutputManifest, OutputObject
 
@@ -34,7 +34,6 @@ class CloudTaskCallback:
     clock: Callable[[], datetime]
     audit: Callable[[str], None]
     on_ready: Callable[[str], None]
-    jobs: MpsJobs
 
     def handle(self, body):
         if not isinstance(body, dict) or any(not isinstance(body.get(k), str)
@@ -106,24 +105,21 @@ class CloudTaskCallback:
             if not records.serialize_video(task["videoId"]):
                 return
             if task.get("completionJobId"):
-                lane = records.get("transcode", task["refId"])
-                if not lane or lane.get("jobId") != task["completionJobId"]:
-                    raise ValueError("MPS job identity changed")
-                result = {"playlistKey": lane["m3u8Key"]}
-            else:
-                try:
-                    result = self.manifest(task["resultManifestKey"])
-                except (ValueError, OSError):
-                    if task["operation"] != "COVER":
-                        raise
-                    result = None
-                if (not isinstance(result, dict) or not _version_one(result.get("schemaVersion"))
-                        or result.get("taskId") != task_id
-                        or result.get("attemptId") != attempt or result.get("operation") != task["operation"]):
-                    if task["operation"] == "COVER":
-                        self._fail(records, task, "Invalid manifest identity", "FAILED", {})
-                        return
-                    raise ValueError("manifest identity mismatch")
+                self._fail(records, task, "Historical fallback has retired", "DEAD", {})
+                return
+            try:
+                result = self.manifest(task["resultManifestKey"])
+            except (ValueError, OSError):
+                if task["operation"] != "COVER":
+                    raise
+                result = None
+            if (not isinstance(result, dict) or not _version_one(result.get("schemaVersion"))
+                    or result.get("taskId") != task_id
+                    or result.get("attemptId") != attempt or result.get("operation") != task["operation"]):
+                if task["operation"] == "COVER":
+                    self._fail(records, task, "Invalid manifest identity", "FAILED", {})
+                    return
+                raise ValueError("manifest identity mismatch")
             if task["operation"] == "TRANSCODE":
                 self._transcode(records, task, result)
                 self._advance(records, task)
@@ -175,14 +171,11 @@ class CloudTaskCallback:
         if codecs is not None and (not codecs or any(c not in
                 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.," for c in codecs)):
             raise ValueError("invalid playback codecs")
-        if task.get("completionJobId"):
-            lane.update(currentProvider="ALIYUN_MPS_TRANSCODE", status="TranscodeSuccess")
-        else:
-            lane.update(status="FINISHED")
-            for src, dst in (("width", "actualWidth"), ("height", "actualHeight"), ("frameRate", "actualFrameRate"),
-                             ("dynamicRange", "actualDynamicRange"), ("hlsCodecs", "actualCodecs")):
-                if src in result:
-                    lane[dst] = result[src]
+        lane.update(status="FINISHED")
+        for src, dst in (("width", "actualWidth"), ("height", "actualHeight"), ("frameRate", "actualFrameRate"),
+                         ("dynamicRange", "actualDynamicRange"), ("hlsCodecs", "actualCodecs")):
+            if src in result:
+                lane[dst] = result[src]
         lane["finishTime"] = self.clock()
         LocalOutputRegistration(records, self.objects, self.ids, self.clock, self.audit).persist(lane)
 
@@ -215,36 +208,13 @@ class CloudTaskCallback:
         elif task["status"] == "PROCESSING":
             self._complete(task["_id"], task["attemptId"])
         elif task["operation"] == "TRANSCODE":
-            self._poll(task)
+            self.store.atomic(lambda records: self._expire(records, task))
 
-    def _poll(self, observed):
-        def lookup(records):
-            video = records.video(observed["videoId"])
-            if not video or video.get("deletionStarted"):
-                return None, False
-            return records.get("transcode", observed["refId"]), True
-
-        lane, active = self.store.atomic(lookup)
-        if not active:
+    def _expire(self, records, observed):
+        task = records.get("fcTask", observed["_id"])
+        if (not task or any(task.get(k) != observed.get(k) for k in ("attemptId", "status", "deadline"))
+                or not records.serialize_video(task["videoId"])):
             return
-        job = (lane or {}).get("jobId")
-        result = self.jobs.query(job) if job else {"status": "FAILED", "errorMessage": "deadline expired without jobId"}
-
-        def accept(records):
-            task = records.get("fcTask", observed["_id"])
-            if (not task or any(task.get(k) != observed.get(k) for k in ("attemptId", "status", "deadline"))
-                    or (records.get("transcode", task["refId"]) or {}).get("jobId") != job
-                    or not records.serialize_video(task["videoId"])):
-                return False
-            if result["status"] == "FAILED":
-                self._fail(records, task, result.get("errorMessage") or "MPS job failed", "DEAD", {})
-            elif result["status"] == "RUNNING":
-                self._fail(records, task, "MPS job still running at deadline", "DEAD", {})
-            elif result["status"] == "SUCCEEDED":
-                records.patch("fcTask", task["_id"], {"status": "PROCESSING", "completionJobId": job,
-                                                      "deadline": self.clock() + timedelta(minutes=5)})
-                return True
-            return False
-
-        if self.store.atomic(accept):
-            self._complete(observed["_id"], observed["attemptId"])
+        reason = ("Historical fallback has retired" if task["status"] == "FALLBACK_PENDING"
+                  else "Cloud task deadline expired")
+        self._fail(records, task, reason, "DEAD", {})
