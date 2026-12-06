@@ -2,14 +2,11 @@ package com.github.makewheels.video2022.cover;
 
 import cn.hutool.core.io.file.FileNameUtil;
 import com.alibaba.fastjson.JSONObject;
-import com.aliyun.mts20140618.models.QuerySnapshotJobListResponseBody;
-import com.aliyun.mts20140618.models.SubmitSnapshotJobResponse;
 import com.github.makewheels.video2022.file.FileService;
 import com.github.makewheels.video2022.file.bean.File;
 import com.github.makewheels.video2022.file.constants.FileType;
 import com.github.makewheels.video2022.file.constants.ObjectStorageProvider;
 import com.github.makewheels.video2022.system.environment.EnvironmentService;
-import com.github.makewheels.video2022.transcode.aliyun.AliyunMpsService;
 import com.github.makewheels.video2022.user.bean.User;
 import com.github.makewheels.video2022.utils.IdService;
 import com.github.makewheels.video2022.utils.OssPathUtil;
@@ -48,10 +45,6 @@ public class CoverLauncher {
     @Resource
     private YoutubeService youtubeService;
     @Resource
-    private AliyunMpsService aliyunMpsService;
-    @Resource
-    private CoverCallbackService coverCallbackService;
-    @Resource
     private IdService idService;
     @Resource
     private com.github.makewheels.video2022.transcode.task.FcTaskSubmitter fcTaskSubmitter;
@@ -59,8 +52,6 @@ public class CoverLauncher {
     private com.github.makewheels.video2022.transcode.task.FcTaskRepository fcTaskRepository;
     @Resource
     private com.github.makewheels.video2022.transcode.cloudfunction.CloudFunctionClient cloudFunctionClient;
-    @Resource
-    private com.github.makewheels.video2022.transcode.TranscodeLauncher transcodeLauncher;
 
     @Value("${aliyun.oss.video.internal-endpoint}")
     private String internalEndpoint;
@@ -69,7 +60,7 @@ public class CoverLauncher {
      * 发起截帧任务
      * 如果是youtube搬运视频，向海外服务器发起请求
      * 如果用户自己上传的视频：
-     * 如果文件在阿里云对象存储，自建链路走 CPU 函数截帧，legacy 走 MPS
+     * 如果文件在阿里云对象存储，使用 CPU 函数截帧
      */
     public void createCover(User user, Video video) {
         String userId = user.getId();
@@ -103,16 +94,12 @@ public class CoverLauncher {
             //如果是用户自己上传
         } else if (videoType.equals(VideoType.USER_UPLOAD)) {
             if (videoProvider.equals(ObjectStorageProvider.ALIYUN_OSS)) {
-                if (transcodeLauncher.isSelfHostedEnabled()) {
-                    handleFcCover(user, video, cover, file);
-                } else {
-                    handleAliyunMpsCover(user, video, cover, file);
-                }
+                handleFcCover(user, video, cover, file);
             }
         }
 
         //更新video的coverId，只做字段级更新。
-        //截帧轮询最长3分钟，期间转码回调可能已把video更新为READY，
+        //提交截帧期间，转码回调可能已把video更新为READY，
         //若用旧快照整文档save，会把status回退成TRANSCODING
         video.setCoverId(cover.getId());
         mongoTemplate.updateFirst(
@@ -198,38 +185,4 @@ public class CoverLauncher {
                 task.getId());
         fcTaskSubmitter.submit(task, payload);
     }
-
-    /**
-     * 生成封面：阿里云 MPS
-     */
-    private void handleAliyunMpsCover(User user, Video video, Cover cover, File file) {
-        cover.setExtension("jpg");
-        String targetKey = OssPathUtil.getCoverKey(video, cover, file);
-
-        String rawFileKey = fileService.getKeyByFileId(video.getRawFileId());
-        SubmitSnapshotJobResponse response = aliyunMpsService.submitSnapshotJob(rawFileKey, targetKey);
-        String jobId = response.getBody().getSnapshotJob().getId();
-
-        //调一次阿里云接口，查询一次status，更新到数据库的cover
-        QuerySnapshotJobListResponseBody.QuerySnapshotJobListResponseBodySnapshotJobListSnapshotJob
-                job = aliyunMpsService.simpleQueryOneJob(jobId);
-        String jobStatus = job.getState();
-        log.info("截图任务已提交: videoId = {}, jobId = {}, title = {}",
-                video.getId(), jobId, video.getTitle());
-
-        //更新cover
-        cover.setJobId(jobId);
-        cover.setStatus(jobStatus);
-        cover.setKey(targetKey);
-        cover.setAccessUrl(aliyunOssAccessBaseUrl + targetKey);
-        mongoTemplate.save(cover);
-
-        //更新file
-        file.setKey(targetKey);
-        mongoTemplate.save(file);
-
-        //迭代查询结果
-        coverCallbackService.iterateQueryAliyunSnapshotJob(video, cover);
-    }
-
 }

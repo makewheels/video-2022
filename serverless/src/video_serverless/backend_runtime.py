@@ -17,7 +17,6 @@ from video_serverless.adapters.mongo_cloud_task_callback import MongoCloudTaskCa
 from video_serverless.adapters.mongo_cloud_tasks import MongoCloudMedia, MongoCloudTaskInbox
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
 from video_serverless.adapters.mongo_task_inbox import MongoRawDelivery, MongoTaskInbox
-from video_serverless.adapters.mps_job_query import MpsJobQuery
 from video_serverless.adapters.oss_raw_objects import OssRawObjects
 from video_serverless.backend_application import BackendApplication
 from video_serverless.backend_bootstrap import build_backend_application
@@ -53,10 +52,6 @@ def _playlist(url):
             return response.read().decode("utf-8")
     except OSError:
         raise RuntimeError("Signed playlist read failed") from None
-
-
-def _no_mps_lookup(job_id):
-    raise RuntimeError("MPS job lookup is not configured")
 
 
 def _on_ready(video_id):
@@ -143,7 +138,7 @@ def build_from_env(environ):
                                       secrets.token_hex, lambda: secrets.randbelow(10000))
     legacy_callbacks = CloudTaskCallback(
         MongoCloudTaskCallbacks(db()), scan.registration.objects, objects.manifest, ids, clock,
-        logging.getLogger(__name__).info, _on_ready, MpsJobQuery(_no_mps_lookup))
+        logging.getLogger(__name__).info, _on_ready)
     callback = CloudTaskCallbackApplication(legacy_callbacks, submissions, environ["CALLBACK_SECRET"])
     inbox = MongoTaskInbox(db)
     delivery = MongoRawDelivery(inbox)

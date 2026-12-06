@@ -43,7 +43,7 @@ def required_ci(commit):
 
 
 def clients():
-    keys = ["FC_DEPLOY_AK_ID", "FC_DEPLOY_AK_SECRET", "ALIYUN_OSS_DATA_ACCESS_KEY_ID", "ALIYUN_OSS_DATA_SECRET_KEY"]
+    keys = ["FC_DEPLOY_AK_ID", "FC_DEPLOY_AK_SECRET", "ALIYUN_OSS_VIDEO_ACCESS_KEY_ID", "ALIYUN_OSS_VIDEO_SECRET_KEY"]
     if any(not os.environ.get(key) for key in keys):
         raise DeploymentError("Required FC/OSS deployment identity is not injected")
     return (Functions(os.environ[keys[0]], os.environ[keys[1]]),

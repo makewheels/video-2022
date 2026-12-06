@@ -92,11 +92,11 @@ cd web && npm run dev  # 端口 5173，自动代理 API 到 5022
 | `subscription/` | 频道订阅/取消订阅、订阅列表 |
 | `video/` | 视频实体、创建、状态管理、元数据 |
 | `file/` | 文件上传、OSS STS 凭证、TsFile（HLS 分片）管理 |
-| `transcode/` | 视频转码，工厂模式，支持 MPS / 云函数 / GPU 云函数 |
+| `transcode/` | 视频转码，工厂模式，支持自建 CPU/GPU 云函数及本地转码 |
 | `watch/` | 视频播放、心跳上报、播放进度保存 |
 | `playlist/` | 播放列表 CRUD、排序 |
 | `cover/` | 视频封面提取与管理 |
-| `oss/` | 阿里云 OSS 服务封装（视频 bucket + 数据 bucket） |
+| `oss/` | 阿里云视频 OSS 封装 |
 | `finance/` | 账单、钱包、流量费用统计 |
 | `basebean/` | 基础实体类 |
 | `etc/` | 杂项工具（IP 查询、异常日志、健康检查、App 更新） |
@@ -123,7 +123,6 @@ cd web && npm run dev  # 端口 5173，自动代理 API 到 5022
 | 服务 | 用途 | 环境变量 |
 |------|------|----------|
 | OSS (视频 bucket) | 存储原始视频、转码后 HLS 文件、封面 | `ALIYUN_OSS_VIDEO_*` |
-| OSS (数据 bucket) | 存储 OSS 访问日志、库存报告 | `ALIYUN_OSS_DATA_*` |
 | MPS 转码 | 视频转码为多分辨率 HLS 格式 | `ALIYUN_MPS_*` |
 | API 网关 | IP → 地理位置查询 | `ALIYUN_APIGATEWAY_IP_APPCODE` |
 
@@ -160,7 +159,7 @@ cd web && npm run dev  # 端口 5173，自动代理 API 到 5022
 
 位置：`video/src/main/java/.../transcode/`
 
-新上传由 `transcode.pipeline=self-hosted` 使用自建 CPU/GPU 函数：CPU 探测、封面及合规 H.264 重封装，GPU NVENC 负责缩放或重编码，有限失败后允许符合媒体策略的 MPS 兜底一次。CLI LOCAL 继续在本机处理。
+新上传的云端处理由自建 CPU/GPU 函数完成。CPU 负责探测、封面及合规 H.264 重封装，GPU NVENC 负责缩放或重编码。重试耗尽后将任务记为失败。CLI LOCAL 在本机处理。
 
 新任务只生成适用的 720p/1080p；低于 720p 保持实际尺寸单档。SDR 使用 TS，HEVC/10-bit 使用 fMP4，init 与分片均登记并签名。历史 TS/480p 继续读取，已删除旧函数不再接受新任务。媒体支持、验收和发布证据见 [转码验收记录](docs/requirements/2026-10-07-gpu-cloudfunction-transcode/verification.md)。
 

@@ -4,8 +4,8 @@ import json
 import re
 
 REGION = "cn-beijing"
-BUCKET = "oss-data-bucket"
-PREFIX = "video-2022-dev/serverless/releases/"
+BUCKET = "video-2022-dev"
+PREFIX = "release-artifacts/serverless/"
 FUNCTION = "video-2022-dev-serverless-api"
 HANDLER = "video_serverless.fc_handler.handler"
 RUNTIME = "python3.12"

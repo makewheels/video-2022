@@ -8,8 +8,8 @@ from xml.etree import ElementTree
 from release_plan import BUCKET, FUNCTION, PREFIX, REGION, DeploymentError, digest
 
 MAX_BYTES = 256 * 1024 * 1024
-MAX_VERSIONING_BYTES = 4096
-VERSIONING_NAMESPACE = "http://doc.oss-cn-hangzhou.aliyuncs.com"
+MAX_BUCKET_INFO_BYTES = 4096
+OSS_XML_NAMESPACE = "http://doc.oss-cn-hangzhou.aliyuncs.com"
 
 
 class CloudError(DeploymentError):
@@ -86,24 +86,26 @@ class Objects:
 
     def require_unversioned(self):
         try:
-            # Locked oss2's public parser misses namespaced Status elements.
-            # Use its authenticated request path, but validate the bounded raw XML ourselves.
-            response = self.bucket._Bucket__do_bucket("GET", params={"versioning": ""})
-            body = response.read(MAX_VERSIONING_BYTES + 1)
+            # Parse the bounded reply so a namespace cannot hide the versioning field.
+            response = self.bucket._Bucket__do_bucket("GET", params={"bucketInfo": ""})
+            body = response.read(MAX_BUCKET_INFO_BYTES + 1)
         except Exception as error:
-            raise CloudError(getattr(error, "code", None) or type(error).__name__, "oss:GetBucketVersioning") from None
-        if response.status != 200 or len(body) > MAX_VERSIONING_BYTES or b"<!DOCTYPE" in body or b"<!ENTITY" in body:
-            raise DeploymentError("Unexpected OSS versioning response")
+            raise CloudError(getattr(error, "code", None) or type(error).__name__, "oss:GetBucketInfo") from None
+        if response.status != 200 or len(body) > MAX_BUCKET_INFO_BYTES or b"<!DOCTYPE" in body or b"<!ENTITY" in body:
+            raise DeploymentError("Unexpected OSS bucket info response")
         try:
             root = ElementTree.fromstring(body)
         except ElementTree.ParseError:
-            raise DeploymentError("Invalid OSS versioning XML") from None
-        namespace = "{" + VERSIONING_NAMESPACE + "}"
-        if root.tag not in {"VersioningConfiguration", namespace + "VersioningConfiguration"} or root.attrib:
-            raise DeploymentError("Unexpected OSS versioning XML root")
-        # An absent Status is the protocol's never-enabled bucket. All children
-        # (Enabled, Suspended, empty/unknown or malformed Status) fail closed.
-        if list(root) or (root.text or "").strip():
+            raise DeploymentError("Invalid OSS bucket info XML") from None
+        namespace = "{" + OSS_XML_NAMESPACE + "}" if root.tag.startswith("{") else ""
+        if root.tag != namespace + "BucketInfo" or root.attrib or len(root) != 1:
+            raise DeploymentError("Unexpected OSS bucket info XML root")
+        bucket = root[0]
+        names = bucket.findall(namespace + "Name")
+        if (bucket.tag != namespace + "Bucket" or bucket.attrib or len(names) != 1
+                or names[0].text != BUCKET):
+            raise DeploymentError("Unexpected OSS bucket info XML bucket")
+        if any(node.tag.rsplit("}", 1)[-1] == "Versioning" for node in bucket):
             raise DeploymentError("Immutable release upload requires an unversioned OSS bucket")
 
     def get(self, key):

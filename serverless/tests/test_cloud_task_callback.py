@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from video_serverless.adapters.mps_job_query import MpsJobQuery
 from video_serverless.adapters.oss_output_objects import OssOutputObjects
 from video_serverless.business.cloud_task_callback import CloudTaskCallback
 from video_serverless.cloud_task_callback_application import CloudTaskCallbackApplication
@@ -92,10 +91,7 @@ def env():
                                    "status": "TRANSCODING", "provider": "ALIYUN_CLOUD_FUNCTION_TRANSCODE_CPU"}
         manifests[i + "/result.json"] = {"taskId": i, "attemptId": "current", "operation": "TRANSCODE",
                                          "schemaVersion": 1, "playlistKey": i + "/p"}
-    ready, logs, queries = [], [], []
-    def lookup(job):
-        queries.append(job)
-        return {"JobId": job, "State": "TranscodeSuccess" if job == "job-a" else "TranscodeFail", "Message": "broken"}
+    ready, logs = [], []
 
     def metadata(key):
         return StoredOutput(key, 3, "etag", "Standard", NOW)
@@ -107,8 +103,8 @@ def env():
     ids = iter(range(50))
     service = CloudTaskCallback(db, objects, manifests.__getitem__,
                                 SimpleNamespace(long_id=lambda prefix: prefix + str(next(ids))), lambda: NOW,
-                                logs.append, ready.append, MpsJobQuery(lookup))
-    return SimpleNamespace(app=CloudTaskCallbackApplication(service), db=db, ready=ready, logs=logs, queries=queries,
+                                logs.append, ready.append)
+    return SimpleNamespace(app=CloudTaskCallbackApplication(service), db=db, ready=ready, logs=logs,
                            manifests=manifests, published=published)
 
 
@@ -149,19 +145,18 @@ def test_registration_recovery_ignores_out_of_order_failure(env):
     env.db.patch("fcTask", "a", {"deadline": NOW})
     assert env.app.recover(1) == 1
     assert env.db.get("fcTask", "a")["status"] == "SUCCEEDED"
-    assert env.queries == []
 
 
-def test_mps_success_and_dead(env):
+def test_retired_fallback_and_expired_task_are_terminal(env):
     env.db.patch("fcTask", "a", {"status": "FALLBACK_PENDING"})
     assert env.app.callback(body("a")) == 200
     assert env.app.recover() == 2
     assert env.app.recover() == 0
-    assert env.db.get("transcode", "a")["status"] == "TranscodeSuccess"
-    assert env.db.get("fcTask", "b")["errorMessage"] == "broken"
+    assert env.db.get("transcode", "a")["status"] == "FAILED"
+    assert env.db.get("fcTask", "a")["errorMessage"] == "Historical fallback has retired"
+    assert env.db.get("fcTask", "b")["errorMessage"] == "Cloud task deadline expired"
     assert env.db.get("fcTask", "b")["status"] == "DEAD"
     assert env.db.get("transcode", "b")["status"] == "FAILED"
-    assert env.queries == ["job-a", "job-b"]
 
 
 def test_ready_protected_and_future_job_untouched(env):
@@ -170,7 +165,6 @@ def test_ready_protected_and_future_job_untouched(env):
     assert env.app.recover() == 1
     assert env.db.video("v")["status"] == "READY"
     assert env.ready == []
-    assert env.queries == ["job-b"]
 
 
 @pytest.mark.parametrize("failure", [None, "wrong-key", "missing-object", "missing-file", "bad-manifest"])
@@ -282,19 +276,6 @@ def test_mongo_concurrent_completion_and_notification_recovery(env, tmp_path):
         proc.wait(timeout=20)
 
 
-def test_mps_response_after_callback_cannot_fail_completed_lane(env):
-    def lookup(job_id):
-        assert env.app.callback(body("a")) == 200
-        return {"JobId": job_id, "State": "TranscodeFail"}
-
-    from dataclasses import replace
-
-    service = replace(env.app.callbacks, jobs=MpsJobQuery(lookup))
-    assert service.recover(1) == 1
-    assert env.db.get("fcTask", "a")["status"] == "SUCCEEDED"
-    assert env.db.get("transcode", "a")["status"] == "FINISHED"
-
-
 def test_recovery_continues_after_bad_manifest(env):
     env.db.patch("fcTask", "a", {"status": "PROCESSING", "resultManifestKey": "a/result.json"})
     env.manifests["a/result.json"]["attemptId"] = "old"
@@ -303,4 +284,3 @@ def test_recovery_continues_after_bad_manifest(env):
     assert env.db.get("fcTask", "a")["status"] == "PROCESSING"
     assert env.db.get("fcTask", "a")["deadline"] > NOW
     assert env.db.get("fcTask", "b")["status"] == "DEAD"
-    assert env.queries == ["job-b"]

@@ -8,7 +8,6 @@ import com.github.makewheels.video2022.BaseIntegrationTest;
 import com.github.makewheels.video2022.file.FileService;
 import com.github.makewheels.video2022.transcode.cloudfunction.CloudFunctionClient;
 import com.github.makewheels.video2022.transcode.contants.TranscodeProvider;
-import com.github.makewheels.video2022.transcode.mps.MpsFallbackService;
 import com.github.makewheels.video2022.transcode.task.FcTask;
 import com.github.makewheels.video2022.transcode.task.FcTaskCallbackService;
 import com.github.makewheels.video2022.transcode.task.FcTaskRepository;
@@ -51,7 +50,6 @@ abstract class CloudTaskContractSupport extends BaseIntegrationTest {
     @Autowired protected FcTaskSubmitter submitter;
     @Autowired protected FcTaskCallbackService callbacks;
     @Autowired protected CloudFunctionClient client;
-    @Autowired protected MpsFallbackService fallback;
     @Autowired protected TranscodeController controller;
     @MockitoBean protected FileService files;
     @MockitoBean protected TranscodeCallbackService registrations;
@@ -66,7 +64,7 @@ abstract class CloudTaskContractSupport extends BaseIntegrationTest {
     protected void startCase(String provider) {
         assertTrue(mongoTemplate.getDb().getName().contains("test"), "Never clean a non-test database");
         cleanDatabase();
-        reset(files, registrations, launcher, aliyunMpsService, cloudFunctionTranscodeService);
+        reset(files, registrations, launcher, cloudFunctionTranscodeService);
         calls.clear(); generated.clear(); fixedDates.clear(); jitter = false;
         ReflectionTestUtils.setField(client, "bucket", "fixture-bucket");
         ReflectionTestUtils.setField(client, "internalEndpoint", "https://oss.example.invalid");
@@ -75,9 +73,6 @@ abstract class CloudTaskContractSupport extends BaseIntegrationTest {
         ReflectionTestUtils.setField(controller, "callbackSecret", SECRET);
         ReflectionTestUtils.setField(callbacks, "retryBackoffMs", 10_000L);
         ReflectionTestUtils.setField(callbacks, "retryJitterMs", 0L);
-        ReflectionTestUtils.setField(callbacks, "mpsFallbackService", fallback);
-        ReflectionTestUtils.setField(fallback, "fallbackTemplate720p", "");
-        ReflectionTestUtils.setField(fallback, "fallbackTemplate1080p", "");
         Document media = new Document("duration", 6000L).append("width", 1280).append("height", 720)
                 .append("dynamicRange", "SDR").append("frameRate", "30/1").append("frameRateMode", "CFR")
                 .append("audioTrackCount", 0).append("audioTracks", new Document("tracks", List.of()))

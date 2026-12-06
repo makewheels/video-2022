@@ -121,7 +121,7 @@ def _callback_stack(db):
                                       "bucket", "endpoint", "https://example.invalid/callback",
                                       lambda size: "a" * size, lambda: 0)
     legacy = CloudTaskCallback(MongoCloudTaskCallbacks(db), objects, objects.manifest, ids, clock,
-                               Mock(), Mock(), Mock())
+                               Mock(), Mock())
     return CloudTaskCallbackApplication(legacy, submissions), objects, clock
 
 

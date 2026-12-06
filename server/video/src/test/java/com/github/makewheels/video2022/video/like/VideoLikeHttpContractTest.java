@@ -150,7 +150,7 @@ class VideoLikeHttpContractTest extends BaseIntegrationTest {
                         if (document.get("_id") instanceof ObjectId id) ids.put(id.toHexString(), "<generated-reaction>");
                     }
                     cases.add(normalized(row, ids));
-                    verifyNoInteractions(ossVideoService, aliyunMpsService, cloudFunctionTranscodeService);
+                    verifyNoInteractions(ossVideoService, cloudFunctionTranscodeService);
                 }
             }
             String serialized = JSON.toJSONString(cases, SerializerFeature.WriteMapNullValue, SerializerFeature.PrettyFormat);

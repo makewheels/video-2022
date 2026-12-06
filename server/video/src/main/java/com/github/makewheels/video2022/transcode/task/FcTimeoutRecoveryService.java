@@ -5,7 +5,6 @@ import com.github.makewheels.video2022.transcode.TranscodeCallbackService;
 import com.github.makewheels.video2022.transcode.TranscodeRepository;
 import com.github.makewheels.video2022.transcode.bean.Transcode;
 import com.github.makewheels.video2022.transcode.contants.TranscodeStatus;
-import com.github.makewheels.video2022.transcode.mps.MpsFallbackService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -21,7 +20,7 @@ import java.util.List;
 
 /**
  * 自建任务超时/失败恢复：扫描 RETRY_WAIT 与 SUBMITTED 超时任务，
- * 原子认领后重提交（同一 payload、新 attemptId），额度耗尽走 MPS 兜底或终态失败。
+ * 原子认领后重提交（同一 payload、新 attemptId），额度耗尽后记为失败。
  * 服务重启后同样由本流程恢复，不依赖 JVM 内存状态。
  */
 @Service
@@ -35,8 +34,6 @@ public class FcTimeoutRecoveryService {
     private TranscodeRepository transcodeRepository;
     @Resource
     private TranscodeCallbackService transcodeCallbackService;
-    @Resource
-    private MpsFallbackService mpsFallbackService;
     @Resource
     private MongoTemplate mongoTemplate;
     @Resource
@@ -64,6 +61,10 @@ public class FcTimeoutRecoveryService {
     }
 
     private void recoverOne(FcTask task, Date now) {
+        if (FcTaskStatus.FALLBACK_PENDING.equals(task.getStatus())) {
+            callbackService.failCurrent(task, "历史兜底任务已退役");
+            return;
+        }
         if (FcTaskStatus.PROCESSING.equals(task.getStatus())) {
             if (!fcTaskRepository.updateCurrent(task, FcTaskStatus.PROCESSING,
                     new Update().set("status", FcTaskStatus.SUBMITTED))) return;

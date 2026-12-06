@@ -58,7 +58,7 @@ jobs:
           env-slug: prod
           secret-path: /
           recursive: false
-      - name: 从 Infisical 读取既有 OSS 数据身份
+      - name: 从 Infisical 读取既有 OSS 视频桶身份
         uses: Infisical/secrets-action@v1.0.16
         with:
           method: oidc

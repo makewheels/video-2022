@@ -54,7 +54,7 @@ class VideoReadinessContractTest extends BaseIntegrationTest {
         assertEquals("preserved", after.getString("unknownField"));
         row.put("after", after);
         assertEquals(0, mongoTemplate.getCollection("fcTask").countDocuments());
-        verifyNoInteractions(ossVideoService, aliyunMpsService, cloudFunctionTranscodeService);
+        verifyNoInteractions(ossVideoService, cloudFunctionTranscodeService);
         return row;
     }
 
