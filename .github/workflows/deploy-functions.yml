@@ -137,6 +137,7 @@ jobs:
           recursive: true
 
       - uses: astral-sh/setup-uv@v8.2.0
+        if: ${{ !inputs.rotate_oss_credentials }}
         with:
           python-version: '3.12'
       - name: 校验复用镜像版本
@@ -167,7 +168,7 @@ jobs:
           TARGET: ${{ inputs.target }}
           SELECTION: ${{ inputs.functions }}
         run: |
-          python - <<'PY'
+          python3 - <<'PY'
           import json
           import os
           import re
