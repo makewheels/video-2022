@@ -25,7 +25,7 @@ video-cli --output table                    # 人类可读的表格输出
 ### 生产环境
 
 - API / 站点域名：`https://oneclick.video`
-- 视频 OSS：`video-2022-prod`（cn-beijing），上传走服务端下发的 STS 临时凭证，无需本机配 AK
+- 视频 OSS：当前线上后端使用 Spring `dev` profile 和 `video-2022-dev`（cn-beijing），上传走服务端下发的 STS 临时凭证，无需本机配 AK
 - 当前部署的短信验证码非生产校验，固定 `111` 可登录（先调发码接口建记录，再用 111 提交）
 
 ```bash

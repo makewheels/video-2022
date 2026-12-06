@@ -264,7 +264,7 @@ push to master → CI 测试 → 构建 Docker 镜像 → 推送阿里云镜像�
 - 门户静态站配置：`console.Caddyfile`
 - 部署流水线：`.github/workflows/deploy.yml`
 - Docker 镜像：`registry.cn-beijing.aliyuncs.com/b4/video-2022:<时间戳>`（同时打 `latest`；服务器上上一版镜像保留为 `previous` 作为回滚点）
-- 密钥来源：Infisical —— 应用配置与部署身份在 `video-2022-secrets` 的 prod 环境，镜像仓库凭据在 `common-shared` 的 dev `/deployment`；流水线用 GitHub OIDC 换短期 token 读取，服务器上不留长期 `.env`（运行时注入，部署结束即销毁）
+- 密钥来源：Infisical —— 应用配置与部署身份在 `video-2022-secrets` 的 prod 环境，线上 dev profile 的视频 OSS 凭据来自同项目 `dev /oss`，镜像仓库凭据在 `common-shared` 的 dev `/deployment`；流水线用 GitHub OIDC 换短期 token 读取，服务器上不留长期 `.env`（运行时注入，部署结束即销毁）
 - **禁止直接在服务器上操作代码，所有变更必须通过 Git + CI**
 
 ---

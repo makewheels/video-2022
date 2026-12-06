@@ -134,7 +134,20 @@ jobs:
           project-slug: video-2022-secrets
           env-slug: ${{ github.event.inputs.target }}
           secret-path: /
-          recursive: true
+          recursive: false
+
+      # 北京 CPU/GPU 函数按任务指定的桶读写，线上任务来自 dev profile。
+      - name: 读取函数运行时 dev 视频桶凭据
+        uses: Infisical/secrets-action@v1.0.16
+        with:
+          method: oidc
+          identity-id: 322a3702-73a7-4bbe-8f55-ebd6376e15d4
+          oidc-audience: ${{ vars.INFISICAL_OIDC_AUDIENCE }}
+          domain: ${{ vars.INFISICAL_DOMAIN }}
+          project-slug: video-2022-secrets
+          env-slug: dev
+          secret-path: /oss
+          recursive: false
 
       - uses: astral-sh/setup-uv@v8.2.0
         if: ${{ !inputs.rotate_oss_credentials }}
@@ -160,7 +173,7 @@ jobs:
         run: |
           aliyun configure set --profile default \
             --mode AK --access-key-id "$FC_DEPLOY_AK_ID" \
-            --access-key-secret "$FC_DEPLOY_AK_SECRET" --region $REGION
+            --access-key-secret "$FC_DEPLOY_AK_SECRET" --region "$REGION" >/dev/null 2>&1
 
       - name: 轮换函数 OSS 密钥并回读
         if: inputs.rotate_oss_credentials

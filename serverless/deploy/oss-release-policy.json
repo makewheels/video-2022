@@ -4,12 +4,12 @@
     {
       "Effect": "Allow",
       "Action": ["oss:GetBucketInfo"],
-      "Resource": ["acs:oss:*:*:video-2022-dev"]
+      "Resource": ["acs:oss:*:*:video-2022-prod"]
     },
     {
       "Effect": "Allow",
       "Action": ["oss:GetObject", "oss:PutObject"],
-      "Resource": ["acs:oss:*:*:video-2022-dev/release-artifacts/serverless/*"]
+      "Resource": ["acs:oss:*:*:video-2022-prod/release-artifacts/serverless/*"]
     }
   ]
 }
