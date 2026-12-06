@@ -363,7 +363,7 @@ jobs:
     name: 浏览器 E2E 测试
     needs: build-e2e-artifacts
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       id-token: write

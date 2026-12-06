@@ -4,7 +4,7 @@
 
 现有 OSS 数据身份只有读取权限；不能为发布升级为全 bucket 写身份。候选新增 `video-2022-serverless-release-oss` 角色，只信任现有 `video-2022` 用户，权限文档见 `serverless/deploy/oss-release-policy.json`。trust 模板中的 ACCOUNT_ID 必须来自实际 STS 同账户读回；模板不能原样提交 API。只读 GetRole 已返回 EntityNotExist.Role，不表示已创建。
 
-角色只读 bucket versioning，GetObject/PutObject 仅限 `video-2022-dev/release-artifacts/serverless/*`；无 FC、RAM 管理、ListObjects、DeleteObject、bucket 写入或生产前缀权限。当前客户端只用简单 PutObject/GetObject，不授予未调用的多段/ACL修改/标签/KMS能力。private ACL 由上传请求明确设置；候选 policy 本身不宣称能约束所有 ACL 值，云端授权/ACL需实测。
+角色只读 bucket versioning，GetObject/PutObject 仅限 `video-2022-prod/release-artifacts/serverless/*`；无 FC、RAM 管理、ListObjects、DeleteObject、bucket 写入或其他前缀权限。当前客户端只用简单 PutObject/GetObject，不授予未调用的多段/ACL修改/标签/KMS能力。private ACL 由上传请求明确设置；候选 policy 本身不宣称能约束所有 ACL 值，云端授权/ACL需实测。
 
 官方依据： [RAM 代入](https://www.alibabacloud.com/help/en/ram/user-guide/assume-a-ram-role) 要求调用者 AssumeRole 权限和目标 trust policy 同时允许；现有数据身份的系统 STS 权限不能替代目标角色/OSS授权。将来 Actions 使用900秒临时身份，回读 GetCallerIdentity 确认目标role，再调用发布客户端；不把临时凭据放入ZIP/receipt/函数环境。此 PR 未实现 STS 装配或 RAM provision workflow，不能称已解阻。
 

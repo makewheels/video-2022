@@ -167,6 +167,18 @@ jobs:
           secret-path: /
           recursive: true
 
+      - name: 读取线上 dev profile 的视频桶凭据
+        uses: Infisical/secrets-action@v1.0.16
+        with:
+          method: oidc
+          identity-id: 322a3702-73a7-4bbe-8f55-ebd6376e15d4
+          oidc-audience: ${{ vars.INFISICAL_OIDC_AUDIENCE }}
+          domain: ${{ vars.INFISICAL_DOMAIN }}
+          project-slug: video-2022-secrets
+          env-slug: dev
+          secret-path: /oss
+          recursive: false
+
       - name: 从 common 读取镜像仓库凭据
         uses: Infisical/secrets-action@v1.0.16
         with:

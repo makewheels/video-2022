@@ -4,7 +4,7 @@ import json
 import re
 
 REGION = "cn-beijing"
-BUCKET = "video-2022-dev"
+BUCKET = "video-2022-prod"
 PREFIX = "release-artifacts/serverless/"
 FUNCTION = "video-2022-dev-serverless-api"
 HANDLER = "video_serverless.fc_handler.handler"

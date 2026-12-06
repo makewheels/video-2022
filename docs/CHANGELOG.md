@@ -1,5 +1,10 @@
 # 变更日志
 
+## fix: 拆分视频存储与函数部署的 dev/prod 身份（2026-12-06）
+- Lighthouse 后端和北京 CPU/GPU 转码函数使用 dev 视频桶凭据，FC 部署使用 prod 凭据。
+- Serverless 隔离发布制品、清单及回执改存 `video-2022-prod/release-artifacts/serverless/`。
+- 浏览器 E2E 使用 Playwright 1.58 支持的 Ubuntu 24.04，恢复主分支的发布门禁。
+
 ## fix: 退役 MPS 和 OSS 数据桶任务（2026-12-06）
 - Java 云端上传统一使用自建 CPU/GPU 函数。重试耗尽后记为失败。Python 移除 MPS 提交、轮询与结果登记。历史视频继续读取既有产物。
 - 移除访问日志和库存清单调度、手动日志生成入口以及数据桶配置。

@@ -97,7 +97,7 @@ python -B serverless/release/verify_release.py --repo REPO --directory OUTPUT --
 
 发布入口 `.github/workflows/deploy-serverless.yml` 只接受 `master` dispatch，先核对该完整提交的最新 `build-and-test` success；不会跟随分支名构建另一个提交。新 SDK 放 `deployment` 依赖组，不进入 Handler/Web API ZIP。
 
-范围固定为北京 `video-2022-dev-serverless-api`、`candidate`/`dev` 别名，以及`video-2022-dev` 的 `release-artifacts/serverless/`；没有生产目标、Mongo/VPC 或业务域名输入。现有 FC/OSS 部署身份通过 Actions OIDC 注入，运行函数只保存诊断 token/TZ，不获得云部署凭据。
+范围固定为北京 `video-2022-dev-serverless-api`、`candidate`/`dev` 别名，以及`video-2022-prod` 的 `release-artifacts/serverless/`；没有生产目标、Mongo/VPC 或业务域名输入。现有 FC/OSS 部署身份通过 Actions OIDC 注入，运行函数只保存诊断 token/TZ，不获得云部署凭据。
 
 `publish` 从干净 Git 构建 Handler，校验与隔离冒烟后上传不可变 OSS 内容键；回读同一 ZIP 字节传 FC，再下载 LATEST/发布版本核对 SHA256。candidate 冒烟通过后把同一版本晋级 dev；dev 验证/触发器/receipt 保存失败恢复前版。首次发布没有前版时删除仅本次新建的 dev alias，并明确没有旧版本可回退。
 
