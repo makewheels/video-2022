@@ -62,7 +62,13 @@ public class FcTimeoutRecoveryService {
 
     private void recoverOne(FcTask task, Date now) {
         if (FcTaskStatus.FALLBACK_PENDING.equals(task.getStatus())) {
-            callbackService.failCurrent(task, "历史兜底任务已退役");
+            Transcode lane = transcodeRepository.getById(task.getRefId());
+            if (lane != null && lane.isSuccessStatus()) {
+                fcTaskRepository.updateCurrent(task, task.getStatus(),
+                        new Update().set("status", FcTaskStatus.SUCCEEDED).set("finishTime", now));
+            } else {
+                callbackService.failCurrent(task, "历史兜底任务已退役");
+            }
             return;
         }
         if (FcTaskStatus.PROCESSING.equals(task.getStatus())) {

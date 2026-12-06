@@ -17,7 +17,9 @@
 
 Infisical `video-2022-secrets` 对应环境递归读取 `/` 和 `/oss`：FC_DEPLOY_AK_ID/SECRET、ALIYUN_OSS_VIDEO_ACCESS_KEY_ID/SECRET_KEY、CALLBACK_SECRET、ALIYUN_CF_TRANSCODE_INVOKE_SECRET、TRANSCODE_CALLBACK_HOST 和两项并发上限。密钥只在 Runner/FC 运行环境，镜像与 Git 不保存。
 
-后端 callback-secret 与函数 CALLBACK_SECRET 必须一致；CPU/GPU INVOKE_SECRET 与后端 invoke-secret 一致。回调仅允许配置主机的 HTTPS `/transcode/cloudFunctionCallback`；输入/输出限定当前视频目录。后台总开关与媒体、重试、恢复配置贯通 Infisical → deploy.yml 白名单 → compose → properties。
+后端 callback-secret 与函数 CALLBACK_SECRET 必须一致；CPU/GPU INVOKE_SECRET 与后端 invoke-secret 一致。回调仅允许配置主机的 HTTPS `/transcode/cloudFunctionCallback`；输入/输出限定当前视频目录。媒体、重试和恢复配置贯通 Infisical → deploy.yml 白名单 → compose → properties。
+
+仅切换 OSS 凭据时运行同一工作流，启用 `rotate_oss_credentials` 并选择目标函数。流水线只调用 `UpdateFunction` 写当前环境变量中的两个 OSS 键，回读时比较完整环境、镜像和日志配置。
 
 首次构建使用带日期的镜像标签；函数 GetFunction 记录 resolvedImageUri digest。回滚运行同一 workflow，设置 skip_build=true 与 image_tag=上一已验证标签；禁止复用 latest。CPU/GPU 可分别选择。服务器部署和回滚同样使用现有 Actions，禁止手工修改线上服务。
 

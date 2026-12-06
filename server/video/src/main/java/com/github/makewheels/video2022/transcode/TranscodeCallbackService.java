@@ -13,6 +13,7 @@ import com.github.makewheels.video2022.file.bean.TsFile;
 import com.github.makewheels.video2022.file.constants.FileStatus;
 import com.github.makewheels.video2022.file.constants.FileType;
 import com.github.makewheels.video2022.openapi.webhook.WebhookEventPublisher;
+import com.github.makewheels.video2022.transcode.aliyun.AliyunTranscodeStatus;
 import com.github.makewheels.video2022.transcode.bean.Transcode;
 import com.github.makewheels.video2022.transcode.contants.TranscodeStatus;
 import com.github.makewheels.video2022.transcode.task.FcTask;
@@ -79,7 +80,7 @@ public class TranscodeCallbackService {
     private TsFileRepository tsFileRepository;
 
     /**
-     * 当有一个转码job完成时回调（MPS / 旧云函数 / LOCAL 通道共用）
+     * 当有一个转码job完成时回调（历史云函数回调）
      */
     public void onTranscodeFinish(Transcode transcode) {
         String videoId = transcode.getVideoId();
@@ -238,10 +239,7 @@ public class TranscodeCallbackService {
     }
 
     private void finishTranscode(Transcode transcode, Video video) {
-        transcode.setStatus(com.github.makewheels.video2022.transcode.contants.TranscodeProvider
-                .ALIYUN_MPS.equals(transcode.getActiveProvider())
-                ? com.github.makewheels.video2022.transcode.aliyun.AliyunTranscodeStatus.TranscodeSuccess
-                : TranscodeStatus.FINISHED);
+        transcode.setStatus(TranscodeStatus.FINISHED);
         transcode.setFinishTime(new Date());
         mongoTemplate.save(transcode);
 
@@ -257,7 +255,7 @@ public class TranscodeCallbackService {
      */
     private void markTranscodeFailed(Transcode transcode, String errorMessage) {
         Query query = Query.query(Criteria.where("id").is(transcode.getId())
-                .and("status").nin(TranscodeStatus.FINISHED));
+                .and("status").nin(TranscodeStatus.FINISHED, AliyunTranscodeStatus.TranscodeSuccess));
         mongoTemplate.updateFirst(query,
                 new Update().set("status", TranscodeStatus.FAILED)
                         .set("errorMessage", errorMessage)

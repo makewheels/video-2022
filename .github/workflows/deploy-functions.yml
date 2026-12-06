@@ -27,6 +27,11 @@ on:
         required: false
         default: false
         type: boolean
+      rotate_oss_credentials:
+        description: 只轮换现有函数的 OSS 密钥
+        required: false
+        default: false
+        type: boolean
 
 env:
   ACR: registry.cn-beijing.aliyuncs.com
@@ -35,7 +40,7 @@ env:
 jobs:
   build-and-push:
     name: 构建函数镜像
-    if: ${{ !github.event.inputs.skip_build || github.event.inputs.skip_build == 'false' }}
+    if: ${{ !inputs.rotate_oss_credentials && !inputs.skip_build }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -135,6 +140,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: 校验复用镜像版本
+        if: ${{ !inputs.rotate_oss_credentials }}
         env:
           REUSE_TAG: ${{ inputs.image_tag }}
           SKIP_BUILD: ${{ inputs.skip_build }}
@@ -155,8 +161,61 @@ jobs:
             --mode AK --access-key-id "$FC_DEPLOY_AK_ID" \
             --access-key-secret "$FC_DEPLOY_AK_SECRET" --region $REGION
 
+      - name: 轮换函数 OSS 密钥并回读
+        if: inputs.rotate_oss_credentials
+        env:
+          TARGET: ${{ inputs.target }}
+          SELECTION: ${{ inputs.functions }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          def call(operation, name, body=None):
+              cmd = ["aliyun", "fc", operation, "--functionName", name]
+              if body is not None:
+                  cmd += ["--body", json.dumps(body)]
+              result = subprocess.run(cmd, capture_output=True, text=True)
+              if result.returncode:
+                  match = re.search(r"ErrorCode:\s*([A-Za-z0-9.]+)", result.stderr)
+                  code = match.group(1) if match else "unknown"
+                  raise SystemExit(f"{operation} {name} failed ({code})")
+              try:
+                  return json.loads(result.stdout)
+              except ValueError:
+                  raise SystemExit(f"{operation} {name} returned invalid JSON") from None
+
+          credentials = {
+              "OSS_ACCESS_KEY_ID": os.environ["ALIYUN_OSS_VIDEO_ACCESS_KEY_ID"],
+              "OSS_SECRET_KEY": os.environ["ALIYUN_OSS_VIDEO_SECRET_KEY"],
+          }
+          if not all(credentials.values()):
+              raise SystemExit("OSS secret configuration is empty")
+          selection = os.environ["SELECTION"]
+          for kind in ("cpu", "gpu") if selection == "both" else (selection,):
+              name = f"video-2022-{os.environ['TARGET']}-transcode-{kind}"
+              before = call("GetFunction", name)
+              before_env = before["environmentVariables"]
+              expected = before_env | credentials
+              if not credentials.keys() <= before_env.keys():
+                  raise SystemExit(f"Unexpected environment for {name}")
+              if expected != before_env:
+                  call("UpdateFunction", name, {"environmentVariables": expected})
+              after = call("GetFunction", name)
+              old_container = before["customContainerConfig"]
+              new_container = after["customContainerConfig"]
+              image_unchanged = all(new_container.get(key) == old_container.get(key)
+                                    for key in ("image", "resolvedImageUri"))
+              if (after.get("environmentVariables") != expected or not image_unchanged
+                      or after.get("logConfig") != before.get("logConfig")):
+                  raise SystemExit(f"Configuration verification failed for {name}")
+              print(f"OSS credentials verified for {name}")
+          PY
+
       - name: 部署 CPU 函数
-        if: github.event.inputs.functions != 'gpu'
+        if: ${{ !inputs.rotate_oss_credentials && inputs.functions != 'gpu' }}
         env:
           IMAGE: ${{ env.ACR }}/b4/video-2022-func-cpu:${{ needs.build-and-push.outputs.image_tag || inputs.image_tag }}
           FN: video-2022-${{ github.event.inputs.target }}-transcode-cpu
@@ -165,7 +224,7 @@ jobs:
             "$FN" "$IMAGE" "" "${{ github.event.inputs.target }}"
 
       - name: 部署 GPU 函数
-        if: github.event.inputs.functions != 'cpu'
+        if: ${{ !inputs.rotate_oss_credentials && inputs.functions != 'cpu' }}
         env:
           IMAGE: ${{ env.ACR }}/b4/video-2022-func-gpu:${{ needs.build-and-push.outputs.image_tag || inputs.image_tag }}
           FN: video-2022-${{ github.event.inputs.target }}-transcode-gpu
@@ -174,6 +233,7 @@ jobs:
             "$FN" "$IMAGE" "gpu" "${{ github.event.inputs.target }}"
 
       - name: 摘要
+        if: ${{ !inputs.rotate_oss_credentials }}
         run: |
           {
             echo "### 函数部署（${{ github.event.inputs.target }}）"
