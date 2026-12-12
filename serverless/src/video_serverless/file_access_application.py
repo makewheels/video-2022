@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from video_serverless.business.access_fee_outbox import AccessFeeOutbox
 from video_serverless.business.file_access import FileRedirects
 from video_serverless.http import Response
 from video_serverless.ports.file_access import FileAccessEvents
@@ -27,6 +28,7 @@ class FileAccessApplication:
     redirects: FileRedirects
     cycle: RequestCycle
     events: FileAccessEvents | None = None
+    access_fees: AccessFeeOutbox | None = None
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
         if request.path != FILE_ACCESS_PATH:
@@ -41,7 +43,13 @@ class FileAccessApplication:
             claim = AccessClaim(*(metadata.first_parameter(name) for name in ("videoId", "clientId", "sessionId")),
                                 resolution, file_id, timestamp, nonce)
             on_verified = (lambda: self.events.record(claim, metadata)) if self.events is not None else None
-            result = self.redirects.get(claim, signature, on_verified=on_verified)
+            if self.access_fees is None:
+                result = self.redirects.get(claim, signature, on_verified=on_verified)
+            else:
+                def on_redirect(key):
+                    self.access_fees.record(claim, metadata.remote_addr, key)
+
+                result = self.redirects.get(claim, signature, on_redirect=on_redirect)
             if result.error_code is not None:
                 message = {31: "文件不存在", 35: "文件访问签名无效"}[result.error_code]
                 raise UserRequestError(result.error_code, message, result.detail)

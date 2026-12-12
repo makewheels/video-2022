@@ -45,6 +45,8 @@ def handler(event, context):
         event = json.loads(payload) if isinstance(payload, str) else payload
         event = {"action": "recover", **event}
     action = event.get("action")
+    if action == "access-fee-recover":
+        return runtime.application.handle_event(event)
     targeted = "taskId" in event or "taskIds" in event
     if runtime.application.task_events is not None:
         if action == "consume" and targeted and not {"taskId", "attemptId", "deliveryCount"} <= event.keys():
