@@ -41,7 +41,7 @@ class MongoCloudTaskInbox(MongoTaskInbox):
     def due(self, now, limit):
         return self.collection.find({"deadline": {"$lte": now}, "$or": [
             {"status": {"$in": ["CREATED", "SUBMITTED", "PROCESSING", "RETRY_WAIT"]}},
-            {"status": "DEAD", "failureRecorded": False}]}).sort("deadline", 1).limit(limit)
+            {"status": "DEAD", "failureRecorded": False}]}).sort("deadline", 1).limit(limit or 0)
 
 
 class MongoCloudMedia:

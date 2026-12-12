@@ -108,7 +108,14 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               cloud_callback=None, share_links=False, playlist_crud=False,
                               traffic_statistics=False, video_admin=False, object_metadata=None,
                               file_redirects=None, file_access_events=None, app_version_admin_key=None,
-                              openapi_webhooks=False):
+                              openapi_webhooks=False, task_events=False, task_event_worker=None):
+    events = None
+    if task_events:
+        if raw_completion_queue is None or task_event_worker is None:
+            raise ValueError("Task events require the raw completion queue and worker")
+        from video_serverless.adapters.fc_task_events import build_task_events
+
+        events = build_task_events(raw_completion_queue, task_event_worker)
     if file_access_events is not None and file_redirects is None:
         raise ValueError("File access events require file redirects")
     if local_transcode_registration and upload_objects is None:
@@ -292,4 +299,4 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               cloud_callback, traffic_statistics=statistics, video_admin=admin,
                               object_metadata=metadata, app_versions=app_versions, file_access=file_access,
                               bills=bills, exception_logs=exception_logs, openapi_users=openapi_users,
-                              openapi_webhooks=webhook_routes)
+                              openapi_webhooks=webhook_routes, task_events=events)

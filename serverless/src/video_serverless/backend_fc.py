@@ -36,6 +36,8 @@ def _http(event, runtime):
 def handler(event, context):
     event = json.loads(event) if isinstance(event, (bytes, str)) else event
     runtime = get_runtime()
+    if event is None and runtime.application.task_events is not None:
+        return runtime.application.handle_event(event)
     if any(key in event for key in ("requestContext", "httpMethod", "method", "path", "rawPath", "headers", "body")):
         return _http(event, runtime)
     if "triggerTime" in event or "triggerName" in event:
@@ -43,7 +45,13 @@ def handler(event, context):
         event = json.loads(payload) if isinstance(payload, str) else payload
         event = {"action": "recover", **event}
     action = event.get("action")
-    if action == "recover":
+    targeted = "taskId" in event or "taskIds" in event
+    if runtime.application.task_events is not None:
+        if action == "consume" and targeted and not {"taskId", "attemptId", "deliveryCount"} <= event.keys():
+            return runtime.application.handle_event(event | {"action": "task-accepted"})
+        if action == "task-accepted" or (targeted and action in (None, "recover", "timer")) or not event:
+            return runtime.application.handle_event(event)
+    if action == "recover" or (action == "timer" and runtime.application.task_events is not None):
         return runtime.recover(event.get("limit", 100))
     if action == "local-scan":
         return runtime.local_scan.scan(event["videoId"], event.get("fileId"))

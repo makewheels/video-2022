@@ -163,7 +163,7 @@ class CloudTaskSubmission:
             self.inbox.change(row, {"failureRecorded": True})
 
     def recover(self, limit=100):
-        if limit < 1:
+        if limit is not None and limit < 1:
             raise ValueError("Positive scan limit required")
         count = 0
         for row in self.inbox.due(self.clock(), limit):

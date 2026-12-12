@@ -34,7 +34,7 @@ class MongoTaskInbox:
     def due(self, now, limit):
         return self.collection.find({
             "status": {"$in": ["CREATED", "SUBMITTED", "PROCESSING"]}, "deadline": {"$lte": now}
-        }).sort("deadline", 1).limit(limit)
+        }).sort("deadline", 1).limit(limit or 0)
 
 
 class MongoRawDelivery:

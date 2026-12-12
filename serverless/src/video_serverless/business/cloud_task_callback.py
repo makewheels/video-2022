@@ -180,7 +180,7 @@ class CloudTaskCallback:
         LocalOutputRegistration(records, self.objects, self.ids, self.clock, self.audit).persist(lane)
 
     def recover(self, limit=100):
-        if limit <= 0:
+        if limit is not None and limit <= 0:
             return 0
         count = 0
         errors = []

@@ -1,0 +1,176 @@
+from datetime import timedelta
+from types import SimpleNamespace
+from unittest.mock import Mock, call
+from zoneinfo import ZoneInfo
+
+import pytest
+from test_backend_runtime import config as config
+from test_backend_runtime import runtime as runtime
+from test_task_recovery import NOW, MemoryInbox
+
+from video_serverless import backend_fc, backend_runtime
+from video_serverless.adapters.fc_task_events import MongoEventInbox
+from video_serverless.backend_bootstrap import build_backend_application
+from video_serverless.business.task_events import TaskEvents
+from video_serverless.business.task_recovery import RawTaskQueue
+from video_serverless.recovery_application import RecoveryApplication
+
+EMPTY = {"processed": 0, "recovered": 0, "skipped": 0}
+
+
+class EventInbox(MemoryInbox):
+    def send(self, task_id, attempt_id, delivery_count):
+        pass
+
+    def pending(self, now, batch_size):
+        assert batch_size >= 1
+        return [row.copy() for row in self.rows.values()
+                if row["status"] == "SUBMITTED" and row["deliveryConfirmed"] and row["deadline"] > now]
+
+    def due(self, now, batch_size):
+        assert batch_size >= 1
+        return super().due(now, len(self.rows))
+
+
+@pytest.fixture
+def worker():
+    inbox = EventInbox()
+    clock = Mock(return_value=NOW)
+    queue = RawTaskQueue(inbox, inbox, clock)
+    process = Mock()
+    audit = Mock()
+
+    def restart():
+        return TaskEvents(RecoveryApplication(queue, SimpleNamespace(process=process)), inbox, inbox, clock, audit)
+
+    return SimpleNamespace(inbox=inbox, queue=queue, process=process, audit=audit, restart=restart)
+
+
+def test_event_consumes_every_id_from_persisted_payload(worker):
+    for video_id in ("a", "b", "c"):
+        worker.queue.submit(video_id)
+    event = {"taskId": "raw-completion-a", "taskIds": ["raw-completion-a", "raw-completion-b", "raw-completion-c"],
+             "limit": 1}
+    assert worker.restart().handle_event(event) == EMPTY | {"processed": 3}
+    assert worker.process.call_args_list == [call("a"), call("b"), call("c")]
+    assert {row["status"] for row in worker.inbox.rows.values()} == {"SUCCEEDED"}
+
+
+@pytest.mark.parametrize(("status", "event_fields", "reason"), [
+    (None, {}, "missing-task"),
+    ("CREATED", {}, "not-consumable"),
+    ("PROCESSING", {}, "already-claimed"),
+    ("SUBMITTED", {"attemptId": "another-attempt"}, "stale-delivery"),
+    ("SUBMITTED", {"deliveryCount": 0}, "stale-delivery"),
+])
+def test_skip_without_confirmation_or_state_change(worker, status, event_fields, reason):
+    task_id = "raw-completion-a"
+    if status:
+        worker.queue.submit("a")
+        worker.inbox.rows[task_id]["status"] = status
+    before = worker.inbox.get(task_id)
+    assert worker.restart().handle_event({"taskId": task_id, **event_fields}) == EMPTY | {"skipped": 1}
+    assert worker.inbox.get(task_id) == before
+    worker.process.assert_not_called()
+    worker.audit.assert_called_once_with(task_id, reason)
+
+
+def test_duplicate_wakeup_passes_once_through_business_worker(worker):
+    worker.queue.submit("a")
+    event = {"action": "task-accepted", "taskId": "raw-completion-a"}
+    assert worker.restart().handle_event(event) == EMPTY | {"processed": 1}
+    completed = worker.inbox.get(event["taskId"])
+    assert worker.restart().handle_event(event) == EMPTY | {"skipped": 1}
+    assert worker.inbox.get(event["taskId"]) == completed
+    worker.process.assert_called_once_with("a")
+
+
+def test_missing_after_preflight_does_not_confirm_a_delivery(worker, monkeypatch):
+    task_id = "raw-completion-a"
+    worker.queue.submit("a")
+    row = worker.inbox.get(task_id)
+    monkeypatch.setattr(worker.inbox, "get", Mock(side_effect=[row, None]))
+    change = Mock()
+    monkeypatch.setattr(worker.inbox, "change", change)
+    assert worker.restart().handle_event({"taskId": task_id}) == EMPTY | {"skipped": 1}
+    worker.process.assert_not_called()
+    change.assert_not_called()
+    worker.audit.assert_called_once_with(task_id, "missing-task")
+
+
+def test_restart_finishes_remaining_tasks_after_process_interruption(worker):
+    for video_id in ("a", "b", "c"):
+        worker.queue.submit(video_id)
+    event = {"taskIds": ["raw-completion-a", "raw-completion-b", "raw-completion-c"]}
+    worker.process.side_effect = [None, SystemExit(), None]
+    with pytest.raises(SystemExit):
+        worker.restart().handle_event(event)
+    restarted = worker.restart()
+    assert restarted.handle_event(event) == EMPTY | {"processed": 1, "skipped": 2}
+    assert worker.process.call_args_list == [call("a"), call("b"), call("c")]
+    worker.queue.clock.return_value += timedelta(minutes=5)
+    assert restarted.handle_event({"action": "timer", "limit": 1}) == EMPTY | {"recovered": 1}
+    assert worker.inbox.get("raw-completion-b")["errorMessage"] == "Execution outcome unknown"
+
+
+@pytest.mark.parametrize("event", [{"action": "timer", "limit": 1}, {"action": "recover", "limit": 1},
+                                   {"action": "recover", "taskIds": ["raw-completion-a", "raw-completion-b"]}])
+def test_recovery_drains_ready_and_redispatched_tasks(worker, event):
+    worker.queue.submit("a")
+    worker.queue.clock.return_value += timedelta(minutes=5)
+    worker.queue.submit("b")
+    assert worker.restart().handle_event(event) == EMPTY | {"processed": 2, "recovered": 1}
+    assert {args.args[0] for args in worker.process.call_args_list} == {"a", "b"}
+
+
+@pytest.mark.parametrize("event", [None, {}, {"taskIds": []}, {"action": "timer"}, {"action": "recover"}])
+def test_empty_event_or_inbox_is_quiet(worker, event):
+    assert worker.restart().handle_event(event) == EMPTY
+    worker.process.assert_not_called()
+    worker.audit.assert_not_called()
+
+
+@pytest.mark.parametrize("event", [b'{"taskId":"raw-completion-a"}',
+                                   {"action": "consume", "taskId": "raw-completion-a"}])
+def test_composition_is_opt_in_and_fc_event_uses_it(worker, monkeypatch, event):
+    database = Mock(side_effect=AssertionError("Composition should be lazy"))
+    options = dict(profile="prod", local_clock=worker.queue.clock, display_timezone=ZoneInfo("Asia/Shanghai"),
+                   worker=0, datacenter=0, raw_completion_queue=worker.queue,
+                   task_event_worker=SimpleNamespace(process=worker.process))
+    default = build_backend_application(database, object(), **options)
+    assert default.task_events is None
+    with pytest.raises(ValueError, match="disabled"):
+        default.handle_event({"taskId": "raw-completion-a"})
+    enabled = build_backend_application(database, object(), task_events=True, **options)
+    monkeypatch.setattr(backend_fc, "get_runtime", lambda: SimpleNamespace(application=enabled))
+    worker.queue.submit("a")
+    assert backend_fc.handler(event, None) == EMPTY | {"processed": 1}
+    worker.process.assert_called_once_with("a")
+    database.assert_not_called()
+
+
+def test_mongo_cursor_uses_batch_size_without_capping_the_scan():
+    inbox, delivery = Mock(), Mock()
+    scanned = MongoEventInbox(inbox, delivery)
+    for read, query in ((scanned.pending, delivery.pending), (scanned.due, inbox.due)):
+        assert read(NOW, 1) is query.return_value.sort.return_value.batch_size.return_value
+        query.assert_called_once_with(NOW, 0)
+        query.return_value.sort.assert_called_once_with("_id", 1)
+        query.return_value.sort.return_value.batch_size.assert_called_once_with(1)
+
+
+def test_enabled_fc_timer_drains_raw_and_preserves_cloud_recovery(runtime, config, monkeypatch):
+    config["ENABLE_TASK_EVENTS"] = "true"
+    enabled = backend_runtime.build_from_env(config)
+    monkeypatch.setattr(backend_fc, "get_runtime", lambda: enabled)
+    ingest = Mock(return_value=EMPTY | {"processed": 3, "recovered": 2})
+    submissions = Mock(return_value=4)
+    callbacks = Mock(return_value=5)
+    monkeypatch.setattr(TaskEvents, "handle_event", ingest)
+    monkeypatch.setattr(type(enabled.submissions), "recover", submissions)
+    monkeypatch.setattr(type(enabled.application.cloud_callback.callbacks), "recover", callbacks)
+    event = {"triggerName": "timer", "triggerTime": "now", "payload": '{"limit":1}'}
+    assert backend_fc.handler(event, None) == dict(rawRecovered=2, rawConsumed=3, cloudScanned=4, callbacksScanned=5)
+    ingest.assert_called_once_with({"action": "recover", "limit": 1})
+    submissions.assert_called_once_with(None)
+    callbacks.assert_called_once_with(None)

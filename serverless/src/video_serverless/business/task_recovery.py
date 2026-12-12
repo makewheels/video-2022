@@ -7,6 +7,10 @@ from datetime import datetime, timedelta
 from video_serverless.ports.task_inbox import TaskDelivery, TaskInbox
 
 
+class MissingRawCommand(LookupError):
+    pass
+
+
 @dataclass(frozen=True)
 class RawTaskQueue:
     inbox: TaskInbox
@@ -50,7 +54,7 @@ class RawTaskQueue:
     def consume(self, task_id, attempt_id, delivery_count, process):
         row = self.inbox.get(task_id)
         if row is None:
-            raise LookupError("Missing raw command")
+            raise MissingRawCommand("Missing raw command")
         now = self.clock()
         if (row["status"] != "SUBMITTED" or row["attemptId"] != attempt_id or
                 row["deliveryCount"] != delivery_count or row["deadline"] <= now):
@@ -58,8 +62,14 @@ class RawTaskQueue:
         claimed = self.inbox.change(row, {"status": "PROCESSING", "deadline": now + self.lease})
         if claimed:
             process(claimed["payloadSnapshot"]["videoId"])
-            self.inbox.change(claimed, {"status": "SUCCEEDED", "finishTime": self.clock()})
-            return True
+            return self.inbox.change(claimed, {"status": "SUCCEEDED", "finishTime": self.clock()}) is not None
+
+    def recover_task(self, row):
+        if row["status"] == "PROCESSING" or row["deliveryCount"] >= self.max_deliveries:
+            reason = "Execution outcome unknown" if row["status"] == "PROCESSING" else "Delivery budget exhausted"
+            return self.inbox.change(row, {
+                "status": "DEAD", "finishTime": self.clock(), "errorMessage": reason}) is not None
+        return self.dispatch(row)
 
     def recover(self, limit=100):
         if limit < 1:
@@ -67,15 +77,10 @@ class RawTaskQueue:
         changed = 0
         failures = []
         for row in self.inbox.due(self.clock(), limit):
-            if row["status"] == "PROCESSING" or row["deliveryCount"] >= self.max_deliveries:
-                reason = "Execution outcome unknown" if row["status"] == "PROCESSING" else "Delivery budget exhausted"
-                changed += self.inbox.change(row, {
-                    "status": "DEAD", "finishTime": self.clock(), "errorMessage": reason}) is not None
-            else:
-                try:
-                    changed += self.dispatch(row)
-                except Exception as error:
-                    failures.append(error)
+            try:
+                changed += self.recover_task(row)
+            except Exception as error:
+                failures.append(error)
         if failures:
             raise ExceptionGroup("Raw command recovery failed", failures)
         return changed
