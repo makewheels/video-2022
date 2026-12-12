@@ -72,4 +72,7 @@ class CloudTaskCallbackApplication:
         return self.callbacks.handle(body)
 
     def recover(self, limit=100):
-        return self.callbacks.recover(limit)
+        count = self.callbacks.recover(limit)
+        if self.submissions is not None and self.submissions.guard is not None:
+            count += self.submissions.recover(limit)
+        return count
