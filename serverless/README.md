@@ -134,3 +134,27 @@ consume 事件需要 taskId、attemptId、deliveryCount。HTTP body 仅作为路
 运行前应安排独立恢复触发，原片正常投递也依赖消费；默认租约五分钟。
 真实 MPS 查询和 on_ready 副作用尚缺，触及时显式报错。LOCAL 扫描可能已更新 READY，
 重复扫描不会补发该副作用。封面 ACL、真实 FC 提交和生产定时器均未联调。
+
+### M019 事件消费
+
+**已实现。** `RawTaskQueue.submit` 将原片完整意图写入 `rawCompletionInbox`，
+`RawTaskQueue.consume` 按 attempt、投递代次和租约认领，执行完成后记录 `SUCCEEDED`。
+`RawTaskQueue.recover` 恢复可重投的原片任务，`CloudTaskCallback.handle` 与
+`CloudTaskCallback.recover` 分别处理云媒体回执及恢复，`CloudTaskSubmission.recover` 扫描云任务收件箱。
+已有私有原片消费入口每次要求调用方提供一条完整的投递身份，原片定时扫描也限制了单次处理条数。
+
+**本次新增。** `TaskEvents.handle_event(event)` 可从单个或批量 ID 读取 `rawCompletionInbox` 中
+的投递身份和载荷。传入 `{"taskId":"raw-completion-v"}` 或
+`{"action":"task-accepted","taskIds":["raw-completion-a","raw-completion-b"]}` 即可消费已确认投递。
+`{"action":"recover","taskIds":[...]}` 还可重投指定的可恢复到期意图。省略 ID 的 `recover`
+或 `timer` 先处理到期原片任务，再消费当前可认领投递。原片扫描的 `limit` 控制 Mongo 游标每批取数，
+一次调用遍历匹配的工作。集成 FC 的全局定时和恢复调用还会跑完两套既有云任务到期扫描。
+
+定向调用返回 `processed`、`recovered` 和 `skipped` 的计数。缺行、状态不符或身份已经失效时
+记录原因，跳过的投递保留原状态。原片消费通过持久写入 `SUCCEEDED` 确认完成，重放无需再次执行业务。
+调用中断后，重投事件或独立恢复触发可处理剩余任务。已开始执行且结果不明的原片任务仍遵循既有死信协议，
+执行租约到期后记录 `DEAD`，由人工核对已发生的副作用。
+
+`build_backend_application(..., task_events=True)` 需要传入既有 `raw_completion_queue`
+及 `task_event_worker`。集成 FC 可用 `ENABLE_TASK_EVENTS=true` 显式启用，默认关闭。
+消费在单次调用中同步完成。恢复由外部定时或私有恢复事件触发，原片意图保存在既有 Mongo 收件箱。

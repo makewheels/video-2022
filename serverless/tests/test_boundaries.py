@@ -33,17 +33,31 @@ def test_business_and_ports_only_depend_on_pure_values_and_capabilities():
                 allowed.add("video_serverless.business")
             if path.name == "share_links.py" and folder == "business":
                 allowed.add("urllib.parse")
+            if path.name == "access_fee_outbox.py" and folder == "business":
+                allowed.update(("hashlib", "json"))
             assert not forbidden_imports(path.read_text(encoding="utf-8"), package, allowed), path
 
 
-def test_oss_access_batch_adapter_imports_mongo_drivers_only_on_use():
-    source = (ROOT / "adapters" / "mongo_oss_access_batches.py").read_text(encoding="utf-8")
+
+def test_task_event_adapter_loads_persistence_only_at_composition():
+    source = (ROOT / "adapters/fc_task_events.py").read_text(encoding="utf-8")
+    imports = [node for node in ast.parse(source).body if isinstance(node, (ast.Import, ast.ImportFrom))]
+    assert not forbidden_imports(
+        "\n".join(ast.unparse(node) for node in imports), "video_serverless.adapters", PURE_STDLIB | {"logging"}
+    )
+
+@pytest.mark.parametrize("name", [
+    "mongo_oss_access_batches.py", "mongo_task_deadlines.py", "mongo_paid_task_guard.py", "mongo_access_fee_outbox.py",
+])
+def test_optional_adapters_import_mongo_drivers_only_on_use(name):
+    source = (ROOT / "adapters" / name).read_text(encoding="utf-8")
     imports = ast.Module(body=[
         node for node in ast.parse(source).body if isinstance(node, (ast.Import, ast.ImportFrom))
     ], type_ignores=[])
     assert not forbidden_imports(ast.unparse(imports), "video_serverless.adapters", PURE_STDLIB | {
         "functools", "video_serverless.ports",
     })
+
 
 
 @pytest.mark.parametrize("source,package", [

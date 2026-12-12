@@ -82,4 +82,4 @@ class MongoCloudTaskCallbacks:
             {"status": "PROCESSING", "operation": {"$in": ["COVER", "TRANSCODE"]}},
             {"status": {"$in": ["SUBMITTED", "FALLBACK_PENDING"]}, "operation": "TRANSCODE"},
         ]}
-        return self.db.fcTask.find(query).sort([("deadline", 1), ("_id", 1)]).limit(limit)
+        return self.db.fcTask.find(query).sort([("deadline", 1), ("_id", 1)]).limit(limit or 0)

@@ -2,7 +2,7 @@
 
 import logging
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from video_serverless.adapters.mongo_app_versions import MongoAppVersions
@@ -113,10 +113,46 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               cloud_callback=None, share_links=False, playlist_crud=False,
                               traffic_statistics=False, video_admin=False, object_metadata=None,
                               file_redirects=None, file_access_events=None, app_version_admin_key=None,
-                              openapi_webhooks=False, oss_access_batches=False, oss_access_log_bucket=None,
+                              openapi_webhooks=False, task_events=False, task_event_worker=None,
+                              oss_access_batches=False, oss_access_log_bucket=None,
                               oss_access_log_prefix=None, oss_access_log_consumer=None, oss_access_log_lag_days=2,
-                              oss_access_log_page_size=1000, oss_access_log_max_attempts=3,
+                              oss_access_log_page_size=1000, oss_access_log_max_attempts=3, task_deadlines=False,
+                              paid_task_guard=False, paid_task_lookup=None,
+                              paid_task_check_interval=timedelta(seconds=30), paid_task_max_checks=2,
+                              access_fee_outbox=False,
                               oss_access_backfill=False, oss_access_backfill_max_days=31):
+    if paid_task_guard:
+        from video_serverless.adapters.mongo_paid_task_guard import build_paid_task_store
+        from video_serverless.business.paid_task_guard import PaidTaskGuard
+        from video_serverless.business.raw_file_completion import RawFileCompletion
+
+        if cloud_callback is None or cloud_callback.submissions is None:
+            raise ValueError("Paid task guard requires cloud task submissions")
+        original = cloud_callback.submissions
+        store = build_paid_task_store(database_provider, original.inbox)
+        guard = PaidTaskGuard(store, original.clock, paid_task_lookup, paid_task_check_interval,
+                              paid_task_max_checks)
+        submissions = replace(original, inbox=store, guard=guard)
+        cloud_callback = replace(cloud_callback, submissions=submissions)
+        if isinstance(task_event_worker, RawFileCompletion) and task_event_worker.tasks is original:
+            task_event_worker = replace(task_event_worker, tasks=submissions)
+    deadlines = None
+    if task_deadlines:
+        from video_serverless.adapters.mongo_task_deadlines import build_task_deadline_store
+        from video_serverless.business.task_deadlines import TaskDeadlines
+
+        inbox = None if raw_completion_queue is None else raw_completion_queue.inbox
+        clock = local_clock if raw_completion_queue is None else raw_completion_queue.clock
+        deadlines = TaskDeadlines(build_task_deadline_store(database_provider, inbox), clock, lambda: uuid4().hex)
+        if raw_completion_queue is not None:
+            raw_completion_queue = replace(raw_completion_queue, deadlines=deadlines)
+    events = None
+    if task_events:
+        if raw_completion_queue is None or task_event_worker is None:
+            raise ValueError("Task events require the raw completion queue and worker")
+        from video_serverless.adapters.fc_task_events import build_task_events
+
+        events = build_task_events(raw_completion_queue, task_event_worker)
     log_batches = None
     backfill = None
     if oss_access_batches or oss_access_backfill:
@@ -137,6 +173,14 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
             backfill = OssAccessBackfill(collector=log_batches, max_days=oss_access_backfill_max_days)
     if file_access_events is not None and file_redirects is None:
         raise ValueError("File access events require file redirects")
+    access_fees = None
+    if access_fee_outbox:
+        from video_serverless.adapters.mongo_access_fee_outbox import MongoAccessFeeOutbox
+        from video_serverless.business.access_fee_outbox import AccessFeeOutbox
+
+        if file_redirects is None or file_access_events is not None:
+            raise ValueError("Access fee outbox requires file redirects and exclusive access accounting")
+        access_fees = AccessFeeOutbox(MongoAccessFeeOutbox(database_provider), local_clock, display_timezone)
     if local_transcode_registration and upload_objects is None:
         raise ValueError("Local transcode registration requires explicit object credentials")
     if local_cover_access_base_url is not None and (not local_cover_access_base_url or upload_objects is None):
@@ -267,7 +311,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         methods.update(APP_VERSION_METHODS)
     file_access = None
     if file_redirects is not None:
-        file_access = FileAccessApplication(file_redirects, users.cycle, file_access_events)
+        file_access = FileAccessApplication(file_redirects, users.cycle, file_access_events, access_fees)
         methods[FILE_ACCESS_PATH] = "GET"
     admin = None
     video_entities = VideoAdmin(MongoVideoAdmin(database_provider, lambda: datetime.now(UTC)))
@@ -319,6 +363,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               cloud_callback, traffic_statistics=statistics, video_admin=admin,
                               object_metadata=metadata, app_versions=app_versions, file_access=file_access,
                               bills=bills, exception_logs=exception_logs, openapi_users=openapi_users,
-                              openapi_webhooks=webhook_routes,
+                              openapi_webhooks=webhook_routes, task_events=events,
+                              task_deadlines=deadlines, access_fee_outbox=access_fees,
                               oss_access_batches=log_batches if oss_access_batches else None,
                               oss_access_backfill=backfill_routes)

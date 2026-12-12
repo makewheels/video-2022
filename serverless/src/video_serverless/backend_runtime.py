@@ -72,11 +72,21 @@ class BackendRuntime:
             raise ValueError("Positive integer scan limit required")
         counts = {}
         errors = []
-        for name, recover in (("rawRecovered", self.raw.recover), ("rawConsumed", self.consume_pending),
-                              ("cloudScanned", self.submissions.recover),
-                              ("callbacksScanned", self.application.cloud_callback.recover)):
+        scans = [("cloudScanned", self.submissions.recover),
+                 ("callbacksScanned", self.application.cloud_callback.recover)]
+        scan_limit = limit
+        if self.application.task_events is None:
+            scans[:0] = [("rawRecovered", self.raw.recover), ("rawConsumed", self.consume_pending)]
+        else:
+            scan_limit = None
             try:
-                counts[name] = recover(limit)
+                results = self.application.handle_event({"action": "recover", "limit": limit})
+                counts.update(rawRecovered=results["recovered"], rawConsumed=results["processed"])
+            except Exception as error:
+                errors.append(error)
+        for name, recover in scans:
+            try:
+                counts[name] = recover(scan_limit)
             except Exception as error:
                 errors.append(error)
         if errors:
@@ -91,7 +101,7 @@ class BackendRuntime:
 
 
 _FLAGS = ("public_comment_reads", "comment_writes", "video_reactions", "subscription_reads",
-          "subscription_writes", "notification_reads", "notification_writes")
+          "subscription_writes", "notification_reads", "notification_writes", "task_events", "task_deadlines")
 
 
 def build_from_env(environ):
@@ -147,7 +157,10 @@ def build_from_env(environ):
                                                       submissions, clock))
     app = build_backend_application(db, SignedUrls(bucket), profile="prod", local_clock=local_clock,
                                     display_timezone=zone, worker=worker, datacenter=datacenter,
-                                    raw_completion_queue=queue, cloud_callback=callback, **flags)
+                                    raw_completion_queue=queue, cloud_callback=callback,
+                                    task_event_worker=raw.worker, **flags)
+    if app.task_deadlines is not None:
+        raw = RecoveryApplication(app.raw_completion.requests.queue, raw.worker)
     return BackendRuntime(app, raw, submissions, scan, delivery, base)
 
 

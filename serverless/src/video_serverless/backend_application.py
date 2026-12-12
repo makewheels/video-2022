@@ -5,7 +5,10 @@ from dataclasses import dataclass
 from video_serverless.app_version_application import METHODS as APP_VERSION_METHODS
 from video_serverless.app_version_application import AppVersionApplication
 from video_serverless.bill_application import BILL_METHODS, BillApplication
+from video_serverless.business.access_fee_outbox import AccessFeeOutbox
 from video_serverless.business.oss_access_batches import OssAccessBatches
+from video_serverless.business.task_deadlines import TaskDeadlines
+from video_serverless.business.task_events import TaskEvents
 from video_serverless.cloud_task_callback_application import (
     CALLBACK_PATH,
     YOUTUBE_COVER_CALLBACK_PATH,
@@ -77,8 +80,20 @@ class BackendApplication:
     exception_logs: ExceptionLogApplication | None = None
     openapi_users: OpenAPIUserApplication | None = None
     openapi_webhooks: OpenAPIWebhookRoutes | None = None
+    task_events: TaskEvents | None = None
     oss_access_batches: OssAccessBatches | None = None
     oss_access_backfill: OssAccessBackfillRoutes | None = None
+    task_deadlines: TaskDeadlines | None = None
+    access_fee_outbox: AccessFeeOutbox | None = None
+
+    def handle_event(self, event):
+        if isinstance(event, dict) and event.get("action") == "access-fee-recover":
+            if self.access_fee_outbox is None:
+                raise ValueError("Access fee outbox is disabled")
+            return self.access_fee_outbox.recover(event.get("limit", 100))
+        if self.task_events is None:
+            raise ValueError("Task events are disabled")
+        return self.task_events.handle_event(event)
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
         if self.oss_access_backfill is not None and self.oss_access_backfill.matches(request.path):

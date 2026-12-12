@@ -31,6 +31,7 @@ class MongoCloudTaskInbox(MongoTaskInbox):
 
     def change(self, observed, fields):
         match = {k: observed[k] for k in ("_id", "attemptId", "status", "deadline")}
+        match["paidRevision"] = observed.get("paidRevision")
 
         def change(session, _video):
             return self.collection.find_one_and_update(
@@ -41,7 +42,7 @@ class MongoCloudTaskInbox(MongoTaskInbox):
     def due(self, now, limit):
         return self.collection.find({"deadline": {"$lte": now}, "$or": [
             {"status": {"$in": ["CREATED", "SUBMITTED", "PROCESSING", "RETRY_WAIT"]}},
-            {"status": "DEAD", "failureRecorded": False}]}).sort("deadline", 1).limit(limit)
+            {"status": "DEAD", "failureRecorded": False}]}).sort("deadline", 1).limit(limit or 0)
 
 
 class MongoCloudMedia:

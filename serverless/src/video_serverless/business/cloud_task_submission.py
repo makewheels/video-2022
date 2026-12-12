@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from video_serverless.business.cloud_covers import InvalidCoverOutput, register_fc_cover
+from video_serverless.business.paid_task_guard import DispatchResult, PaidState, PaidTaskGuard
 from video_serverless.ports.cloud_tasks import CloudMedia, CloudObjects, CloudSubmitClient
 from video_serverless.ports.task_inbox import TaskInbox
 
@@ -50,6 +51,7 @@ class CloudTaskSubmission:
     callback_url: str
     token: Callable[[int], str]
     jitter: Callable[[], int]
+    guard: PaidTaskGuard | None = None
 
     def prepare(self, operation, video_id, ref_id, source, directory, provider=CPU,
                 timeout=300000, siblings=(), **fields):
@@ -60,18 +62,20 @@ class CloudTaskSubmission:
                        videoId=video_id, bucket=self.bucket, endpoint=self.endpoint, inputKey=source,
                        callbackUrl=self.callback_url, outputDir=directory, **fields)
         payload["transcodeId"] = ref_id if operation == "TRANSCODE" else None
-        return self.inbox.create(dict(_id=task_id, operation=operation, videoId=video_id,
-                                      refId=ref_id, attemptId=attempt, attemptCount=1, maxAttempts=2,
-                                      provider=provider, status="CREATED", createTime=now, deadline=now,
-                                      outputBaseDir=directory, executionTimeoutMs=timeout, payloadSnapshot=payload,
-                                      siblingTaskIds=list(siblings)))
+        row = dict(_id=task_id, operation=operation, videoId=video_id, refId=ref_id,
+                   attemptId=attempt, attemptCount=1, maxAttempts=2, provider=provider, status="CREATED",
+                   createTime=now, deadline=now, outputBaseDir=directory, executionTimeoutMs=timeout,
+                   payloadSnapshot=payload, siblingTaskIds=list(siblings))
+        if self.guard is not None:
+            row.update(self.guard.pending(row))
+        return self.inbox.create(row)
 
     def transcode(self, video_id):
         location = self.media.source(video_id)
         if location is None:
             return
         source, prefix = location
-        self.dispatch(self.prepare("PROBE", video_id, None, source, prefix + "/probe/fc-PROBE-" + video_id))
+        return self.dispatch(self.prepare("PROBE", video_id, None, source, prefix + "/probe/fc-PROBE-" + video_id))
 
     def cover(self, video_id):
         location = self.media.source(video_id)
@@ -82,8 +86,8 @@ class CloudTaskSubmission:
         if cover is None:
             return
         ref, key = cover
-        self.dispatch(self.prepare("COVER", video_id, ref, source, key.rsplit("/", 1)[0],
-                                   imageKey=key, imageFormat="jpg", atSeconds=0))
+        return self.dispatch(self.prepare("COVER", video_id, ref, source, key.rsplit("/", 1)[0],
+                                          imageKey=key, imageFormat="jpg", atSeconds=0))
 
     def lanes(self, row, media):
         video_id = row["videoId"]
@@ -115,6 +119,12 @@ class CloudTaskSubmission:
             self.dispatch(task)
 
     def dispatch(self, row):
+        guard = self.guard
+        if guard is not None:
+            if not row or not all(row.get(key) for key in ("_id", "status", "attemptId", "videoId")):
+                return DispatchResult.INVALID_STATE
+            if row.get("paidState") in (PaidState.SENDING, PaidState.UNKNOWN):
+                return DispatchResult.IN_PROGRESS
         if not row or row["status"] != "CREATED" or not self.media.active(row["videoId"]):
             return
         if any(self.inbox.get(key) is None for key in row.get("siblingTaskIds", ())):
@@ -126,36 +136,69 @@ class CloudTaskSubmission:
         for key in ("imageKey", "playlistKey"):
             if key in payload:
                 payload[key] = directory + "/" + payload[key].rsplit("/", 1)[-1]
-        claimed = self.inbox.change(row, dict(status="SUBMITTED", payloadSnapshot=payload,
-                                    deadline=now + timedelta(milliseconds=row["executionTimeoutMs"])))
+        fields = dict(status="SUBMITTED", payloadSnapshot=payload,
+                      deadline=now + timedelta(milliseconds=row["executionTimeoutMs"]))
+        if guard is not None:
+            if "paidState" not in row:
+                # CREATED rows from before the rollout have never claimed a send.
+                row = self.inbox.change(row, guard.pending(row))
+                if row is None:
+                    return DispatchResult.IN_PROGRESS
+            claimed = guard.claim(row, fields)
+            if isinstance(claimed, DispatchResult):
+                return claimed
+        else:
+            claimed = self.inbox.change(row, fields)
         if not claimed:
             return
         if row["operation"] == "TRANSCODE":
             self.media.playlist(row["refId"], payload["playlistKey"])
+        return self._send(claimed, payload, now)
+
+    def _send(self, claimed, payload, now):
+        guard = self.guard
         try:
-            status, request_id = self.client.submit(row["provider"], payload)
+            status, request_id = self.client.submit(claimed["provider"], payload)
         except (OSError, EOFError):
+            if guard is not None:
+                guard.unknown(claimed)
+                return PaidState.UNKNOWN
             return
         if 200 <= status < 300:
+            if guard is not None:
+                guard.accepted(claimed, request_id)
+                return PaidState.ACCEPTED
             self.inbox.change(claimed, {"fcRequestId": request_id})
-        elif status == 429 and (count := (row.get("submitFailures") or 0) + 1) < 30:
-            self.inbox.change(claimed, dict(status="RETRY_WAIT", deadline=now + timedelta(minutes=1),
-                                            submitFailures=count))
+        elif status == 429 and (count := (claimed.get("submitFailures") or 0) + 1) < 30:
+            fields = dict(status="RETRY_WAIT", deadline=now + timedelta(minutes=1), submitFailures=count)
+            if guard is not None:
+                fields.update(guard.fields(claimed, PaidState.FAILED))
+            self.inbox.change(claimed, fields)
+            if guard is not None:
+                return PaidState.FAILED
         elif status and status < 500:
-            self.failure(claimed, f"FC rejected submission (HTTP {status})", False)
+            fields = {} if guard is None else guard.fields(claimed, PaidState.FAILED)
+            self.failure(claimed, f"FC rejected submission (HTTP {status})", False, fields)
+            if guard is not None:
+                return PaidState.FAILED
+        elif guard is not None:
+            guard.unknown(claimed)
+            return PaidState.UNKNOWN
 
-    def failure(self, row, reason, retryable):
+    def failure(self, row, reason, retryable, acceptance=None):
         now = self.clock()
+        fields = acceptance or {}
         if retryable and row["attemptCount"] < row["maxAttempts"]:
-            self.inbox.change(row, dict(status="RETRY_WAIT", attemptCount=row["attemptCount"] + 1,
-                              attemptId=row["attemptId"] + "-" + self.token(6), errorMessage=reason,
-                              deadline=now + timedelta(milliseconds=10000 + self.jitter())))
-        else:
-            # Persist the projection obligation before touching another collection.
-            dead = self.inbox.change(row, dict(status="DEAD", finishTime=now, deadline=now,
-                                               errorMessage=reason, failureRecorded=False))
-            if dead:
-                self.record_failure(dead)
+            return self.inbox.change(row, fields | dict(
+                status="RETRY_WAIT", attemptCount=row["attemptCount"] + 1,
+                attemptId=row["attemptId"] + "-" + self.token(6), errorMessage=reason,
+                deadline=now + timedelta(milliseconds=10000 + self.jitter())))
+        # Persist the projection obligation before touching another collection.
+        dead = self.inbox.change(row, fields | dict(status="DEAD", finishTime=now, deadline=now,
+                                                   errorMessage=reason, failureRecorded=False))
+        if dead:
+            self.record_failure(dead)
+        return dead
 
     def record_failure(self, row):
         if row["status"] == "DEAD" and not row.get("failureRecorded"):
@@ -163,7 +206,7 @@ class CloudTaskSubmission:
             self.inbox.change(row, {"failureRecorded": True})
 
     def recover(self, limit=100):
-        if limit < 1:
+        if limit is not None and limit < 1:
             raise ValueError("Positive scan limit required")
         count = 0
         for row in self.inbox.due(self.clock(), limit):
@@ -176,33 +219,47 @@ class CloudTaskSubmission:
                 if claimed:
                     self.register(claimed)
             elif status == "SUBMITTED":
-                self.failure(row, "Submission outcome unknown at deadline", False)
+                if self.guard is None or not self.guard.reconcile(row):
+                    reason = ("Submission outcome unknown at deadline" if self.guard is None
+                              else "Accepted cloud task deadline expired")
+                    self.failure(row, reason, False)
             elif status == "DEAD":
                 self.record_failure(row)
             else:
                 if status == "RETRY_WAIT":
-                    row = self.inbox.change(row, {"status": "CREATED", "deadline": self.clock()})
+                    fields = {"status": "CREATED", "deadline": self.clock()}
+                    if self.guard is not None:
+                        fields.update(self.guard.pending(row))
+                    row = self.inbox.change(row, fields)
                 if row:
                     self.dispatch(row)
 
         return count
 
     def callback(self, row, body):
-        if row["attemptId"] != body["attemptId"] or row["status"] != "SUBMITTED":
-            return 200
-        if not self.media.active(row["videoId"]):
-            return 200
-        if body["status"] == "FAILED":
-            self.failure(row, body.get("errorMessage") or "cloud task failed",
-                         body.get("retryable") not in (False, "false", "0"))
-        elif body["status"] == "SUCCEEDED" and (
-                body.get("outputManifestKey") == row["payloadSnapshot"]["outputDir"] + "/result.json"):
-            claimed = self.inbox.change(row, dict(status="PROCESSING", resultManifestKey=body["outputManifestKey"],
-                                                   deadline=self.clock() + timedelta(minutes=5)))
-            if claimed:
-                self.register(claimed)
-        else:
-            return 400
+        while row and row["attemptId"] == body["attemptId"] and row["status"] == "SUBMITTED":
+            if not self.media.active(row["videoId"]):
+                break
+            fields = {} if self.guard is None else self.guard.fields(row, PaidState.ACCEPTED)
+            if body["status"] == "FAILED":
+                changed = self.failure(row, body.get("errorMessage") or "cloud task failed",
+                                       body.get("retryable") not in (False, "false", "0"), fields)
+            elif body["status"] == "SUCCEEDED" and (
+                    body.get("outputManifestKey") == row["payloadSnapshot"]["outputDir"] + "/result.json"):
+                changed = self.inbox.change(row, fields | dict(
+                    status="PROCESSING", resultManifestKey=body["outputManifestKey"],
+                    deadline=self.clock() + timedelta(minutes=5)))
+                if changed:
+                    self.register(changed)
+            else:
+                return 400
+            if changed or self.guard is None:
+                break
+            # A send result or a lookup may have changed the paid lease during the callback.
+            current = self.inbox.get(row["_id"])
+            if not current or current.get("paidRevision") == row.get("paidRevision"):
+                break
+            row = current
         return 200
 
     def register(self, row):
