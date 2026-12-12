@@ -31,9 +31,9 @@ class MongoTaskInbox:
         match = {k: observed[k] for k in ("_id", "attemptId", "status", "deadline", "deliveryCount")}
         return self.collection.find_one_and_update(match, {"$set": fields}, return_document=ReturnDocument.AFTER)
 
-    def due(self, now, limit):
+    def due(self, now, limit, *, statuses=("CREATED", "SUBMITTED", "PROCESSING")):
         return self.collection.find({
-            "status": {"$in": ["CREATED", "SUBMITTED", "PROCESSING"]}, "deadline": {"$lte": now}
+            "status": {"$in": list(statuses)}, "deadline": {"$lte": now},
         }).sort("deadline", 1).limit(limit or 0)
 
 

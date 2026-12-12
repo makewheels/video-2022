@@ -114,7 +114,17 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               openapi_webhooks=False, task_events=False, task_event_worker=None,
                               oss_access_batches=False, oss_access_log_bucket=None,
                               oss_access_log_prefix=None, oss_access_log_consumer=None, oss_access_log_lag_days=2,
-                              oss_access_log_page_size=1000, oss_access_log_max_attempts=3):
+                              oss_access_log_page_size=1000, oss_access_log_max_attempts=3, task_deadlines=False):
+    deadlines = None
+    if task_deadlines:
+        from video_serverless.adapters.mongo_task_deadlines import build_task_deadline_store
+        from video_serverless.business.task_deadlines import TaskDeadlines
+
+        inbox = None if raw_completion_queue is None else raw_completion_queue.inbox
+        clock = local_clock if raw_completion_queue is None else raw_completion_queue.clock
+        deadlines = TaskDeadlines(build_task_deadline_store(database_provider, inbox), clock, lambda: uuid4().hex)
+        if raw_completion_queue is not None:
+            raw_completion_queue = replace(raw_completion_queue, deadlines=deadlines)
     events = None
     if task_events:
         if raw_completion_queue is None or task_event_worker is None:
@@ -321,4 +331,4 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               object_metadata=metadata, app_versions=app_versions, file_access=file_access,
                               bills=bills, exception_logs=exception_logs, openapi_users=openapi_users,
                               openapi_webhooks=webhook_routes, task_events=events,
-                              oss_access_batches=log_batches)
+                              oss_access_batches=log_batches, task_deadlines=deadlines)
