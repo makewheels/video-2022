@@ -78,7 +78,7 @@ export default function CommentSection({ videoId }: CommentSectionProps) {
           value={content}
           onChange={(e) => setContent(e.target.value)}
           placeholder="写下你的评论..."
-          rows={3}
+          rows={content ? 3 : 1}
         />
         <div className="comment-input-actions">
           <button className="btn btn-secondary" onClick={() => setContent('')}>取消</button>
@@ -88,7 +88,7 @@ export default function CommentSection({ videoId }: CommentSectionProps) {
         </div>
       </div>
 
-      <div className="comment-sort">
+      <div className="comment-sort" hidden={total < 2}>
         <button
           className={`btn btn-sm${sort === 'createTime' ? ' active' : ''}`}
           onClick={() => setSort('createTime')}
