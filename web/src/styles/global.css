@@ -1944,18 +1944,26 @@ textarea.form-input {
     overflow-wrap: anywhere;
 }
 
-.watch-actions, .watch-actions .like-buttons, .comment-input-actions, .comment-sort {
+.comment-input-actions, .reply-input-actions, .comment-actions, .comment-sort:not([hidden]) {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
 }
 
+.watch-actions .like-buttons { display: contents; }
+
 .watch-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    align-self: center;
     grid-area: 1 / 2 / 3;
     margin-left: 12px;
 }
 
-.watch-actions .btn, .comment-sort .btn {
+.watch-actions .like-buttons .btn, .watch-actions > .btn-share, .comment-sort .btn {
+    min-height: 40px;
     border-radius: 24px;
     background: var(--bg-secondary);
     color: var(--text-primary);
@@ -1980,7 +1988,7 @@ textarea.form-input {
     padding-top: 20px;
 }
 
-.comment-input textarea {
+.comment-input textarea, .reply-input textarea {
     display: block;
     margin: 14px 0 8px;
     width: 100%;
@@ -1993,7 +2001,24 @@ textarea.form-input {
     background: var(--bg-primary);
 }
 
-.comment-input-actions { justify-content: flex-end; }
+.comment-input-actions, .reply-input-actions {
+    justify-content: flex-end;
+    margin-top: 14px;
+}
+
+.comment-input textarea:placeholder-shown + .comment-input-actions {
+    display: none;
+}
+
+.comment-item { margin-block: 18px; }
+.comment-actions { gap: 20px; }
+.comment-actions .btn-link, .comment-replies-toggle > .btn-link {
+    background: transparent;
+    border: 0;
+    color: var(--text-secondary);
+    cursor: pointer;
+    min-height: 40px;
+}
 .comment-sort { margin: 14px 0; }
 .watch-sidebar:empty { display: none; }
 .watch-sidebar .yt-card-compact { gap: 12px; }
@@ -2038,5 +2063,10 @@ textarea.form-input {
     .watch-layout { padding: 0 16px 24px; }
     .watch-main .player-wrapper { margin-inline: -16px; }
     .watch-main .video-info-section { display: block; }
-    .watch-actions { margin: 14px 0 0; }
+    .watch-actions { margin: 20px 0 4px; gap: clamp(10px, 4vw, 20px); }
+    .watch-actions .like-buttons .btn, .watch-actions > .btn-share {
+        padding-inline: 4px;
+        min-height: 44px;
+        overflow-wrap: anywhere;
+    }
 }
