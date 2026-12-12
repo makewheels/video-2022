@@ -5,6 +5,7 @@ import api from '../utils/api';
 
 interface VideoPlayerProps {
   src: string;
+  poster?: string;
   seekTime?: number;
   videoId: string;
   watchId: string;
@@ -36,6 +37,7 @@ function initializePlayer(
   container: HTMLDivElement,
   src: string,
   seekTime?: number,
+  poster?: string,
 ): ReturnType<typeof videojs> {
   const videoEl = document.createElement('video-js');
   videoEl.classList.add('vjs-big-play-centered');
@@ -49,6 +51,14 @@ function initializePlayer(
     playsinline: true,
     html5: { vhs: { overrideNative: true } },
   });
+
+  if (poster) {
+    const cover = new Image();
+    cover.onload = () => {
+      if (!player.isDisposed()) player.poster(poster);
+    };
+    cover.src = poster;
+  }
 
   player.src({ src, type: 'application/x-mpegURL' });
 
@@ -225,14 +235,14 @@ function setupHeartbeat(
   };
 }
 
-export default function VideoPlayer({ src, seekTime, videoId, watchId }: VideoPlayerProps) {
+export default function VideoPlayer({ src, poster, seekTime, videoId, watchId }: VideoPlayerProps) {
   const videoRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<ReturnType<typeof videojs> | null>(null);
 
   useEffect(() => {
     if (!videoRef.current) return;
 
-    const player = initializePlayer(videoRef.current, src, seekTime);
+    const player = initializePlayer(videoRef.current, src, seekTime, poster);
     playerRef.current = player;
 
     const clientId = getClientId();
@@ -256,7 +266,7 @@ export default function VideoPlayer({ src, seekTime, videoId, watchId }: VideoPl
         playerRef.current = null;
       }
     };
-  }, [src, seekTime, videoId, watchId]);
+  }, [src, poster, seekTime, videoId, watchId]);
 
   return <div ref={videoRef} data-vjs-player />;
 }

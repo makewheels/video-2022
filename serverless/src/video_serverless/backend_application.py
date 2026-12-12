@@ -25,6 +25,7 @@ from video_serverless.notification_application import NotificationApplication
 from video_serverless.object_metadata_application import METADATA_PATH, ObjectMetadataApplication
 from video_serverless.openapi_user_application import OpenAPIUserApplication
 from video_serverless.openapi_webhook_routes import OpenAPIWebhookRoutes
+from video_serverless.oss_access_backfill_routes import OssAccessBackfillRoutes
 from video_serverless.playlist_application import PLAYLIST_ROUTES
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_CRUD_METHODS
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
@@ -81,6 +82,7 @@ class BackendApplication:
     openapi_webhooks: OpenAPIWebhookRoutes | None = None
     task_events: TaskEvents | None = None
     oss_access_batches: OssAccessBatches | None = None
+    oss_access_backfill: OssAccessBackfillRoutes | None = None
     task_deadlines: TaskDeadlines | None = None
     access_fee_outbox: AccessFeeOutbox | None = None
 
@@ -94,6 +96,8 @@ class BackendApplication:
         return self.task_events.handle_event(event)
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
+        if self.oss_access_backfill is not None and self.oss_access_backfill.matches(request.path):
+            return self.oss_access_backfill.dispatch(request, body)
         if self.openapi_webhooks is not None and self.openapi_webhooks.matches(request.path):
             return self.openapi_webhooks.dispatch(request, body)
         if self.openapi_users is not None and self.openapi_users.matches(request.path):

@@ -47,6 +47,7 @@ from video_serverless.business.oauth import OAuthAccess
 from video_serverless.business.object_metadata import VideoObjectMetadata
 from video_serverless.business.openapi_users import OpenAPIUsers
 from video_serverless.business.openapi_webhooks import OpenAPIWebhooks
+from video_serverless.business.oss_access_backfill import OssAccessBackfill
 from video_serverless.business.oss_access_batches import OssAccessBatches
 from video_serverless.business.public_videos import PublicVideos
 from video_serverless.business.raw_file_completion import RawCompletionRequests
@@ -72,6 +73,7 @@ from video_serverless.notification_application import NotificationApplication
 from video_serverless.object_metadata_application import ObjectMetadataApplication
 from video_serverless.openapi_user_application import OpenAPIUserApplication
 from video_serverless.openapi_webhook_routes import OpenAPIWebhookRoutes
+from video_serverless.oss_access_backfill_routes import OssAccessBackfillRoutes
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_METHODS
 from video_serverless.playlist_crud_application import PROTECTED as PLAYLIST_PROTECTED
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
@@ -117,7 +119,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               oss_access_log_page_size=1000, oss_access_log_max_attempts=3, task_deadlines=False,
                               paid_task_guard=False, paid_task_lookup=None,
                               paid_task_check_interval=timedelta(seconds=30), paid_task_max_checks=2,
-                              access_fee_outbox=False):
+                              access_fee_outbox=False,
+                              oss_access_backfill=False, oss_access_backfill_max_days=31):
     if paid_task_guard:
         from video_serverless.adapters.mongo_paid_task_guard import build_paid_task_store
         from video_serverless.business.paid_task_guard import PaidTaskGuard
@@ -151,7 +154,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
 
         events = build_task_events(raw_completion_queue, task_event_worker)
     log_batches = None
-    if oss_access_batches:
+    backfill = None
+    if oss_access_batches or oss_access_backfill:
         if oss_access_log_bucket is None or not oss_access_log_prefix or not callable(oss_access_log_consumer):
             raise ValueError("OSS access batches require an explicit log bucket, prefix and row consumer")
         log_objects = OssAccessLogs(bucket=oss_access_log_bucket)
@@ -165,6 +169,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
             new_batch_id=lambda: uuid4().hex, lag_days=oss_access_log_lag_days, page_size=oss_access_log_page_size,
             max_attempts=oss_access_log_max_attempts,
         )
+        if oss_access_backfill:
+            backfill = OssAccessBackfill(collector=log_batches, max_days=oss_access_backfill_max_days)
     if file_access_events is not None and file_redirects is None:
         raise ValueError("File access events require file redirects")
     access_fees = None
@@ -348,6 +354,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     if openapi_webhooks:
         webhooks = OpenAPIWebhooks(MongoOpenAPIWebhooks(database_provider), oauth.clock, lambda: uuid4().hex)
         webhook_routes = OpenAPIWebhookRoutes(webhooks, oauth, users.cycle)
+    backfill_routes = None if backfill is None else OssAccessBackfillRoutes(backfill=backfill, cycle=users.cycle)
     routing = RoutingApplication(methods, frozenset(protected), users.cycle)
     return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
@@ -357,4 +364,6 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               object_metadata=metadata, app_versions=app_versions, file_access=file_access,
                               bills=bills, exception_logs=exception_logs, openapi_users=openapi_users,
                               openapi_webhooks=webhook_routes, task_events=events,
-                              oss_access_batches=log_batches, task_deadlines=deadlines, access_fee_outbox=access_fees)
+                              task_deadlines=deadlines, access_fee_outbox=access_fees,
+                              oss_access_batches=log_batches if oss_access_batches else None,
+                              oss_access_backfill=backfill_routes)

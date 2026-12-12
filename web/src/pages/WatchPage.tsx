@@ -116,6 +116,7 @@ function WatchPage() {
       <div className="watch-main">
         <div className="player-wrapper">
           <VideoPlayer
+            poster={videoDetail.coverUrl}
             src={watchInfo.multivariantPlaylistUrl}
             seekTime={seekTimeSeconds}
             videoId={watchInfo.videoId}
@@ -127,9 +128,11 @@ function WatchPage() {
           <div className="video-meta">
             {videoDetail.watchCount} 次观看 · {videoDetail.createTimeString}
           </div>
-          <LikeButtons videoId={watchInfo.videoId} />
-          <ShareButton videoId={watchInfo.videoId} />
-          <p className="video-description">{videoDetail.description}</p>
+          <div className="watch-actions">
+            <LikeButtons videoId={watchInfo.videoId} />
+            <ShareButton videoId={watchInfo.videoId} />
+          </div>
+          {videoDetail.description && <p className="video-description">{videoDetail.description}</p>}
         </div>
         <CommentSection videoId={watchInfo.videoId} />
       </div>

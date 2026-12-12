@@ -116,6 +116,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
         "exception_log_application.py",
         "openapi_user_application.py",
         "openapi_webhook_routes.py",
+        "oss_access_backfill_routes.py",
         "traffic_statistics_application.py",
         "bill_application.py",
     ):
@@ -160,9 +161,10 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
             "video_serverless.exception_log_application",
             "video_serverless.openapi_user_application",
             "video_serverless.openapi_webhook_routes",
+            "video_serverless.oss_access_backfill_routes",
         } | (
             {"hmac", "json"} if name in {"cloud_task_callback_application.py", "app_version_application.py"}
-            else {"json"} if name == "openapi_user_application.py" else set()
+            else {"json"} if name in {"openapi_user_application.py", "oss_access_backfill_routes.py"} else set()
         ))
     source = (ROOT / "request_cycle.py").read_text(encoding="utf-8")
     assert not forbidden_imports(source, "video_serverless", PURE_STDLIB | {

@@ -42,6 +42,7 @@ class MongoOssAccessBatches:
         if document is None:
             return None
         fields = {name: document[field] for name, field in _FIELDS.items()}
+        fields["force_reason"] = document.get("forceReason")
         fields["status"] = BatchStatus(fields["status"])
         if fields["keys"] is not None:
             fields["keys"] = tuple(fields["keys"])
@@ -52,6 +53,8 @@ class MongoOssAccessBatches:
         document = {"_id": key, "source": self._source,
                     **{field: getattr(batch, name) for name, field in _FIELDS.items()}}
         document["status"] = batch.status.value
+        if batch.force_reason is not None:
+            document["forceReason"] = batch.force_reason
         if batch.revision:
             result = self._collection.replace_one({"_id": key, "revision": batch.revision - 1}, document)
             return result.matched_count == 1

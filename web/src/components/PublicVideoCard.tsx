@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { Video } from '../types';
 
@@ -42,6 +43,7 @@ function formatRelativeTime(dateStr: string): string {
 }
 
 export default function PublicVideoCard({ video, compact }: PublicVideoCardProps) {
+  const [failedCover, setFailedCover] = useState<string>();
   const navigate = useNavigate();
   const uploaderInitial = (video.uploaderName || '?')[0].toUpperCase();
 
@@ -64,8 +66,8 @@ export default function PublicVideoCard({ video, compact }: PublicVideoCardProps
   return (
     <Link to={`/watch/${video.watchId}`} className={`yt-card${compact ? ' yt-card-compact' : ''}`}>
       <div className="yt-card-thumbnail">
-        {video.coverUrl ? (
-          <img src={video.coverUrl} alt={video.title} loading="lazy" />
+        {video.coverUrl && failedCover !== video.coverUrl ? (
+          <img src={video.coverUrl} alt={video.title} loading="lazy" onError={() => setFailedCover(video.coverUrl)} />
         ) : (
           <div className="yt-card-thumbnail-placeholder">▶</div>
         )}
