@@ -50,17 +50,17 @@ export default function LikeButtons({ videoId }: LikeButtonsProps) {
     <div className="like-buttons">
       <button
         className="btn btn-secondary"
-        style={likeActive ? { fontWeight: 'bold', opacity: 1 } : { opacity: 0.6 }}
+        aria-pressed={likeActive}
         onClick={handleLike}
       >
-        👍 {status.likeCount > 0 ? status.likeCount : ''}
+        点赞 {status.likeCount > 0 ? status.likeCount : ''}
       </button>
       <button
         className="btn btn-secondary"
-        style={dislikeActive ? { fontWeight: 'bold', opacity: 1 } : { opacity: 0.6 }}
+        aria-pressed={dislikeActive}
         onClick={handleDislike}
       >
-        👎
+        不喜欢
       </button>
     </div>
   );
