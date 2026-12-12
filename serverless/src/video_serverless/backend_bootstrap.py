@@ -16,6 +16,7 @@ from video_serverless.adapters.mongo_local_transcodes import MongoLocalTranscode
 from video_serverless.adapters.mongo_notifications import MongoNotifications
 from video_serverless.adapters.mongo_oauth import MongoOAuthAccess
 from video_serverless.adapters.mongo_openapi_webhooks import MongoOpenAPIWebhooks
+from video_serverless.adapters.mongo_oss_access_batches import MongoOssAccessBatches
 from video_serverless.adapters.mongo_playlists import MongoPlaylists
 from video_serverless.adapters.mongo_public_videos import MongoPublicVideos
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
@@ -29,6 +30,7 @@ from video_serverless.adapters.mongo_video_deletion import MongoVideoDeletion
 from video_serverless.adapters.mongo_video_reactions import MongoVideoReactions
 from video_serverless.adapters.mongo_video_search import MongoVideoSearch
 from video_serverless.adapters.mongo_video_status import MongoVideoStatus
+from video_serverless.adapters.oss_access_logs import OssAccessLogs
 from video_serverless.adapters.oss_video_deletion import OssVideoDeletion
 from video_serverless.app_version_application import METHODS as APP_VERSION_METHODS
 from video_serverless.app_version_application import AppVersionApplication
@@ -45,6 +47,7 @@ from video_serverless.business.oauth import OAuthAccess
 from video_serverless.business.object_metadata import VideoObjectMetadata
 from video_serverless.business.openapi_users import OpenAPIUsers
 from video_serverless.business.openapi_webhooks import OpenAPIWebhooks
+from video_serverless.business.oss_access_batches import OssAccessBatches
 from video_serverless.business.public_videos import PublicVideos
 from video_serverless.business.raw_file_completion import RawCompletionRequests
 from video_serverless.business.share_links import ShareLinks
@@ -108,7 +111,24 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               cloud_callback=None, share_links=False, playlist_crud=False,
                               traffic_statistics=False, video_admin=False, object_metadata=None,
                               file_redirects=None, file_access_events=None, app_version_admin_key=None,
-                              openapi_webhooks=False):
+                              openapi_webhooks=False, oss_access_batches=False, oss_access_log_bucket=None,
+                              oss_access_log_prefix=None, oss_access_log_consumer=None, oss_access_log_lag_days=2,
+                              oss_access_log_page_size=1000, oss_access_log_max_attempts=3):
+    log_batches = None
+    if oss_access_batches:
+        if oss_access_log_bucket is None or not oss_access_log_prefix or not callable(oss_access_log_consumer):
+            raise ValueError("OSS access batches require an explicit log bucket, prefix and row consumer")
+        log_objects = OssAccessLogs(bucket=oss_access_log_bucket)
+        log_batches = OssAccessBatches(
+            lister=log_objects, parser=log_objects,
+            progress=MongoOssAccessBatches(
+                database_provider=database_provider, bucket_name=oss_access_log_bucket.bucket_name,
+                log_prefix=oss_access_log_prefix,
+            ),
+            consume=oss_access_log_consumer, log_prefix=oss_access_log_prefix, clock=local_clock,
+            new_batch_id=lambda: uuid4().hex, lag_days=oss_access_log_lag_days, page_size=oss_access_log_page_size,
+            max_attempts=oss_access_log_max_attempts,
+        )
     if file_access_events is not None and file_redirects is None:
         raise ValueError("File access events require file redirects")
     if local_transcode_registration and upload_objects is None:
@@ -292,4 +312,4 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               cloud_callback, traffic_statistics=statistics, video_admin=admin,
                               object_metadata=metadata, app_versions=app_versions, file_access=file_access,
                               bills=bills, exception_logs=exception_logs, openapi_users=openapi_users,
-                              openapi_webhooks=webhook_routes)
+                              openapi_webhooks=webhook_routes, oss_access_batches=log_batches)
