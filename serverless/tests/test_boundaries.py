@@ -44,8 +44,9 @@ def test_task_event_adapter_loads_persistence_only_at_composition():
         "\n".join(ast.unparse(node) for node in imports), "video_serverless.adapters", PURE_STDLIB | {"logging"}
     )
 
-def test_oss_access_batch_adapter_imports_mongo_drivers_only_on_use():
-    source = (ROOT / "adapters" / "mongo_oss_access_batches.py").read_text(encoding="utf-8")
+@pytest.mark.parametrize("name", ["mongo_oss_access_batches.py", "mongo_task_deadlines.py"])
+def test_optional_adapters_import_mongo_drivers_only_on_use(name):
+    source = (ROOT / "adapters" / name).read_text(encoding="utf-8")
     imports = ast.Module(body=[
         node for node in ast.parse(source).body if isinstance(node, (ast.Import, ast.ImportFrom))
     ], type_ignores=[])

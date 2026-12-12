@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
+from video_serverless.business.task_deadlines import RETRY_PENDING
 from video_serverless.business.task_recovery import MissingRawCommand
 from video_serverless.ports.task_events import EventQueue, InboxStore, TaskStore
 
@@ -18,6 +19,7 @@ class TaskEvents:
     inbox: InboxStore
     clock: Callable[[], datetime]
     audit: Callable[[str, str], None]
+    task_deadlines: bool = False
 
     def handle_event(self, event):
         counts = {"processed": 0, "recovered": 0, "skipped": 0}
@@ -85,8 +87,9 @@ class TaskEvents:
             return 0, 0, "changed-lease"
         status = row["status"]
         due = row["deadline"] <= self.clock()
-        if recover and due and (status in {"CREATED", "SUBMITTED"} or
-                                (expire_processing and status == "PROCESSING")):
+        recoverable = (status in {"CREATED", "SUBMITTED"} or (expire_processing and status == "PROCESSING")
+                       or (self.task_deadlines and status in {"PROCESSING", RETRY_PENDING}))
+        if recover and due and recoverable:
             if not self.queue.recover_task(row):
                 return 0, 0, "lost-recovery-claim"
             # The unscoped recovery pass reads its fresh deliveries in the pending pass.
@@ -95,7 +98,7 @@ class TaskEvents:
             current = self.tasks.get(task_id)
             if current is None:
                 return 0, 1, "missing-task"
-            if current["status"] == "DEAD":
+            if current["status"] in {"DEAD", RETRY_PENDING}:
                 return 0, 1, None
             # Only follow the successor of this dispatch, never a different attempt or generation.
             if (current["attemptId"] != row["attemptId"] or
