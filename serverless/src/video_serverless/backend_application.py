@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from video_serverless.app_version_application import METHODS as APP_VERSION_METHODS
 from video_serverless.app_version_application import AppVersionApplication
 from video_serverless.bill_application import BILL_METHODS, BillApplication
+from video_serverless.business.oss_access_batches import OssAccessBatches
 from video_serverless.cloud_task_callback_application import (
     CALLBACK_PATH,
     YOUTUBE_COVER_CALLBACK_PATH,
@@ -75,6 +76,7 @@ class BackendApplication:
     exception_logs: ExceptionLogApplication | None = None
     openapi_users: OpenAPIUserApplication | None = None
     openapi_webhooks: OpenAPIWebhookRoutes | None = None
+    oss_access_batches: OssAccessBatches | None = None
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
         if self.openapi_webhooks is not None and self.openapi_webhooks.matches(request.path):

@@ -36,6 +36,16 @@ def test_business_and_ports_only_depend_on_pure_values_and_capabilities():
             assert not forbidden_imports(path.read_text(encoding="utf-8"), package, allowed), path
 
 
+def test_oss_access_batch_adapter_imports_mongo_drivers_only_on_use():
+    source = (ROOT / "adapters" / "mongo_oss_access_batches.py").read_text(encoding="utf-8")
+    imports = ast.Module(body=[
+        node for node in ast.parse(source).body if isinstance(node, (ast.Import, ast.ImportFrom))
+    ], type_ignores=[])
+    assert not forbidden_imports(ast.unparse(imports), "video_serverless.adapters", PURE_STDLIB | {
+        "functools", "video_serverless.ports",
+    })
+
+
 @pytest.mark.parametrize("source,package", [
     ("import os", "video_serverless.business"),
     ("from pymongo import MongoClient", "video_serverless.business"),
