@@ -8,7 +8,7 @@ from video_serverless.ports.request_identity import RequestMetadata
 
 
 class FileAccessEvents(Protocol):
-    """M013 owns durable access logging and fees after verification, before key lookup."""
+    """Optional legacy event hook after verification, before key lookup."""
 
     def record(self, claim: AccessClaim, request: RequestMetadata) -> None: ...
 
