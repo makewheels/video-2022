@@ -22,7 +22,7 @@ class OAuthAccess:
             return token
         return None
 
-    def identity(self, authorization):
+    def _authenticate(self, authorization):
         if not authorization or not authorization.startswith("Bearer "):
             raise OAuthIdentityError(401, "Missing or invalid Authorization header")
         token = self.validate_access_token(authorization[7:])
@@ -31,6 +31,14 @@ class OAuthAccess:
         app = self.store.app_by_id(token["appId"])
         if not app or app.get("status") != "active":
             raise OAuthIdentityError(403, "OAuth application is not active")
+        return token, app
+
+    def application_id(self, authorization):
+        _, app = self._authenticate(authorization)
+        return str(app["_id"])
+
+    def identity(self, authorization):
+        token, app = self._authenticate(authorization)
         return dict(appId=token["appId"], clientId=app.get("clientId"), tier=app.get("rateLimitTier"),
                     userId=token.get("userId"), scopes=token.get("scopes"))
 

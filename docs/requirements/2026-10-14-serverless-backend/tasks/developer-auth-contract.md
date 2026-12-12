@@ -104,6 +104,14 @@
 - 播放列表读取或修改遇到缺失、软删分别为 200/51 播放列表不存在、200/52 播放列表已删除；所有者不符为 200/53 播放列表和用户不匹配。创建默认 PUBLIC，更新沿用原 visibility。添加单个视频采用 APPEND；移除路径的 itemId 传给 BY_VIDEO_ID。v1 Webhook 删除仅检查应用上下文后按 id 删除；控制台删除另有归属检查。
 - v1 业务返回沿用所调用服务的 Result。VideoException 输出 ErrorCode 的 message；服务抛出的详细文字只进异常日志。其他 Exception（包括方法参数绑定错误）由 GlobalExceptionHandler 保存异常日志并返回 200/1 未知错误。此处假设异常日志可写。
 
+## M056 Python 落点
+
+通过 `build_backend_application(..., openapi_webhooks=True)` 启用三个 v1 配置接口，默认关闭。路由和业务分别位于 `openapi_webhook_routes.py` 与 `business/openapi_webhooks.py`，专用 Mongo 适配沿用 `webhookConfig` 和 `webhookDelivery` 的集合名及字段。OAuth 拒绝响应沿用 Java 拦截器的 `code`、`message` 字段。列表按应用过滤，删除按 ID 执行并保留投递历史。
+
+隔离投递通过 `adapters/openapi_webhook_delivery.py` 的 `build_event_publisher` 组装。调用方注入发送器、任务提交、等待和时钟。事件按视频的 `apiAppId` 查活动订阅，保存 pending 后提交任务，用 UTF-8 正文计算 HMAC-SHA256，最多尝试 5 次，间隔 2、4、8、16 秒。请求构造失败由发送器以 `WebhookRequestError` 通知，网络错误记为 HTTP 状态 0。
+
+与 Java 的差异集中在隔离装配和极端字符的存储。Python 发布器由调用方显式触发，执行器和 HTTP 发送器由调用方提供。Mongo 适配将响应截断时产生的孤立 UTF-16 代理字符写为 U+FFFD，以便保存有效的 BSON 字符串。
+
 ## 旧客户端证据
 
 | 调用方 | 实际请求与消费方式 |

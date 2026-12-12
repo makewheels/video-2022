@@ -91,6 +91,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
         "app_version_application.py",
         "exception_log_application.py",
         "openapi_user_application.py",
+        "openapi_webhook_routes.py",
         "traffic_statistics_application.py",
         "bill_application.py",
     ):
@@ -134,6 +135,7 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
             "video_serverless.bill_application",
             "video_serverless.exception_log_application",
             "video_serverless.openapi_user_application",
+            "video_serverless.openapi_webhook_routes",
         } | (
             {"hmac", "json"} if name in {"cloud_task_callback_application.py", "app_version_application.py"}
             else {"json"} if name == "openapi_user_application.py" else set()
