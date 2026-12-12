@@ -1,5 +1,9 @@
 # 变更日志
 
+## feat: [M022] 未知受理的付费任务防重
+
+- 隔离后端可显式启用 CPU/GPU 提交防重。断连或超时后等待核对，远端确认不存在达到上限后进入死信。详见 [M022 实现与验收](requirements/2026-10-14-serverless-backend/tasks/paid-task-guard.md)。
+
 ## feat: [M060] OSS 访问日志分页采集与断点续跑
 - 隔离后端可显式启用 UTC 单日采集，逐页列举日志对象并保存对象进度。详见 [M060 实现与验收](requirements/2026-10-14-serverless-backend/tasks/m060-oss-access-batches.md)。
 

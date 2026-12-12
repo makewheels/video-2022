@@ -31,6 +31,7 @@ class MongoCloudTaskInbox(MongoTaskInbox):
 
     def change(self, observed, fields):
         match = {k: observed[k] for k in ("_id", "attemptId", "status", "deadline")}
+        match["paidRevision"] = observed.get("paidRevision")
 
         def change(session, _video):
             return self.collection.find_one_and_update(

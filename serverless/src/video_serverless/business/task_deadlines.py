@@ -11,6 +11,13 @@ RETRY_PENDING = "RETRY_PENDING"
 DEADLINE_EXPIRED = "Task deadline expired"
 
 
+def dead_letter_fields(observed, now, error):
+    message = error[:500]
+    return {"status": "DEAD", "finishTime": now, "errorMessage": message, "deadLetter": {
+        "attemptId": observed["attemptId"], "errorMessage": message, "time": now,
+    }}
+
+
 @dataclass(frozen=True)
 class TaskDeadlines:
     store: TaskDeadlineStore
@@ -47,9 +54,7 @@ class TaskDeadlines:
         attempts = observed.get("attempts", 0) + 1
         fields = {"attempts": attempts, "errorMessage": error[:500], "deliveryConfirmed": False}
         if attempts >= self.max_attempts:
-            fields.update(status="DEAD", finishTime=now, deadLetter={
-                "attemptId": observed["attemptId"], "errorMessage": fields["errorMessage"], "time": now,
-            })
+            fields.update(dead_letter_fields(observed, now, error))
         else:
             fields.update(status=RETRY_PENDING, deadline=now + self.backoff * attempts)
         return self.store.change(observed, fields)
