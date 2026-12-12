@@ -1,5 +1,12 @@
 # 接续记录
 
+## 2026-12-12 M056 OpenAPI v1 Webhook 落地
+
+- [PR #277](https://github.com/makewheels/video-2022/pull/277) 合并（`edac6944`）：`/api/v1/webhooks` POST/GET/DELETE + 隔离投递（签名/重试/状态），默认开关 `openapi_webhooks=False`。
+- Java `ApiWebhookController` 逐条对齐：secret=32 位无连字符 UUID、status=active、DELETE 只校验应用上下文后按 id 删（跨应用/不存在都成功）。
+- 本地全量 845 passed / 0 failed（基线 805），ruff 与 500 行门禁通过；真实 FC/Mongo/OAuth 验收仍归 M001，未做。
+- 台账 49/127 已落地、77 待做；下一段 M060（OSS 批处理分页/时区/进度）。
+
 ## 2026-12-02 M046 两套开发者鉴权契约
 
 - [契约、46 条方法/路径及 M047–M052 实现缺口](tasks/developer-auth-contract.md)，[四组黄金样本](../../../serverless/contracts/developer-auth/)。单数应用 JWT、开发者账号 JWT、OAuth token 分别对照旧调用。该批交付文档与合成测试数据。
