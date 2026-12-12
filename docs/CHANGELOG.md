@@ -1,5 +1,8 @@
 # 变更日志
 
+## feat: [M061] 隔离 OSS 访问日志日期范围补采
+- 显式启用后按 UTC 日期范围同步补采，响应逐日给出完成和失败状态。复用 M060 检查点并记录强制重跑原因。[M061 实现与验收](requirements/2026-10-14-serverless-backend/tasks/m061-oss-access-backfill.md)
+
 ## feat: [M060] OSS 访问日志分页采集与断点续跑
 - 隔离后端可显式启用 UTC 单日采集，逐页列举日志对象并保存对象进度。详见 [M060 实现与验收](requirements/2026-10-14-serverless-backend/tasks/m060-oss-access-batches.md)。
 

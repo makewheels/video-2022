@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from enum import StrEnum
 
 from video_serverless.ports.oss_access_batches import (
@@ -50,15 +50,20 @@ class OssAccessBatches:
             raise ValueError("The clock must return a timezone-aware datetime")
         return now.astimezone(UTC)
 
-    def run_day(self, day: date) -> DayResult:
+    def is_eligible(self, day: date) -> bool:
+        return (self._now().date() - day).days > self.lag_days
+
+    def run_day(self, day: date, *, force_reason: str | None = None) -> DayResult:
         if isinstance(day, datetime):
             raise TypeError("run_day expects a UTC date")
-        if day >= self._now().date() - timedelta(days=self.lag_days):
+        if not self.is_eligible(day):
             return DayResult.SKIPPED
 
         day_key = day.isoformat()
         prefix = f"{self.log_prefix}/{day_key.replace('-', '/')}/"
         batch = self.progress.latest(day_key)
+        # A forced run starts a series of new checkpoints after the last completed page.
+        restart = bool(force_reason and batch and batch.status == BatchStatus.DONE and batch.next_token is None)
         if batch is not None and batch.status != BatchStatus.DONE:
             if batch.attempts >= self.max_attempts:
                 if batch.status == BatchStatus.PENDING:
@@ -71,12 +76,14 @@ class OssAccessBatches:
             batch = self._process(batch, prefix)
 
         while batch is None or batch.status == BatchStatus.DONE:
-            if batch is not None and batch.next_token is None:
+            if batch is not None and batch.next_token is None and not restart:
                 return DayResult.DONE
             batch = BatchProgress(
                 date=day_key, batch_id=self.new_batch_id(), batch_number=0 if batch is None else batch.batch_number + 1,
                 input_token=None if batch is None else batch.next_token, update_time=self._now(),
+                force_reason=force_reason if restart else None,
             )
+            restart = False
             self._save(batch)
             batch = self._process(batch, prefix)
         return DayResult.FAILED

@@ -46,6 +46,7 @@ class BatchProgress:
     last_error: str | None = None
     keys: tuple[str, ...] | None = None
     revision: int = 0
+    force_reason: str | None = None
 
 
 class ProgressStore(Protocol):
