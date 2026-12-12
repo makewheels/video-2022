@@ -15,6 +15,7 @@ from video_serverless.adapters.mongo_local_covers import MongoLocalCovers
 from video_serverless.adapters.mongo_local_transcodes import MongoLocalTranscodes
 from video_serverless.adapters.mongo_notifications import MongoNotifications
 from video_serverless.adapters.mongo_oauth import MongoOAuthAccess
+from video_serverless.adapters.mongo_openapi_webhooks import MongoOpenAPIWebhooks
 from video_serverless.adapters.mongo_playlists import MongoPlaylists
 from video_serverless.adapters.mongo_public_videos import MongoPublicVideos
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
@@ -43,6 +44,7 @@ from video_serverless.business.notifications import Notifications
 from video_serverless.business.oauth import OAuthAccess
 from video_serverless.business.object_metadata import VideoObjectMetadata
 from video_serverless.business.openapi_users import OpenAPIUsers
+from video_serverless.business.openapi_webhooks import OpenAPIWebhooks
 from video_serverless.business.public_videos import PublicVideos
 from video_serverless.business.raw_file_completion import RawCompletionRequests
 from video_serverless.business.share_links import ShareLinks
@@ -66,6 +68,7 @@ from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS
 from video_serverless.notification_application import NotificationApplication
 from video_serverless.object_metadata_application import ObjectMetadataApplication
 from video_serverless.openapi_user_application import OpenAPIUserApplication
+from video_serverless.openapi_webhook_routes import OpenAPIWebhookRoutes
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_METHODS
 from video_serverless.playlist_crud_application import PROTECTED as PLAYLIST_PROTECTED
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
@@ -104,7 +107,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
                               cloud_callback=None, share_links=False, playlist_crud=False,
                               traffic_statistics=False, video_admin=False, object_metadata=None,
-                              file_redirects=None, file_access_events=None, app_version_admin_key=None):
+                              file_redirects=None, file_access_events=None, app_version_admin_key=None,
+                              openapi_webhooks=False):
     if file_access_events is not None and file_redirects is None:
         raise ValueError("File access events require file redirects")
     if local_transcode_registration and upload_objects is None:
@@ -271,10 +275,15 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     exception_logs = ExceptionLogApplication(MongoExceptionJournal(database_provider, lambda: datetime.now(UTC)),
                                              users.cycle)
     methods.update(EXCEPTION_LOG_METHODS)
+    oauth = OAuthAccess(MongoOAuthAccess(database_provider), lambda: datetime.now(UTC))
     openapi_users = OpenAPIUserApplication(
-        OpenAPIUsers(users.users), OAuthAccess(MongoOAuthAccess(database_provider), lambda: datetime.now(UTC)),
-        users.cycle, videos, video_entities, covers.signed_one, comment_queries, comment_commands,
+        OpenAPIUsers(users.users), oauth, users.cycle, videos, video_entities, covers.signed_one,
+        comment_queries, comment_commands,
     )
+    webhook_routes = None
+    if openapi_webhooks:
+        webhooks = OpenAPIWebhooks(MongoOpenAPIWebhooks(database_provider), oauth.clock, lambda: uuid4().hex)
+        webhook_routes = OpenAPIWebhookRoutes(webhooks, oauth, users.cycle)
     routing = RoutingApplication(methods, frozenset(protected), users.cycle)
     return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
@@ -282,4 +291,5 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               subscription_mutations, notifications, raw_completion, playlists, shares,
                               cloud_callback, traffic_statistics=statistics, video_admin=admin,
                               object_metadata=metadata, app_versions=app_versions, file_access=file_access,
-bills=bills, openapi_users=openapi_users, exception_logs=exception_logs)
+                              bills=bills, exception_logs=exception_logs, openapi_users=openapi_users,
+                              openapi_webhooks=webhook_routes)
