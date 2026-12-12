@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from video_serverless.app_version_application import METHODS as APP_VERSION_METHODS
 from video_serverless.app_version_application import AppVersionApplication
 from video_serverless.bill_application import BILL_METHODS, BillApplication
+from video_serverless.business.oss_access_batches import OssAccessBatches
 from video_serverless.business.task_events import TaskEvents
 from video_serverless.cloud_task_callback_application import (
     CALLBACK_PATH,
@@ -77,6 +78,7 @@ class BackendApplication:
     openapi_users: OpenAPIUserApplication | None = None
     openapi_webhooks: OpenAPIWebhookRoutes | None = None
     task_events: TaskEvents | None = None
+    oss_access_batches: OssAccessBatches | None = None
 
     def handle_event(self, event):
         if self.task_events is None:

@@ -36,12 +36,23 @@ def test_business_and_ports_only_depend_on_pure_values_and_capabilities():
             assert not forbidden_imports(path.read_text(encoding="utf-8"), package, allowed), path
 
 
+
 def test_task_event_adapter_loads_persistence_only_at_composition():
     source = (ROOT / "adapters/fc_task_events.py").read_text(encoding="utf-8")
     imports = [node for node in ast.parse(source).body if isinstance(node, (ast.Import, ast.ImportFrom))]
     assert not forbidden_imports(
         "\n".join(ast.unparse(node) for node in imports), "video_serverless.adapters", PURE_STDLIB | {"logging"}
     )
+
+def test_oss_access_batch_adapter_imports_mongo_drivers_only_on_use():
+    source = (ROOT / "adapters" / "mongo_oss_access_batches.py").read_text(encoding="utf-8")
+    imports = ast.Module(body=[
+        node for node in ast.parse(source).body if isinstance(node, (ast.Import, ast.ImportFrom))
+    ], type_ignores=[])
+    assert not forbidden_imports(ast.unparse(imports), "video_serverless.adapters", PURE_STDLIB | {
+        "functools", "video_serverless.ports",
+    })
+
 
 
 @pytest.mark.parametrize("source,package", [

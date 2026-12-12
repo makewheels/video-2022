@@ -1,5 +1,8 @@
 # 变更日志
 
+## feat: [M060] OSS 访问日志分页采集与断点续跑
+- 隔离后端可显式启用 UTC 单日采集，逐页列举日志对象并保存对象进度。详见 [M060 实现与验收](requirements/2026-10-14-serverless-backend/tasks/m060-oss-access-batches.md)。
+
 ## fix: 拆分视频存储与函数部署的 dev/prod 身份（2026-12-06）
 - Lighthouse 后端和北京 CPU/GPU 转码函数使用 dev 视频桶凭据，FC 部署使用 prod 凭据。
 - Serverless 隔离发布制品、清单及回执改存 `video-2022-prod/release-artifacts/serverless/`。
