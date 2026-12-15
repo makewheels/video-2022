@@ -7,6 +7,11 @@ from video_serverless.app_version_application import AppVersionApplication
 from video_serverless.bill_application import BILL_METHODS, BillApplication
 from video_serverless.business.access_fee_outbox import AccessFeeOutbox
 from video_serverless.business.oss_access_batches import OssAccessBatches
+from video_serverless.business.oss_daily_collection import (
+    OSS_ACCESS_DAILY,
+    OSS_DAILY_ACTIONS,
+    OssDailyCollection,
+)
 from video_serverless.business.task_deadlines import TaskDeadlines
 from video_serverless.business.task_events import TaskEvents
 from video_serverless.cloud_task_callback_application import (
@@ -89,8 +94,15 @@ class BackendApplication:
     access_fee_outbox: AccessFeeOutbox | None = None
     rate_limits: RateLimitStore | None = None
     openapi_docs: OpenAPIDocRoutes | None = None
+    oss_access_daily: OssDailyCollection | None = None
+    oss_inventory_daily: OssDailyCollection | None = None
 
     def handle_event(self, event):
+        if isinstance(event, dict) and event.get("action") in OSS_DAILY_ACTIONS:
+            daily = self.oss_access_daily if event["action"] == OSS_ACCESS_DAILY else self.oss_inventory_daily
+            if daily is None:
+                raise ValueError("OSS daily collection is disabled")
+            return daily.run(trigger_time=event.get("triggerTime"))
         if isinstance(event, dict) and event.get("action") == "access-fee-recover":
             if self.access_fee_outbox is None:
                 raise ValueError("Access fee outbox is disabled")

@@ -1,4 +1,4 @@
-"""Mongo checkpoints for one OSS bucket and log prefix."""
+"""Mongo checkpoints for one OSS bucket and source prefix."""
 
 from datetime import UTC
 from functools import cached_property
@@ -23,16 +23,17 @@ _FIELDS = {
 
 
 class MongoOssAccessBatches:
-    def __init__(self, database_provider, *, bucket_name: str, log_prefix: str):
+    def __init__(self, database_provider, *, bucket_name: str, log_prefix: str, collection_name="ossAccessLogBatch"):
         self._database_provider = database_provider
         self._source = {"bucket": bucket_name, "prefix": log_prefix.rstrip("/")}
+        self._collection_name = collection_name
 
     @cached_property
     def _collection(self):
         from bson.codec_options import CodecOptions
 
         collection = self._database_provider().get_collection(
-            "ossAccessLogBatch", codec_options=CodecOptions(tz_aware=True, tzinfo=UTC),
+            self._collection_name, codec_options=CodecOptions(tz_aware=True, tzinfo=UTC),
         )
         collection.create_index([("source", 1), ("date", 1), ("batchNumber", -1)], unique=True)
         return collection

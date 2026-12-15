@@ -49,6 +49,7 @@ from video_serverless.business.openapi_users import OpenAPIUsers
 from video_serverless.business.openapi_webhooks import OpenAPIWebhooks
 from video_serverless.business.oss_access_backfill import OssAccessBackfill
 from video_serverless.business.oss_access_batches import OssAccessBatches
+from video_serverless.business.oss_daily_collection import OssDailyCollection
 from video_serverless.business.public_videos import PublicVideos
 from video_serverless.business.raw_file_completion import RawCompletionRequests
 from video_serverless.business.share_links import ShareLinks
@@ -123,6 +124,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               paid_task_check_interval=timedelta(seconds=30), paid_task_max_checks=2,
                               access_fee_outbox=False,
                               oss_access_backfill=False, oss_access_backfill_max_days=31,
+                              oss_access_daily=False, oss_inventory_daily=False,
+                              oss_inventory_bucket=None, oss_inventory_prefix=None,
                               rate_limits: RateLimitStore | None = None, openapi_docs=False):
     if paid_task_guard:
         from video_serverless.adapters.mongo_paid_task_guard import build_paid_task_store
@@ -158,7 +161,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         events = build_task_events(raw_completion_queue, task_event_worker)
     log_batches = None
     backfill = None
-    if oss_access_batches or oss_access_backfill:
+    if oss_access_batches or oss_access_backfill or oss_access_daily:
         if oss_access_log_bucket is None or not oss_access_log_prefix or not callable(oss_access_log_consumer):
             raise ValueError("OSS access batches require an explicit log bucket, prefix and row consumer")
         log_objects = OssAccessLogs(bucket=oss_access_log_bucket)
@@ -174,6 +177,31 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         )
         if oss_access_backfill:
             backfill = OssAccessBackfill(collector=log_batches, max_days=oss_access_backfill_max_days)
+    inventory_daily = None
+    if oss_inventory_daily:
+        from video_serverless.adapters.oss_inventory import OssInventoryReader
+        from video_serverless.adapters.oss_inventory_batches import OssInventoryBatches
+
+        if oss_inventory_bucket is None or not oss_inventory_prefix or not oss_inventory_prefix.rstrip("/"):
+            raise ValueError("OSS inventory requires an explicit bucket and prefix")
+        inventory = OssInventoryBatches(
+            objects=OssAccessLogs(bucket=oss_inventory_bucket),
+            reader=OssInventoryReader(bucket=oss_inventory_bucket, clock=local_clock, zone=display_timezone),
+            database_provider=database_provider, prefix=oss_inventory_prefix, zone=display_timezone,
+        )
+        inventory_batches = OssAccessBatches(
+            lister=inventory, parser=inventory, consume=inventory.consume,
+            progress=MongoOssAccessBatches(
+                database_provider=database_provider, bucket_name=oss_inventory_bucket.bucket_name,
+                log_prefix=oss_inventory_prefix, collection_name="ossInventoryBatch",
+            ),
+            log_prefix=oss_inventory_prefix, day_prefix=inventory.day_prefix, clock=local_clock,
+            new_batch_id=lambda: uuid4().hex,
+        )
+        inventory_daily = OssDailyCollection(collector=inventory_batches, zone=display_timezone, lag_days=0)
+    access_daily = (
+        OssDailyCollection(collector=log_batches, zone=display_timezone, lag_days=2) if oss_access_daily else None
+    )
     if file_access_events is not None and file_redirects is None:
         raise ValueError("File access events require file redirects")
     access_fees = None
@@ -376,4 +404,5 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               task_deadlines=deadlines, access_fee_outbox=access_fees,
                               oss_access_batches=log_batches if oss_access_batches else None,
                               oss_access_backfill=backfill_routes, rate_limits=rate_limits,
+                              oss_access_daily=access_daily, oss_inventory_daily=inventory_daily,
                               openapi_docs=OpenAPIDocRoutes(oauth=oauth) if openapi_docs else None)
