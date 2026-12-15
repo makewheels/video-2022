@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from bson import ObjectId
 from starlette.testclient import TestClient
-from test_playlist_http import task
+from test_playlist_http import CHILD, MASTER, task
 from test_user_mongo_reads import golden_document
 from test_user_mongo_reads import isolated_database as isolated_database
 from test_watch_info import Urls
@@ -164,6 +164,88 @@ def test_root_factory_private_playback_chain_and_user_routes_share_one_cycle(iso
     assert database.video.find_one() == before
     assert database.user.find_one() == before_user
     assert database.get_collection("client").count_documents({}) == 0
+
+
+def test_private_playback_rejects_cross_video_grants_tasks_and_files():
+    base_url = "https://example.invalid"
+    secret = "fixture-secret"
+    owner_token = "fixture-source-owner"
+    source, target = "fixture-private-source", "fixture-private-target"
+    videos, tasks, files = {}, {}, {}
+    for video_id in (source, target):
+        task_id, file_id = f"task-{video_id}", f"file-{video_id}"
+        videos[video_id] = {"_id": video_id, "watch": {"watchId": f"watch-{video_id}"},
+                            "uploaderId": f"owner-{video_id}", "visibility": "PRIVATE", "status": "READY",
+                            "transcodeIds": [task_id]}
+        tasks[task_id] = {"_id": task_id, "videoId": video_id, "resolution": "720p",
+                          "provider": "LOCAL_TRANSCODE", "status": "FINISHED", "tsFileIds": [file_id],
+                          "m3u8Content": "#EXTM3U\nsegment.ts\n"}
+        files[file_id] = {"_id": file_id, "videoId": video_id, "transcodeId": task_id,
+                          "filename": "segment.ts", "tsIndex": 0, "key": f"{video_id}/segment.ts"}
+
+    collections = {name: Mock() for name in ("video", "user", "progress", "transcode", "tsFile",
+                                             "requestLog", "exceptionLog")}
+    videos_by_watch_id = {doc["watch"]["watchId"]: doc for doc in videos.values()}
+    collections["video"].find_one.side_effect = lambda query, *args: (
+        videos.get(query["_id"]) if "_id" in query else videos_by_watch_id.get(query["watch.watchId"])
+    )
+    collections["user"].find_one.side_effect = lambda query, **options: (
+        {"_id": f"owner-{source}"} if query == {"token": owner_token} else None
+    )
+    collections["progress"].find_one.return_value = None
+    collections["transcode"].find_one.side_effect = lambda query: tasks.get(query["_id"])
+    collections["transcode"].find.side_effect = lambda query: [tasks[key] for key in query["_id"]["$in"]]
+    segments = collections["tsFile"]
+    segments.find.side_effect = lambda query: [files[key] for key in query["_id"]["$in"]]
+    segments.find_one.side_effect = lambda query, projection: files.get(query["_id"])
+    database = Mock()
+    database.get_collection.side_effect = lambda name, **options: collections[name]
+
+    def database_provider():
+        return database
+
+    storage = Mock()
+    storage.sign.return_value = "https://storage.invalid/source?signature=fixture"
+    redirects = FileRedirects(keys=MongoFileRedirectKeys(database_provider=database_provider), urls=storage,
+                              signatures=HmacAccessSignatures(secret=secret, clock_ms=lambda: time_ns() // 1_000_000))
+    app = build(database_provider, playback_signature_secret=secret, internal_base_url=base_url,
+                file_redirects=redirects, file_access_events=storage.events)
+
+    with TestClient(create_user_asgi(app), base_url=base_url, follow_redirects=False) as client:
+        info = client.get("/watchController/getWatchInfo", headers={"token": owner_token},
+                          params={"watchId": f"watch-{source}", "clientId": "fixture-client",
+                                  "sessionId": "fixture-session"})
+        assert info.json()["code"] == 0
+        master_url = info.json()["data"]["multivariantPlaylistUrl"]
+        master = client.get(master_url)
+        assert master.status_code == 200 and master.text.startswith("#EXTM3U\n")
+        child_url = master.text.splitlines()[-1]
+        child = client.get(child_url)
+        assert child.status_code == 200 and child.text.startswith("#EXTM3U\n")
+        file_url = child.text.splitlines()[-1]
+        delivery = client.get(file_url)
+        assert delivery.status_code == 302 and delivery.headers["Location"] == storage.sign.return_value
+        storage.sign.assert_called_once_with(f"{source}/segment.ts", 10800)
+        storage.events.record.assert_called_once()
+        storage.reset_mock()
+        segments.reset_mock()
+
+        for url, path, changes in (
+            (master_url, MASTER, {"videoId": target}),
+            (child_url, CHILD, {"videoId": target, "transcodeId": f"task-{target}"}),
+            (child_url, CHILD, {"transcodeId": f"task-{target}"}),
+            (file_url, "/file/access", {"videoId": target}),
+            (file_url, "/file/access", {"fileId": f"file-{target}"}),
+        ):
+            assert urlsplit(url).path == path
+            query = {name: values[0] for name, values in parse_qs(urlsplit(url).query).items()}
+            rejected = client.get(path, params=query | changes)
+            assert rejected.status_code == 200, (path, changes)
+            assert rejected.json() == {"code": 35, "message": "文件访问签名无效", "data": None}, (path, changes)
+            assert "Location" not in rejected.headers
+
+    assert segments.mock_calls == []
+    assert storage.mock_calls == []
 
 
 def test_quality_switch_preserves_each_variant_timeline_and_segment_redirects():
