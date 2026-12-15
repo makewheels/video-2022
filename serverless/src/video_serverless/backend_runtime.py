@@ -103,7 +103,7 @@ class BackendRuntime:
 
 _FLAGS = ("public_comment_reads", "comment_writes", "video_reactions", "subscription_reads",
           "subscription_writes", "notification_reads", "notification_writes", "task_events", "task_deadlines",
-          "openapi_rate_limit", "openapi_docs", "paid_task_guard")
+          "openapi_rate_limit", "openapi_docs", "paid_task_guard", "oauth_exchange")
 
 
 def build_from_env(environ, *, paid_task_lookup=None):

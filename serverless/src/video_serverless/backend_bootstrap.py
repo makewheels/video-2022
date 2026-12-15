@@ -71,6 +71,7 @@ from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
+from video_serverless.oauth_routes import OAuthRoutes
 from video_serverless.object_metadata_application import ObjectMetadataApplication
 from video_serverless.openapi_doc_routes import OpenAPIDocRoutes
 from video_serverless.openapi_user_application import OpenAPIUserApplication
@@ -126,7 +127,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               oss_access_backfill=False, oss_access_backfill_max_days=31,
                               oss_access_daily=False, oss_inventory_daily=False,
                               oss_inventory_bucket=None, oss_inventory_prefix=None,
-                              rate_limits: RateLimitStore | None = None, openapi_docs=False):
+                              rate_limits: RateLimitStore | None = None, openapi_docs=False, oauth_exchange=False):
     if paid_task_guard:
         from video_serverless.adapters.mongo_paid_task_guard import build_paid_task_store
         from video_serverless.business.paid_task_guard import PaidTaskGuard
@@ -378,7 +379,22 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     exception_logs = ExceptionLogApplication(MongoExceptionJournal(database_provider, lambda: datetime.now(UTC)),
                                              users.cycle)
     methods.update(EXCEPTION_LOG_METHODS)
-    oauth = OAuthAccess(MongoOAuthAccess(database_provider), lambda: datetime.now(UTC))
+    def oauth_clock():
+        return datetime.now(UTC)
+
+    oauth_routes = None
+    if oauth_exchange:
+        import bcrypt
+
+        from video_serverless.adapters.mongo_oauth import MongoOAuthStore
+        from video_serverless.business.oauth import OAuthTokens
+
+        # The integrated backend uses the existing OAuth collections and indexes.
+        oauth = OAuthTokens(store=MongoOAuthStore(database_provider=database_provider), clock=oauth_clock,
+                            new_token=lambda: uuid4().hex, check_password=bcrypt.checkpw)
+        oauth_routes = OAuthRoutes(tokens=oauth, cycle=users.cycle)
+    else:
+        oauth = OAuthAccess(store=MongoOAuthAccess(database_provider), clock=oauth_clock)
     openapi_users = OpenAPIUserApplication(
         users=OpenAPIUsers(users.users), oauth=oauth, cycle=users.cycle, videos=videos, video_admin=video_entities,
         signed_cover=covers.signed_one, comment_queries=comment_queries, comment_commands=comment_commands,
@@ -405,4 +421,5 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               oss_access_batches=log_batches if oss_access_batches else None,
                               oss_access_backfill=backfill_routes, rate_limits=rate_limits,
                               oss_access_daily=access_daily, oss_inventory_daily=inventory_daily,
-                              openapi_docs=OpenAPIDocRoutes(oauth=oauth) if openapi_docs else None)
+                              openapi_docs=OpenAPIDocRoutes(oauth=oauth) if openapi_docs else None,
+                              oauth_exchange=oauth_routes)

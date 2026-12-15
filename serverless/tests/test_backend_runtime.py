@@ -52,6 +52,13 @@ def test_routes_and_domain_wiring(runtime, config):
     assert enabled.application.routing.methods == {**app.routing.methods, **COMMENT_READ_METHODS}
 
 
+def test_oauth_exchange_flag_is_opt_in(runtime, config):
+    assert runtime.application.oauth_exchange is None
+    config["ENABLE_OAUTH_EXCHANGE"] = "true"
+    enabled = backend_runtime.build_from_env(config).application
+    assert enabled.oauth_exchange.tokens is enabled.openapi_users.oauth
+
+
 @pytest.mark.parametrize("task_events", ["false", "true"])
 def test_fc_restart_reconciles_paid_send_without_replaying(runtime, config, monkeypatch, task_events):
     assert runtime.submissions.guard is None

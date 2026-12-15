@@ -27,6 +27,7 @@ from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES, FileUpl
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
+from video_serverless.oauth_routes import OAUTH_EXCHANGE_PATHS, OAuthRoutes
 from video_serverless.object_metadata_application import METADATA_PATH, ObjectMetadataApplication
 from video_serverless.openapi_doc_routes import OpenAPIDocRoutes
 from video_serverless.openapi_user_application import OpenAPIUserApplication
@@ -96,6 +97,7 @@ class BackendApplication:
     openapi_docs: OpenAPIDocRoutes | None = None
     oss_access_daily: OssDailyCollection | None = None
     oss_inventory_daily: OssDailyCollection | None = None
+    oauth_exchange: OAuthRoutes | None = None
 
     def handle_event(self, event):
         if isinstance(event, dict) and event.get("action") in OSS_DAILY_ACTIONS:
@@ -116,6 +118,8 @@ class BackendApplication:
         return with_rate_limit(request, lambda: self._dispatch(request, body), store=self.rate_limits)
 
     def _dispatch(self, request: RequestMetadata, body: bytes) -> CycleResult:
+        if self.oauth_exchange is not None and request.method == "POST" and request.path in OAUTH_EXCHANGE_PATHS:
+            return self.oauth_exchange.dispatch(request=request, body=body)
         if self.oss_access_backfill is not None and self.oss_access_backfill.matches(request.path):
             return self.oss_access_backfill.dispatch(request, body)
         if self.openapi_docs is not None and self.openapi_docs.matches(request.path):
