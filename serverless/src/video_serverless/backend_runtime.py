@@ -15,6 +15,7 @@ from video_serverless.adapters.cloud_submit import FcHttpClient
 from video_serverless.adapters.mongo import MongoPublicVideoProbe
 from video_serverless.adapters.mongo_cloud_task_callback import MongoCloudTaskCallbacks
 from video_serverless.adapters.mongo_cloud_tasks import MongoCloudMedia, MongoCloudTaskInbox
+from video_serverless.adapters.mongo_rate_limit import MongoRateLimitStore
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
 from video_serverless.adapters.mongo_task_inbox import MongoRawDelivery, MongoTaskInbox
 from video_serverless.adapters.oss_raw_objects import OssRawObjects
@@ -101,7 +102,8 @@ class BackendRuntime:
 
 
 _FLAGS = ("public_comment_reads", "comment_writes", "video_reactions", "subscription_reads",
-          "subscription_writes", "notification_reads", "notification_writes", "task_events", "task_deadlines")
+          "subscription_writes", "notification_reads", "notification_writes", "task_events", "task_deadlines",
+          "openapi_rate_limit")
 
 
 def build_from_env(environ):
@@ -155,10 +157,11 @@ def build_from_env(environ):
     queue = RawTaskQueue(inbox, delivery, clock)
     raw = RecoveryApplication(queue, RawFileCompletion(MongoRawFileCompletion(db), OssRawObjects(bucket),
                                                       submissions, clock))
+    rate_limits = MongoRateLimitStore(database_provider=db) if flags.pop("openapi_rate_limit") else None
     app = build_backend_application(db, SignedUrls(bucket), profile="prod", local_clock=local_clock,
                                     display_timezone=zone, worker=worker, datacenter=datacenter,
                                     raw_completion_queue=queue, cloud_callback=callback,
-                                    task_event_worker=raw.worker, **flags)
+                                    task_event_worker=raw.worker, rate_limits=rate_limits, **flags)
     if app.task_deadlines is not None:
         raw = RecoveryApplication(app.raw_completion.requests.queue, raw.worker)
     return BackendRuntime(app, raw, submissions, scan, delivery, base)

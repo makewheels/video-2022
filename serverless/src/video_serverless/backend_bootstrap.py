@@ -77,6 +77,7 @@ from video_serverless.oss_access_backfill_routes import OssAccessBackfillRoutes
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_METHODS
 from video_serverless.playlist_crud_application import PROTECTED as PLAYLIST_PROTECTED
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
+from video_serverless.ports.rate_limit import RateLimitStore
 from video_serverless.public_video_application import PublicVideoApplication
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
 from video_serverless.routing_application import RoutingApplication
@@ -120,7 +121,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               paid_task_guard=False, paid_task_lookup=None,
                               paid_task_check_interval=timedelta(seconds=30), paid_task_max_checks=2,
                               access_fee_outbox=False,
-                              oss_access_backfill=False, oss_access_backfill_max_days=31):
+                              oss_access_backfill=False, oss_access_backfill_max_days=31,
+                              rate_limits: RateLimitStore | None = None):
     if paid_task_guard:
         from video_serverless.adapters.mongo_paid_task_guard import build_paid_task_store
         from video_serverless.business.paid_task_guard import PaidTaskGuard
@@ -372,4 +374,4 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               openapi_webhooks=webhook_routes, task_events=events,
                               task_deadlines=deadlines, access_fee_outbox=access_fees,
                               oss_access_batches=log_batches if oss_access_batches else None,
-                              oss_access_backfill=backfill_routes)
+                              oss_access_backfill=backfill_routes, rate_limits=rate_limits)

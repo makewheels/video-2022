@@ -5,8 +5,10 @@ from types import SimpleNamespace
 import pytest
 
 from video_serverless import backend_fc, backend_runtime
+from video_serverless.adapters.mongo_rate_limit import MongoRateLimitStore
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH, YOUTUBE_COVER_CALLBACK_PATH
 from video_serverless.comment_application import COMMENT_READ_METHODS
+from video_serverless.ports.rate_limit import RateLimitDecision
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH
 
 
@@ -44,6 +46,36 @@ def test_routes_and_domain_wiring(runtime, config):
     config["ENABLE_PUBLIC_COMMENT_READS"] = "true"
     enabled = backend_runtime.build_from_env(config)
     assert enabled.application.routing.methods == {**app.routing.methods, **COMMENT_READ_METHODS}
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_fc_v1_rate_limit_is_opt_in(runtime, config, monkeypatch, method):
+    def consume(self, key, application):
+        assert (key, application) == ("192.0.2.1", False)
+        return RateLimitDecision(
+            minute_limit=30, day_limit=5000, minute_remaining=0, day_remaining=4999, reset=1700000060, retry_after=2,
+        )
+
+    monkeypatch.setattr(MongoRateLimitStore, "consume", consume)
+    monkeypatch.setattr(backend_fc, "get_runtime", lambda: runtime)
+    event = {"requestContext": {"http": {"path": "/api/v1/missing", "method": method, "sourceIp": "192.0.2.1"}}}
+    disabled = backend_fc.handler(event, None)
+    assert disabled["statusCode"] == 404
+    assert "X-RateLimit-Limit" not in disabled["headers"]
+
+    config["ENABLE_OPENAPI_RATE_LIMIT"] = "true"
+    enabled = backend_runtime.build_from_env(config)
+    monkeypatch.setattr(backend_fc, "get_runtime", lambda: enabled)
+    response = backend_fc.handler(event, None)
+    assert response["statusCode"] == 429
+    assert response["headers"]["Retry-After"] == "2"
+    assert response["headers"]["X-RateLimit-Daily-Remaining"] == "4999"
+    if method == "HEAD":
+        assert response["body"] == ""
+    else:
+        assert json.loads(response["body"]) == {
+            "error": "rate_limit_exceeded", "message": "请求频率超限", "retryAfter": 2,
+        }
 
 
 @pytest.mark.parametrize("event", [{"httpMethod": "POST", "path": CALLBACK_PATH},

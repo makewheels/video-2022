@@ -29,10 +29,11 @@ from video_serverless.oss_access_backfill_routes import OssAccessBackfillRoutes
 from video_serverless.playlist_application import PLAYLIST_ROUTES
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_CRUD_METHODS
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
+from video_serverless.ports.rate_limit import RateLimitStore
 from video_serverless.ports.request_identity import RequestMetadata
 from video_serverless.public_video_application import PublicVideoApplication
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
-from video_serverless.request_cycle import CycleResult
+from video_serverless.request_cycle import CycleResult, with_rate_limit
 from video_serverless.routing_application import RoutingApplication
 from video_serverless.search_application import SearchApplication
 from video_serverless.share_application import ShareApplication
@@ -85,6 +86,7 @@ class BackendApplication:
     oss_access_backfill: OssAccessBackfillRoutes | None = None
     task_deadlines: TaskDeadlines | None = None
     access_fee_outbox: AccessFeeOutbox | None = None
+    rate_limits: RateLimitStore | None = None
 
     def handle_event(self, event):
         if isinstance(event, dict) and event.get("action") == "access-fee-recover":
@@ -96,6 +98,10 @@ class BackendApplication:
         return self.task_events.handle_event(event)
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
+        # The Java servlet filter runs before routing and the MVC OAuth interceptor.
+        return with_rate_limit(request, lambda: self._dispatch(request, body), store=self.rate_limits)
+
+    def _dispatch(self, request: RequestMetadata, body: bytes) -> CycleResult:
         if self.oss_access_backfill is not None and self.oss_access_backfill.matches(request.path):
             return self.oss_access_backfill.dispatch(request, body)
         if self.openapi_webhooks is not None and self.openapi_webhooks.matches(request.path):
