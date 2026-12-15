@@ -78,7 +78,7 @@ def test_absent_wrong_and_prod_bypass_keep_legacy_error_logs_and_request_complet
     assert all("exceptionMessage" not in record for record in database.exceptionLog.find())
 
 
-def test_required_binding_checks_first_parameter_and_preserves_auth_precedence(composed):
+def test_required_binding_joins_repeated_phone_and_preserves_auth_precedence(composed):
     database, client = composed
     missing = client.get("/user/requestVerificationCode")
     assert missing.status_code == 200
@@ -88,8 +88,10 @@ def test_required_binding_checks_first_parameter_and_preserves_auth_precedence(c
     before = database.requestLog.count_documents({})
     assert client.post("/user/updateProfile", content=b"broken").status_code == 401
     assert database.requestLog.count_documents({}) == before
-    client.get("/user/requestVerificationCode?phone=00000000000&phone=other-fixture")
-    assert database.verification_codes.find_one()["phone"] == PHONE
+    repeated = client.get("/user/requestVerificationCode?phone=00000000000&phone=other-fixture")
+    assert repeated.json() == {"code": 0, "message": "success", "data": None}
+    assert database.verification_codes.find_one()["phone"] == PHONE + ",other-fixture"
+    assert database.verification_codes.count_documents({}) == 1
 
 
 @pytest.mark.parametrize("kind,field", [("client", "clientId"), ("session", "sessionId")])

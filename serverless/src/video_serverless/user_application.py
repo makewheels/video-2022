@@ -49,8 +49,13 @@ class UserRequestError(RuntimeError):
         self.detail = detail
 
 
-def _parameter(request: RequestMetadata, name: str) -> str:
-    value = request.first_parameter(name)
+def _parameter(request: RequestMetadata, name: str, *, join_repeated: bool = False) -> str:
+    if join_repeated:
+        # Spring binds repeated String request parameters as one comma-separated value.
+        values = [value for key, value in request.parameters if key == name]
+        value = ",".join(values) if values else None
+    else:
+        value = request.first_parameter(name)
     if value is None:
         raise UserBindingError("Required request parameter is missing")
     return value
@@ -77,10 +82,13 @@ class UserApplication:
                 raise UserBindingError("Request method is not supported")
             path = metadata.path
             if path == "/user/requestVerificationCode":
-                self.codes.request(_parameter(metadata, "phone"))
+                self.codes.request(phone=_parameter(metadata, "phone", join_repeated=True))
                 return profile_update_response(ProfileUpdateResult())
             if path == "/user/submitVerificationCode":
-                result = self.login.submit(_parameter(metadata, "phone"), _parameter(metadata, "code"))
+                result = self.login.submit(
+                    phone=_parameter(metadata, "phone", join_repeated=True),
+                    code=_parameter(metadata, "code", join_repeated=True),
+                )
                 if result.error_code is not None:
                     raise UserRequestError(result.error_code, {11: "验证码错误", 12: "验证码已过期"}[result.error_code])
                 return login_response(result)
