@@ -3,6 +3,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from unittest.mock import Mock
 
 import pytest
 from bson import ObjectId
@@ -60,6 +61,59 @@ def test_all_capabilities_share_one_cycle_and_no_implicit_ip_supplier():
     with TestClient(create_user_asgi(application)) as client:
         assert client.get("/watchController/addWatchLog?videoId=fixture-video&videoStatus=READY").status_code == 404
         assert client.get("/unknown").status_code == 404
+
+
+def test_both_heartbeat_routes_accept_back_to_back_reports_and_progress_uses_legacy_fields():
+    heartbeat, progress, playback, journal = Mock(), Mock(), Mock(), Mock()
+    progress.find_one.return_value = {"_id": "fixture-progress", "videoId": "fixture-video", "clientId": "c",
+                                      "createTime": datetime(2024, 1, 1, tzinfo=UTC)}
+    playback.find_one.return_value = {"_id": "fixture-session", "heartbeatCount": 0, "maxProgressMs": 0}
+
+    def replace_progress(query, document, *, upsert):
+        assert query == {"_id": "fixture-progress"} and upsert
+        progress.find_one.return_value = document
+
+    def replace_playback(query, document, *, upsert):
+        assert query == {"_id": "fixture-session"} and upsert
+        playback.find_one.return_value = document
+
+    progress.replace_one.side_effect = replace_progress
+    playback.replace_one.side_effect = replace_playback
+    collections = {"heartbeat": heartbeat, "progress": progress, "playbackSession": playback, "requestLog": journal}
+    database = Mock()
+    database.get_collection.side_effect = lambda name, **options: collections[name]
+    application = build(lambda: database)
+    with TestClient(create_user_asgi(application)) as client:
+        for player_time, current_time in ((12345, 45678), (10000, 30000)):
+            assert client.post("/heartbeat/add", json={
+                "videoId": "fixture-video", "clientId": "c", "sessionId": "legacy-session",
+                "playerStatus": "playing", "playerTime": player_time, "currentTimeMs": current_time,
+            }).json()["code"] == 0
+            assert client.post("/playback/heartbeat", json={
+                "playbackSessionId": "fixture-session", "currentTimeMs": current_time,
+                "resolution": "720p", "isPlaying": True, "playerTime": player_time,
+            }).json()["code"] == 0
+        assert client.post("/heartbeat/add", json={
+            "videoId": "fixture-video", "clientId": "c", "sessionId": "legacy-session",
+            "playerStatus": "PLAYING", "playerTime": 12,
+        }).json()["code"] == 0
+        for _ in range(2):
+            assert client.get("/progress/getProgress?videoId=fixture-video&clientId=c").json()["data"] == {
+                "id": "fixture-progress", "videoId": "fixture-video", "clientId": "c", "viewerId": None,
+                "sessionId": "legacy-session", "progressInMillis": 10000,
+                "createTime": "2024-01-01T00:00:00.000Z",
+                "updateTime": progress.find_one.return_value["updateTime"].isoformat(
+                    timespec="milliseconds").replace("+00:00", "Z"),
+            }
+
+    assert [call.args[0]["playerTime"] for call in heartbeat.insert_one.call_args_list] == [12345, 10000, 12]
+    assert progress.replace_one.call_count == playback.replace_one.call_count == 2
+    session = playback.find_one.return_value
+    assert (session["heartbeatCount"], session["currentProgressMs"], session["maxProgressMs"],
+            session["resolution"]) == (2, 30000, 45678, "720p")
+    assert [call.args[0]["requestPath"] for call in journal.insert_one.call_args_list] == [
+        "/playback/heartbeat", "/playback/heartbeat", "/progress/getProgress", "/progress/getProgress",
+    ]
 
 
 def test_hls_watch_log_both_heartbeats_progress_history_and_exit_use_one_backend(composed):

@@ -1,6 +1,7 @@
 """Legacy heartbeat save mapping; no retries or additional validation/ownership rules."""
 
 from bson import ObjectId
+from bson.datetime_ms import DatetimeMS
 from bson.decimal128 import Decimal128
 from bson.int64 import Int64
 
@@ -16,6 +17,9 @@ class MongoHeartbeatStore:
                   "clientTime": heartbeat.client_time, "createTime": heartbeat.created_at,
                   "type": heartbeat.type, "event": heartbeat.event, "playerStatus": heartbeat.player_status}
         document = {key: value for key, value in fields.items() if value is not None}
+        for date_field in ("clientTime", "createTime"):
+            if isinstance(document.get(date_field), int):
+                document[date_field] = DatetimeMS(document[date_field])
         if heartbeat.player_time is not None:
             document["playerTime"] = Int64(heartbeat.player_time)
         if heartbeat.player_volume is not None:
