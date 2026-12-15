@@ -62,6 +62,69 @@ def test_oauth_exchange_flag_is_opt_in(runtime, config):
     assert enabled.oauth_exchange.tokens is enabled.openapi_users.oauth
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_fc_restart_recovers_accepted_execution_timeout(runtime, config, monkeypatch, enabled):
+    if enabled:
+        config["ENABLE_CLOUD_TASK_TIMEOUT_RETRY"] = "true"
+    else:
+        config["ENABLE_PAID_TASK_GUARD"] = "true"
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 12, 16, tzinfo=UTC)
+    inbox = Inbox()
+    send = Mock(side_effect=[(202, "first"), (202, "second")])
+    failed = Mock()
+    monkeypatch.setattr(backend_runtime, "datetime", clock)
+    monkeypatch.setattr(backend_runtime, "MongoCloudTaskInbox", lambda db: inbox)
+    monkeypatch.setattr(backend_runtime.MongoCloudMedia, "active", lambda self, video_id: True)
+    monkeypatch.setattr(backend_runtime.MongoCloudMedia, "failed", failed)
+    monkeypatch.setattr(backend_runtime.FcHttpClient, "submit", send)
+    monkeypatch.setattr(type(runtime.raw.queue.inbox), "due", Mock(return_value=[]))
+    monkeypatch.setattr(type(runtime.delivery), "pending", Mock(return_value=[]))
+    monkeypatch.setattr(type(runtime.application.cloud_callback.callbacks), "recover", Mock(return_value=0))
+
+    initial = backend_runtime.build_from_env(config)
+    first = initial.submissions.prepare(operation="PROBE", video_id="v", ref_id=None,
+                                        source="source.mp4", directory="probe")
+    initial.submissions.dispatch(row=first)
+    task_id = first["_id"]
+    accepted = inbox.get(task_id)
+    lookup = Mock()
+    restarted = backend_runtime.build_from_env(config, paid_task_lookup=lookup)
+    monkeypatch.setattr(backend_fc, "get_runtime", lambda: restarted)
+    event = {"action": "recover", "limit": 1}
+    clock.now.return_value = accepted["deadline"] - timedelta(milliseconds=1)
+    assert backend_fc.handler(event, None)["cloudScanned"] == 0
+    clock.now.return_value = accepted["deadline"]
+    assert backend_fc.handler(event, None)["cloudScanned"] == 1
+
+    if enabled:
+        saved = inbox.get(task_id)
+        assert saved["status"] == "RETRY_WAIT" and saved["attemptCount"] == 2
+        assert saved["attemptId"] != accepted["attemptId"] and saved["deadline"] > accepted["deadline"]
+        send.assert_called_once()
+        failed.assert_not_called()
+        clock.now.return_value = saved["deadline"]
+        restarted = backend_runtime.build_from_env(config, paid_task_lookup=lookup)
+        assert backend_fc.handler(event, None)["cloudScanned"] == 1
+        retry = inbox.get(task_id)
+        assert retry["status"] == "SUBMITTED" and retry["attemptId"] == saved["attemptId"]
+        assert retry["payloadSnapshot"]["outputDir"] == "probe/attempts/" + saved["attemptId"]
+        assert retry["fcRequestId"] == "second"
+        assert backend_fc.handler(event, None)["cloudScanned"] == 0
+        clock.now.return_value = retry["deadline"]
+        assert backend_fc.handler(event, None)["cloudScanned"] == 1
+
+    dead = inbox.get(task_id)
+    assert dead["status"] == "DEAD" and dead["failureRecorded"] is True
+    app = restarted.application.cloud_callback
+    for attempt_id in {accepted["attemptId"], dead["attemptId"]}:
+        assert app.callback(dict(taskId=task_id, attemptId=attempt_id, status="FAILED")) == 200
+    assert backend_fc.handler(event, None)["cloudScanned"] == 0
+    assert inbox.get(task_id) == dead and send.call_count == (2 if enabled else 1)
+    failed.assert_called_once()
+    lookup.assert_not_called()
+
+
 @pytest.mark.parametrize("paid_guard", [False, True])
 @pytest.mark.parametrize("task_events", [False, True])
 def test_fc_restart_dispatches_saved_unsent_task_once(runtime, config, monkeypatch, paid_guard, task_events):

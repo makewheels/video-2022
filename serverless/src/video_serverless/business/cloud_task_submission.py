@@ -52,6 +52,7 @@ class CloudTaskSubmission:
     token: Callable[[int], str]
     jitter: Callable[[], int]
     guard: PaidTaskGuard | None = None
+    retry_accepted_timeouts: bool = False
 
     def prepare(self, operation, video_id, ref_id, source, directory, provider=CPU,
                 timeout=300000, siblings=(), **fields):
@@ -219,10 +220,11 @@ class CloudTaskSubmission:
                 if claimed:
                     self.register(claimed)
             elif status == "SUBMITTED":
-                if self.guard is None or not self.guard.reconcile(row):
-                    reason = ("Submission outcome unknown at deadline" if self.guard is None
-                              else "Accepted cloud task deadline expired")
-                    self.failure(row, reason, False)
+                if self.guard is None:
+                    self.failure(row=row, reason="Submission outcome unknown at deadline", retryable=False)
+                elif self.guard.reconcile(row) is False:
+                    self.failure(row=row, reason="Accepted cloud task deadline expired",
+                                 retryable=self.retry_accepted_timeouts)
             elif status == "DEAD":
                 self.record_failure(row)
             else:

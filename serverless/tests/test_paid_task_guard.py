@@ -351,6 +351,46 @@ def test_legacy_rows_can_be_adopted_without_replaying_unknown_send(tasks):
     tasks.client.submit.assert_called_once()
 
 
+def test_execution_timeout_retry_leaves_unknown_acceptance_in_reconciliation(tasks):
+    tasks.client.submit.side_effect = TimeoutError
+    tasks.guard.lookup.return_value = None
+    tasks.dispatch(row=prepare(tasks))
+    unknown = tasks.inbox.get(KEY)
+    restarted = replace(tasks, retry_accepted_timeouts=True)
+
+    waiting = expire(restarted)
+    assert (waiting["status"], waiting["paidState"]) == ("SUBMITTED", PaidState.UNKNOWN)
+    assert waiting["deadline"] > unknown["deadline"]
+    assert waiting["attemptId"] == unknown["attemptId"] and waiting["attemptCount"] == 1
+    tasks.guard.lookup.assert_called_once_with(CPU, KEY, unknown["attemptId"])
+    tasks.media.failed.assert_not_called()
+    tasks.client.submit.assert_called_once()
+
+
+def test_stale_execution_timeout_scan_preserves_completed_attempt(tasks, monkeypatch):
+    tasks.dispatch(row=prepare(tasks))
+    observed = tasks.inbox.get(KEY)
+    tasks.clock.return_value = observed["deadline"]
+    tasks.objects.manifest.return_value = {
+        "schemaVersion": 1, "taskId": KEY, "attemptId": observed["attemptId"], "operation": "TRANSCODE",
+    }
+    assert tasks.callback(row=observed, body={
+        "status": "SUCCEEDED", "attemptId": observed["attemptId"],
+        "outputManifestKey": observed["payloadSnapshot"]["outputDir"] + "/result.json",
+    }) == 200
+    completed = tasks.inbox.get(KEY)
+    restarted = replace(tasks, retry_accepted_timeouts=True)
+
+    with monkeypatch.context() as scan:
+        scan.setattr(tasks.inbox, "due", Mock(return_value=[observed]))
+        restarted.recover()
+    assert completed["status"] == "SUCCEEDED" and completed["finishTime"] == observed["deadline"]
+    assert tasks.inbox.get(KEY) == completed and restarted.recover() == 0
+    tasks.media.finish.assert_called_once()
+    tasks.media.failed.assert_not_called()
+    tasks.client.submit.assert_called_once()
+
+
 def test_confirmed_throttle_keeps_existing_retry_path(tasks):
     tasks.client.submit.side_effect = [(429, None), (202, "request")]
     row = prepare(tasks)

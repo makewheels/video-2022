@@ -98,10 +98,13 @@ class CloudTaskCallback:
         if status == "READY" and video.get("status") != status:
             records.patch("fcTask", task["_id"], {"readyPending": True, "deadline": self.clock()})
 
-    def _complete(self, task_id, attempt):
+    def _complete(self, task_id, attempt, *, observed_deadline=None):
         def register(records):
             task = records.get("fcTask", task_id)
             if not task or task["attemptId"] != attempt or task["status"] != "PROCESSING":
+                return
+            if observed_deadline is not None and (
+                    task["deadline"] != observed_deadline or observed_deadline > self.clock()):
                 return
             if not records.serialize_video(task["videoId"]):
                 return
@@ -199,7 +202,7 @@ class CloudTaskCallback:
         if task.get("readyPending"):
             self._notify(task["_id"])
         elif task["status"] == "PROCESSING":
-            self._complete(task["_id"], task["attemptId"])
+            self._complete(task_id=task["_id"], attempt=task["attemptId"], observed_deadline=task["deadline"])
         elif task["operation"] == "TRANSCODE":
             self.store.atomic(lambda records: self._expire(records, task))
 

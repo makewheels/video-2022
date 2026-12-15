@@ -121,14 +121,14 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               oss_access_batches=False, oss_access_log_bucket=None,
                               oss_access_log_prefix=None, oss_access_log_consumer=None, oss_access_log_lag_days=2,
                               oss_access_log_page_size=1000, oss_access_log_max_attempts=3, task_deadlines=False,
-                              paid_task_guard=False, paid_task_lookup=None,
+                              paid_task_guard=False, paid_task_lookup=None, cloud_task_timeout_retry=False,
                               paid_task_check_interval=timedelta(seconds=30), paid_task_max_checks=2,
                               access_fee_outbox=False,
                               oss_access_backfill=False, oss_access_backfill_max_days=31,
                               oss_access_daily=False, oss_inventory_daily=False,
                               oss_inventory_bucket=None, oss_inventory_prefix=None,
                               rate_limits: RateLimitStore | None = None, openapi_docs=False, oauth_exchange=False):
-    if paid_task_guard:
+    if paid_task_guard or cloud_task_timeout_retry:
         from video_serverless.adapters.mongo_paid_task_guard import build_paid_task_store
         from video_serverless.business.paid_task_guard import PaidTaskGuard
         from video_serverless.business.raw_file_completion import RawFileCompletion
@@ -137,9 +137,10 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
             raise ValueError("Paid task guard requires cloud task submissions")
         original = cloud_callback.submissions
         store = build_paid_task_store(database_provider, original.inbox)
-        guard = PaidTaskGuard(store, original.clock, paid_task_lookup, paid_task_check_interval,
-                              paid_task_max_checks)
-        submissions = replace(original, inbox=store, guard=guard)
+        guard = PaidTaskGuard(store=store, clock=original.clock, lookup=paid_task_lookup,
+                              check_interval=paid_task_check_interval, max_checks=paid_task_max_checks)
+        submissions = replace(original, inbox=store, guard=guard,
+                              retry_accepted_timeouts=cloud_task_timeout_retry)
         cloud_callback = replace(cloud_callback, submissions=submissions)
         if isinstance(task_event_worker, RawFileCompletion) and task_event_worker.tasks is original:
             task_event_worker = replace(task_event_worker, tasks=submissions)

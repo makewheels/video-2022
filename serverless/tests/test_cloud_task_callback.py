@@ -1,4 +1,5 @@
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -217,6 +218,32 @@ def test_registration_recovery_ignores_out_of_order_failure(env):
     env.db.patch("fcTask", "a", {"deadline": NOW})
     assert env.app.recover(1) == 1
     assert env.db.get("fcTask", "a")["status"] == "SUCCEEDED"
+
+
+def test_restarted_registration_ignores_stale_scan_after_lease_refresh(env, monkeypatch):
+    service = env.app.callbacks
+    saved = {"status": "PROCESSING", "resultManifestKey": "a/result.json"}
+    env.db.patch("fcTask", "a", saved)
+    observed = env.db.get("fcTask", "a")
+    fresh_deadline = NOW + timedelta(minutes=5)
+    env.db.patch("fcTask", "a", {"deadline": fresh_deadline})
+    read_manifest = Mock(wraps=service.manifest)
+    clock = Mock(return_value=NOW)
+    restarted = replace(service, manifest=read_manifest, clock=clock)
+    with monkeypatch.context() as scan:
+        scan.setattr(env.db, "due", Mock(return_value=[observed]))
+        restarted.recover()
+    assert env.db.get("fcTask", "a") == observed | {"deadline": fresh_deadline}
+    read_manifest.assert_not_called()
+
+    clock.return_value = fresh_deadline
+    restarted.recover()
+    done = env.db.get("fcTask", "a")
+    assert done["status"] == "SUCCEEDED" and done["finishTime"] == fresh_deadline
+    assert restarted.handle(body("a") | {"status": "FAILED"}) == 200
+    assert restarted.recover() == 0
+    assert env.db.get("fcTask", "a") == done
+    read_manifest.assert_called_once_with(saved["resultManifestKey"])
 
 
 def test_retired_fallback_and_expired_task_are_terminal(env):
