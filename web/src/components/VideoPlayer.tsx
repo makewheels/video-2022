@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type FullscreenToggle from 'video.js/dist/types/control-bar/fullscreen-toggle';
 import videojs from 'video.js';
 import 'video.js/dist/video-js.css';
 import api from '../utils/api';
@@ -79,6 +80,35 @@ function initializePlayer(
   }
 
   return player;
+}
+
+// Android WeChat can retain native fullscreen zoom after returning to the page.
+// Keep the toggle and keyboard shortcut inside the current WebView.
+function setupFullscreen(player: ReturnType<typeof videojs>) {
+  if (!/Android/i.test(navigator.userAgent) || !/MicroMessenger/i.test(navigator.userAgent)) {
+    return guardFullscreenZoom(player);
+  }
+
+  const toggle = player.getChild('controlBar')?.getChild('fullscreenToggle') as FullscreenToggle | undefined;
+  toggle?.enable();
+  const syncToggle = () => toggle?.handleFullscreenChange();
+  player.on('enterFullWindow', syncToggle);
+  player.on('exitFullWindow', syncToggle);
+
+  const { requestFullscreen, exitFullscreen } = player;
+  player.requestFullscreen = async () => {
+    if (!player.isFullWindow) player.enterFullWindow();
+  };
+  player.exitFullscreen = async () => {
+    if (player.isFullWindow) player.exitFullWindow();
+  };
+  return () => {
+    if (player.isFullWindow) player.exitFullWindow();
+    player.off('enterFullWindow', syncToggle);
+    player.off('exitFullWindow', syncToggle);
+    player.requestFullscreen = requestFullscreen;
+    player.exitFullscreen = exitFullscreen;
+  };
 }
 
 // Mobile browsers can carry landscape zoom back into the inline page even
@@ -289,7 +319,7 @@ export default function VideoPlayer({ src, poster, seekTime, videoId, watchId }:
 
     const player = initializePlayer(videoRef.current, src, seekTime, poster);
     playerRef.current = player;
-    const cleanupZoom = guardFullscreenZoom(player);
+    const cleanupFullscreen = setupFullscreen(player);
 
     const clientId = getClientId();
     const sessionId = getSessionId();
@@ -298,7 +328,7 @@ export default function VideoPlayer({ src, poster, seekTime, videoId, watchId }:
     document.addEventListener('keydown', handleKeydown);
 
     return () => {
-      cleanupZoom?.();
+      cleanupFullscreen?.();
       clearInterval(heartbeat.heartbeatInterval);
       clearInterval(heartbeat.playbackInterval);
       clearInterval(heartbeat.progressInterval);

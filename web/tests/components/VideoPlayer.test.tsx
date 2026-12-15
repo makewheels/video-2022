@@ -15,6 +15,10 @@ const mockPlayer = {
   paused: vi.fn(() => false),
   volume: vi.fn(() => 1),
   muted: vi.fn(),
+  getChild: vi.fn(),
+  isFullWindow: false,
+  enterFullWindow: vi.fn(function () { mockPlayer.isFullWindow = true; }),
+  exitFullWindow: vi.fn(function () { mockPlayer.isFullWindow = false; }),
   isFullscreen: vi.fn(() => false),
   exitFullscreen: vi.fn(),
   requestFullscreen: vi.fn(),
@@ -162,6 +166,27 @@ describe('VideoPlayer', () => {
 });
 
 function testPlayerDimensions() {
+  it('keeps Android WeChat fullscreen inside the page and restores it on unmount', () => {
+    vi.stubGlobal('navigator', Object.create(navigator, {
+      userAgent: { value: 'Mozilla/5.0 (Linux; Android 14) MicroMessenger/8.0' },
+    }));
+    const { requestFullscreen, exitFullscreen } = mockPlayer;
+    const { unmount } = render(
+      <VideoPlayer src="https://example.com/test.m3u8" videoId="v_1" watchId="w_1" />,
+    );
+    mockPlayer.requestFullscreen();
+    mockPlayer.requestFullscreen();
+    expect(mockPlayer.enterFullWindow).toHaveBeenCalledTimes(1);
+    mockPlayer.exitFullscreen();
+    expect(mockPlayer.exitFullWindow).toHaveBeenCalledTimes(1);
+    mockPlayer.requestFullscreen();
+    unmount();
+    expect(mockPlayer.exitFullWindow).toHaveBeenCalledTimes(2);
+    expect(requestFullscreen).not.toHaveBeenCalled();
+    expect(exitFullscreen).not.toHaveBeenCalled();
+    expect(mockPlayer.requestFullscreen).toBe(requestFullscreen);
+  });
+
   it('keeps inline sizing independent of fullscreen and respects portrait metadata', () => {
     const { container } = render(
       <VideoPlayer src="https://example.com/portrait.m3u8" videoId="v_1" watchId="w_1" />,
@@ -185,7 +210,7 @@ function testPlayerDimensions() {
     meta.content = original;
     document.head.append(meta);
     vi.stubGlobal('visualViewport', { scale });
-    vi.stubGlobal('navigator', Object.create(navigator, { maxTouchPoints: { value: 1 } }));
+    vi.stubGlobal('navigator', Object.create(navigator, { maxTouchPoints: { value: 1 }, userAgent: { value: 'Android Chrome' } }));
     const { unmount } = render(
       <VideoPlayer src="https://example.com/v.m3u8" videoId="v_1" watchId="w_1" />,
     );
