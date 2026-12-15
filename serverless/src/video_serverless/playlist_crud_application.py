@@ -87,6 +87,8 @@ class PlaylistCrudApplication:
                 if action == "createPlaylist":
                     data = self.store.create(owner, fields)
                 else:
+                    if action == "updatePlaylist":
+                        fields.setdefault("visibility", None)
                     data = self.store.mutate(action, owner, fields)
                 return _payload(data, message=_MESSAGES[action])
             if action in _STATE_MESSAGES:

@@ -347,8 +347,9 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     methods.update(EXCEPTION_LOG_METHODS)
     oauth = OAuthAccess(MongoOAuthAccess(database_provider), lambda: datetime.now(UTC))
     openapi_users = OpenAPIUserApplication(
-        OpenAPIUsers(users.users), oauth, users.cycle, videos, video_entities, covers.signed_one,
-        comment_queries, comment_commands,
+        users=OpenAPIUsers(users.users), oauth=oauth, cycle=users.cycle, videos=videos, video_admin=video_entities,
+        signed_cover=covers.signed_one, comment_queries=comment_queries, comment_commands=comment_commands,
+        playlists=playlists.store if playlists is not None else None,
     )
     webhook_routes = None
     if openapi_webhooks:
