@@ -54,12 +54,8 @@ class RawTaskQueue:
         })
         if claimed is None:
             return False
-        try:
-            self.delivery.send(claimed["_id"], claimed["attemptId"], claimed["deliveryCount"])
-        except Exception as error:
-            if self.deadlines is not None:
-                self.deadlines.failed(claimed, error)
-            raise
+        # A transport error may follow durable acceptance. Leave the lease for recovery.
+        self.delivery.send(claimed["_id"], claimed["attemptId"], claimed["deliveryCount"])
         self.inbox.change(claimed, {"deliveryConfirmed": True})
         return True
 

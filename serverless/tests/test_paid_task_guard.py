@@ -205,6 +205,57 @@ def test_claimed_send_survives_process_exit_before_state_update(tasks):
     tasks.client.submit.assert_called_once()
 
 
+def test_accepted_task_recovers_after_lost_response_and_interrupted_lookup(tasks):
+    accepted = set()
+
+    def send(provider, payload):
+        accepted.add((provider, payload["taskId"], payload["attemptId"]))
+        raise TimeoutError("acceptance response lost")
+
+    def lookup(provider, task_id, attempt_id):
+        return (provider, task_id, attempt_id) in accepted
+
+    tasks.client.submit.side_effect = send
+    row = prepare(tasks)
+    assert tasks.dispatch(row) == PaidState.UNKNOWN
+    unknown = tasks.inbox.get(KEY)
+    assert unknown["fcRequestId"] is None
+    assert accepted == {(CPU, KEY, row["attemptId"])}
+    interrupted = Mock(side_effect=SystemExit)
+    worker = replace(tasks, guard=replace(tasks.guard, lookup=interrupted))
+    tasks.clock.return_value = unknown["deadline"] - timedelta(milliseconds=1)
+    assert worker.recover() == 0
+    interrupted.assert_not_called()
+
+    tasks.clock.return_value = unknown["deadline"]
+    with pytest.raises(SystemExit):
+        worker.recover()
+    interrupted.assert_called_once_with(CPU, KEY, row["attemptId"])
+    leased = tasks.inbox.get(KEY)
+    assert leased["paidState"] == PaidState.UNKNOWN and leased["paidChecks"] == 0
+    assert leased["deadline"] == unknown["deadline"] + INTERVAL
+
+    restarted_lookup = Mock(side_effect=lookup)
+    restarted = replace(tasks, guard=replace(tasks.guard, lookup=restarted_lookup))
+    tasks.clock.return_value = leased["deadline"] - timedelta(milliseconds=1)
+    assert restarted.recover() == 0
+    assert restarted.inbox.get(KEY) == leased
+    restarted_lookup.assert_not_called()
+    tasks.clock.return_value = leased["deadline"]
+    assert restarted.recover() == 1
+    restarted_lookup.assert_called_once_with(CPU, KEY, row["attemptId"])
+
+    recovered = tasks.inbox.get(KEY)
+    assert (recovered["status"], recovered["paidState"], recovered["paidChecks"]) == (
+        "SUBMITTED", PaidState.ACCEPTED, 1,
+    )
+    assert recovered["attemptId"] == row["attemptId"] and recovered["attemptCount"] == row["attemptCount"]
+    assert recovered["deadline"] == unknown["paidExecutionDeadline"]
+    assert restarted.recover() == 0
+    tasks.client.submit.assert_called_once()
+    tasks.media.failed.assert_not_called()
+
+
 def test_callback_wins_during_final_lookup_and_stale_callback_is_ignored(tasks):
     tasks.guard = replace(tasks.guard, max_checks=1)
     tasks.client.submit.side_effect = TimeoutError
