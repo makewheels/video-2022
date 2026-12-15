@@ -2,8 +2,10 @@
 
 import copy
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from bson import ObjectId
@@ -15,6 +17,7 @@ from video_serverless.adapters.mongo_comment_reads import MongoCommentReads
 from video_serverless.adapters.user_asgi import create_user_asgi
 from video_serverless.backend_bootstrap import build_backend_application
 from video_serverless.business.comment_reads import Comments
+from video_serverless.ports.comment_reads import CommentReads
 
 CASES = json.loads((Path(__file__).parents[1] / "contracts/comment-read/cases.json").read_text(encoding="utf-8"))
 
@@ -86,6 +89,60 @@ def test_count_happens_before_page_and_failure_does_not_continue_or_retry():
     with pytest.raises(RuntimeError, match="synthetic comment count failure"):
         Comments(Reads()).page("fixture-video", 0, 20, "createTime")
     assert calls == ["exists", "count"]
+
+
+@pytest.fixture
+def offline_comment_client():
+    reads = Mock(spec=CommentReads)
+    reads.video_exists.side_effect = lambda video_id: video_id == "fixture-video"
+    reads.count_top.return_value = 2
+    reads.top.return_value = ({"id": "fixture-top-a"},)
+    reads.replies.return_value = ()
+    application = backend(Mock(), enabled=True)
+    comments = replace(application.comments, comments=Comments(reads=reads))
+    with TestClient(create_user_asgi(replace(application, comments=comments))) as client:
+        yield client, reads
+
+
+@pytest.mark.parametrize(("query", "expected_sort"), [
+    ("videoId=fixture-video&page=1&page=9&pageSize=1&sortBy=likeCount&sortBy=createTime",
+     "likeCount,createTime"),
+    ("videoId[]=fixture-video&page[]=1&pageSize[]=1&sortBy[]=likeCount", "likeCount"),
+    ("videoId=fixture-video&videoId[]=unused&page=1&page[]=9&pageSize=1&sortBy=&sortBy[]=likeCount",
+     "createTime"),
+])
+def test_legacy_pagination_binds_repeated_and_bracketed_parameters(offline_comment_client, query, expected_sort):
+    client, reads = offline_comment_client
+    response = client.get("/comment/getByVideoId?" + query)
+
+    assert response.status_code == 200
+    assert response.headers["Content-Type"] == "application/json"
+    assert response.json() == {
+        "code": 0, "message": "success",
+        "data": {"list": [{"id": "fixture-top-a"}], "total": 2, "totalPages": 2, "currentPage": 1, "pageSize": 1},
+    }
+    reads.top.assert_called_once_with("fixture-video", 1, 1, expected_sort)
+
+
+@pytest.mark.parametrize("operation", ["getByVideoId", "getCount"])
+def test_legacy_video_reads_check_the_joined_video_id(offline_comment_client, operation):
+    client, reads = offline_comment_client
+    response = client.get(f"/comment/{operation}?videoId=fixture-video&videoId=other")
+
+    expected = next(case for case in CASES if case["operation"] == operation and case["scenario"] == "missing-video")
+    assert response.json() == expected["response"]
+    reads.video_exists.assert_called_once_with("fixture-video,other")
+    reads.count_top.assert_not_called()
+    reads.count_all.assert_not_called()
+
+
+def test_legacy_replies_bind_parent_and_pagination_before_querying(offline_comment_client):
+    client, reads = offline_comment_client
+    response = client.get("/comment/getReplies?parentId[]=fixture-root&parentId[]=other&skip[]=2&limit[]=100")
+
+    assert response.json() == {"code": 0, "message": "success", "data": []}
+    reads.replies.assert_called_once_with("fixture-root,other", 2, 50)
+    reads.video_exists.assert_not_called()
 
 
 def test_object_id_entities_and_string_video_references_use_legacy_filter(database):
