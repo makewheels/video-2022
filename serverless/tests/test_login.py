@@ -1,8 +1,12 @@
 import json
-from datetime import UTC, datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from threading import Barrier, Lock
+from unittest.mock import Mock
 
 import pytest
 from bson import Decimal128, Int64, ObjectId
+from pymongo.results import DeleteResult
 from test_user_mongo_reads import isolated_database as isolated_database
 
 from video_serverless.adapters.mongo_login import MongoLoginStore
@@ -99,3 +103,80 @@ def test_partial_failure_propagates_and_keeps_legacy_write_order(setup, failure)
     assert database.user.count_documents({}) == int(failure == "ensure_wallet")
     assert database.wallet.count_documents({}) == 0
     assert login(store).submit(PHONE, "1234").error_code == 12
+
+
+@pytest.fixture
+def synthetic_login_database():
+    database = Mock()
+    database.get_collection.return_value = database.user
+    database.user.find_one.return_value = {
+        "_id": "fixture-user", "phone": PHONE, "createTime": NOW, "updateTime": NOW,
+    }
+    database.wallet.find_one.return_value = {"_id": ObjectId()}
+    return database
+
+
+@pytest.mark.parametrize("ttl_removed_record", [False, True], ids=["before-ttl-sweep", "after-ttl-sweep"])
+def test_login_uses_record_presence_after_ttl_age(synthetic_login_database, ttl_removed_record):
+    database = synthetic_login_database
+    aged_code = {"phone": PHONE, "code": "1234", "createdAt": NOW - timedelta(seconds=601)}
+    database.verification_codes.find_one.return_value = None if ttl_removed_record else aged_code
+    database.verification_codes.delete_many.return_value = DeleteResult({"n": 1}, acknowledged=True)
+
+    result = login(store=MongoLoginStore(database_provider=lambda: database)).submit(phone=PHONE, code="1234")
+
+    database.verification_codes.find_one.assert_called_once_with({"phone": PHONE})
+    if ttl_removed_record:
+        assert json.loads(login_response(result).body) == {"code": 12, "message": "验证码已过期", "data": None}
+        database.verification_codes.delete_many.assert_not_called()
+        database.get_collection.assert_not_called()
+        assert database.user.mock_calls == database.wallet.mock_calls == []
+    else:
+        assert result.error_code is None
+        assert result.user.token == "fixture-new-token"
+        database.verification_codes.delete_many.assert_called_once_with({"phone": PHONE})
+        database.user.replace_one.assert_called_once()
+
+
+def test_concurrent_verifications_that_both_read_before_delete_follow_legacy_order(synthetic_login_database):
+    database = synthetic_login_database
+    codes = database.verification_codes
+    records = {PHONE: {"phone": PHONE, "code": "1234", "createdAt": NOW}}
+    lock = Lock()
+    both_read = Barrier(2, timeout=5)
+    deleted_counts = []
+
+    def find_one(query):
+        with lock:
+            document = records.get(query["phone"])
+        if document is not None:
+            both_read.wait()
+        return document
+
+    def delete_many(query):
+        with lock:
+            count = int(records.pop(query["phone"], None) is not None)
+            deleted_counts.append(count)
+        return DeleteResult({"n": count}, acknowledged=True)
+
+    def submit(token):
+        service = Login(store=MongoLoginStore(database_provider=lambda: database),
+                        user_id=lambda: "unused-fixture-user", token=lambda: token,
+                        clock=lambda: NOW, production=True)
+        return service.submit(phone=PHONE, code="1234")
+
+    codes.find_one.side_effect = find_one
+    codes.delete_many.side_effect = delete_many
+    tokens = ["fixture-token-a", "fixture-token-b"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(submit, tokens))
+
+    # Java proceeds after the delete even when the other request removed the record first.
+    assert deleted_counts == [1, 0]
+    assert [result.error_code for result in results] == [None, None]
+    assert [result.user.token for result in results] == tokens
+    assert submit("fixture-replay-token").error_code == 12
+    writes = database.user.replace_one.call_args_list
+    assert [write.args[0] for write in writes] == [{"_id": "fixture-user"}] * 2
+    assert sorted(write.args[1]["token"] for write in writes) == tokens
+    database.wallet.insert_one.assert_not_called()
