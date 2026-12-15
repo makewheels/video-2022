@@ -47,7 +47,9 @@ function initializePlayer(
     controls: true,
     autoplay: true,
     preload: 'auto',
-    fluid: true,
+    fill: true,
+    // Keep the same video element and controls when element fullscreen is unavailable.
+    preferFullWindow: true,
     playsinline: true,
     html5: { vhs: { overrideNative: true } },
   });
@@ -60,6 +62,14 @@ function initializePlayer(
     cover.src = poster;
   }
 
+  // Keep the inline box in the page layout even while the player is fullscreen.
+  container.style.aspectRatio = '16 / 9';
+  player.on('loadedmetadata', () => {
+    const width = player.videoWidth();
+    const height = player.videoHeight();
+    if (width && height) container.style.aspectRatio = `${width} / ${height}`;
+  });
+
   player.src({ src, type: 'application/x-mpegURL' });
 
   if (seekTime && seekTime > 0) {
@@ -69,6 +79,41 @@ function initializePlayer(
   }
 
   return player;
+}
+
+// Mobile browsers can carry landscape zoom back into the inline page even
+// when the player's box has already returned to its original dimensions.
+function guardFullscreenZoom(player: ReturnType<typeof videojs>) {
+  const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (!viewport || !window.visualViewport || !navigator.maxTouchPoints) return;
+
+  const original = viewport.content;
+  const constrained = original + ', maximum-scale=1';
+  let restoreTimer: number | undefined;
+  let enteredAtDefaultScale = false;
+
+  function restore() {
+    window.clearTimeout(restoreTimer);
+    if (viewport?.content === constrained) viewport.content = original;
+  }
+
+  function onFullscreenChange() {
+    if (player.isFullscreen()) {
+      restore();
+      enteredAtDefaultScale = window.visualViewport?.scale === 1;
+    } else if (enteredAtDefaultScale && viewport?.content === original) {
+      enteredAtDefaultScale = false;
+      // Only constrain the orientation transition, never normal pinch zoom.
+      viewport.content = constrained;
+      restoreTimer = window.setTimeout(restore, 400);
+    }
+  }
+
+  player.on('fullscreenchange', onFullscreenChange);
+  return () => {
+    player.off('fullscreenchange', onFullscreenChange);
+    restore();
+  };
 }
 
 function togglePlayback(player: ReturnType<typeof videojs>) {
@@ -244,6 +289,7 @@ export default function VideoPlayer({ src, poster, seekTime, videoId, watchId }:
 
     const player = initializePlayer(videoRef.current, src, seekTime, poster);
     playerRef.current = player;
+    const cleanupZoom = guardFullscreenZoom(player);
 
     const clientId = getClientId();
     const sessionId = getSessionId();
@@ -252,6 +298,7 @@ export default function VideoPlayer({ src, poster, seekTime, videoId, watchId }:
     document.addEventListener('keydown', handleKeydown);
 
     return () => {
+      cleanupZoom?.();
       clearInterval(heartbeat.heartbeatInterval);
       clearInterval(heartbeat.playbackInterval);
       clearInterval(heartbeat.progressInterval);

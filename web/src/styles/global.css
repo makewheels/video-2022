@@ -1072,8 +1072,72 @@ textarea.form-input {
     overflow: hidden;
 }
 
-.player-wrapper .video-js {
+.watch-main:only-child {
+    max-width: 1100px;
+    margin-inline: auto;
+}
+
+.player-wrapper [data-vjs-player] {
     width: 100%;
+    max-height: 85svh;
+}
+
+.player-wrapper .video-js .vjs-tech {
+    object-fit: contain;
+}
+
+.player-wrapper .vjs-control-bar button {
+    touch-action: manipulation;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+    .player-wrapper .video-js .vjs-control-bar {
+        height: 48px;
+        padding-inline: 4px;
+        background: linear-gradient(#0007, #000c);
+    }
+
+    .player-wrapper .vjs-control-bar > .vjs-button,
+    .player-wrapper .vjs-control-bar .vjs-mute-control,
+    .player-wrapper .vjs-control-bar .vjs-volume-panel {
+        width: 48px;
+        flex-shrink: 0;
+    }
+
+    .player-wrapper .vjs-control-bar .vjs-button > .vjs-icon-placeholder::before {
+        font-size: 26px;
+        line-height: 48px;
+    }
+
+    .player-wrapper .vjs-control-bar .vjs-time-control {
+        font-size: 14px;
+        padding-inline: 6px;
+        line-height: 48px;
+    }
+
+    .player-wrapper .vjs-control-bar .vjs-remaining-time {
+        margin-right: auto;
+    }
+
+    .player-wrapper .vjs-control-bar .vjs-progress-control {
+        position: absolute;
+        bottom: 100%;
+        inset-inline: 0;
+        width: auto;
+        height: 44px;
+        background: linear-gradient(transparent, #0007);
+    }
+
+    .player-wrapper .vjs-progress-control .vjs-progress-holder {
+        margin-inline: 16px;
+        height: 6px;
+        border-radius: 3px;
+    }
+
+    .player-wrapper .vjs-play-progress::before {
+        font-size: 16px;
+        line-height: 6px;
+    }
 }
 
 .video-info-section {
@@ -1951,18 +2015,13 @@ textarea.form-input {
     gap: 12px;
 }
 
-.watch-actions .like-buttons { display: contents; }
-
 .watch-actions {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
     align-self: center;
     grid-area: 1 / 2 / 3;
     margin-left: 12px;
 }
 
-.watch-actions .like-buttons .btn, .watch-actions > .btn-share, .comment-sort .btn {
+.watch-actions > .btn-share, .comment-sort .btn {
     min-height: 40px;
     border-radius: 24px;
     background: var(--bg-secondary);
@@ -1971,7 +2030,7 @@ textarea.form-input {
 }
 
 .watch-actions .btn:hover, .comment-sort .btn:hover { background: var(--bg-tertiary); }
-.watch-actions [aria-pressed=true], .comment-sort .btn.active {
+.comment-sort .btn.active {
     color: var(--accent);
     background: var(--accent-light);
 }
@@ -2062,11 +2121,5 @@ textarea.form-input {
 @media (max-width: 640px) {
     .watch-layout { padding: 0 16px 24px; }
     .watch-main .player-wrapper { margin-inline: -16px; }
-    .watch-main .video-info-section { display: block; }
-    .watch-actions { margin: 20px 0 4px; gap: clamp(10px, 4vw, 20px); }
-    .watch-actions .like-buttons .btn, .watch-actions > .btn-share {
-        padding-inline: 4px;
-        min-height: 44px;
-        overflow-wrap: anywhere;
-    }
+    .watch-actions > .btn-share { min-height: 44px; }
 }

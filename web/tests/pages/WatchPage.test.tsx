@@ -88,6 +88,10 @@ describe('WatchPage', () => {
     renderWatch();
     const title = await screen.findByText('测试视频标题');
     expect(title).toBeDefined();
+    expect(screen.queryByText('LikeButtons')).toBeNull();
+    expect(screen.queryByText('RecommendedVideos')).toBeNull();
+    expect(screen.getByRole('button', { name: '分享' })).toBeDefined();
+    expect(screen.getByText('CommentSection')).toBeDefined();
     expect(screen.getByText('42 次观看 · 2024-06-01')).toBeDefined();
   });
 

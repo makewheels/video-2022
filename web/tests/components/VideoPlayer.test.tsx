@@ -20,6 +20,7 @@ const mockPlayer = {
   requestFullscreen: vi.fn(),
   isDisposed: vi.fn(() => false),
   dispose: vi.fn(),
+  videoWidth: vi.fn(() => 1280),
   videoHeight: vi.fn(() => 720),
   play: vi.fn(),
   pause: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock('../../src/utils/api', () => ({
   default: { post: vi.fn() },
 }));
 
+import videojs from 'video.js';
 import api from '../../src/utils/api';
 import VideoPlayer from '../../src/components/VideoPlayer';
 
@@ -67,6 +69,9 @@ describe('VideoPlayer', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+    mockPlayer.isFullscreen.mockReturnValue(false);
+    document.head.querySelector('meta[data-test-viewport]')?.remove();
     Object.defineProperty(document, 'visibilityState', {
       configurable: true,
       value: originalVisibilityState,
@@ -76,6 +81,8 @@ describe('VideoPlayer', () => {
       value: originalSendBeacon,
     });
   });
+
+  describe('player dimensions', testPlayerDimensions);
 
   it('sends playback heartbeats with playbackSessionId and exits on unmount', async () => {
     const { unmount } = render(
@@ -153,3 +160,47 @@ describe('VideoPlayer', () => {
   });
 
 });
+
+function testPlayerDimensions() {
+  it('keeps inline sizing independent of fullscreen and respects portrait metadata', () => {
+    const { container } = render(
+      <VideoPlayer src="https://example.com/portrait.m3u8" videoId="v_1" watchId="w_1" />,
+    );
+    const box = container.querySelector<HTMLElement>('[data-vjs-player]')!;
+    expect(videojs).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      fill: true, preferFullWindow: true,
+    }));
+    expect(box.style.aspectRatio).toBe('16 / 9');
+    mockPlayer.videoWidth.mockReturnValueOnce(720);
+    mockPlayer.videoHeight.mockReturnValueOnce(1280);
+    playerHandlers.loadedmetadata.forEach(handler => handler());
+    expect(box.style.aspectRatio).toBe('720 / 1280');
+  });
+
+  it.each([1, 1.5])('restores viewport after fullscreen at scale %s', (scale) => {
+    const meta = document.createElement('meta');
+    meta.name = 'viewport';
+    meta.dataset.testViewport = '';
+    const original = 'width=device-width, initial-scale=1';
+    meta.content = original;
+    document.head.append(meta);
+    vi.stubGlobal('visualViewport', { scale });
+    vi.stubGlobal('navigator', Object.create(navigator, { maxTouchPoints: { value: 1 } }));
+    const { unmount } = render(
+      <VideoPlayer src="https://example.com/v.m3u8" videoId="v_1" watchId="w_1" />,
+    );
+    const change = (full: boolean) => {
+      mockPlayer.isFullscreen.mockReturnValue(full);
+      playerHandlers.fullscreenchange.forEach(handler => handler());
+    };
+    change(true);
+    change(false);
+    expect(meta.content).toBe(scale === 1 ? original + ', maximum-scale=1' : original);
+    vi.advanceTimersByTime(500);
+    expect(meta.content).toBe(original);
+    change(true);
+    change(false);
+    unmount();
+    expect(meta.content).toBe(original);
+  });
+}
