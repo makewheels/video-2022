@@ -17,5 +17,6 @@ class RecoveryApplication:
     def recover_task(self, observed):
         return self.queue.recover_task(observed)
 
-    def consume(self, task_id, attempt_id, delivery_count):
-        return self.queue.consume(task_id, attempt_id, delivery_count, self.worker.process)
+    def consume(self, task_id, attempt_id, delivery_count, *, observed_deadline=None):
+        return self.queue.consume(task_id=task_id, attempt_id=attempt_id, delivery_count=delivery_count,
+                                  process=self.worker.process, observed_deadline=observed_deadline)

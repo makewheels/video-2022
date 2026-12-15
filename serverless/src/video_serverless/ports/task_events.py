@@ -6,7 +6,8 @@ from typing import Protocol
 
 
 class EventQueue(Protocol):
-    def consume(self, task_id: str, attempt_id: str, delivery_count: int) -> bool | None:
+    def consume(self, task_id: str, attempt_id: str, delivery_count: int, *,
+                observed_deadline: datetime) -> bool | None:
         """Return true only after recording completion for this delivery."""
         ...
 

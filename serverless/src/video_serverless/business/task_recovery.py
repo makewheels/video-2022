@@ -63,13 +63,14 @@ class RawTaskQueue:
         self.inbox.change(claimed, {"deliveryConfirmed": True})
         return True
 
-    def consume(self, task_id, attempt_id, delivery_count, process):
+    def consume(self, task_id, attempt_id, delivery_count, process, *, observed_deadline=None):
         row = self.inbox.get(task_id)
         if row is None:
             raise MissingRawCommand("Missing raw command")
         now = self.clock()
         if (row["status"] != "SUBMITTED" or row["attemptId"] != attempt_id or
-                row["deliveryCount"] != delivery_count or row["deadline"] <= now):
+                row["deliveryCount"] != delivery_count or row["deadline"] <= now or
+                (observed_deadline is not None and row["deadline"] != observed_deadline)):
             return
         claimed = self.inbox.change(row, {"status": "PROCESSING", "deadline": now + self.lease})
         if claimed:

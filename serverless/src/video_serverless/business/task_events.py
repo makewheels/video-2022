@@ -115,7 +115,8 @@ class TaskEvents:
         if row["status"] != "SUBMITTED" or not row["deliveryConfirmed"] or row["deadline"] <= self.clock():
             return 0, "not-consumable"
         try:
-            if self.queue.consume(row["_id"], row["attemptId"], row["deliveryCount"]):
+            if self.queue.consume(task_id=row["_id"], attempt_id=row["attemptId"],
+                                  delivery_count=row["deliveryCount"], observed_deadline=row["deadline"]):
                 return 1, None
         except MissingRawCommand:
             return 0, "missing-task"
