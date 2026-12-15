@@ -1,10 +1,11 @@
 import base64
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
+from test_paid_task_guard import Inbox
 
 from video_serverless import backend_fc, backend_runtime
 from video_serverless.adapters.mongo_rate_limit import MongoRateLimitStore
@@ -57,6 +58,78 @@ def test_oauth_exchange_flag_is_opt_in(runtime, config):
     config["ENABLE_OAUTH_EXCHANGE"] = "true"
     enabled = backend_runtime.build_from_env(config).application
     assert enabled.oauth_exchange.tokens is enabled.openapi_users.oauth
+
+
+@pytest.mark.parametrize("paid_guard", [False, True])
+@pytest.mark.parametrize("task_events", [False, True])
+def test_fc_restart_dispatches_saved_unsent_task_once(runtime, config, monkeypatch, paid_guard, task_events):
+    if paid_guard:
+        config["ENABLE_PAID_TASK_GUARD"] = "true"
+    if task_events:
+        config["ENABLE_TASK_EVENTS"] = "true"
+
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 12, 16, tzinfo=UTC)
+    monkeypatch.setattr(backend_runtime, "datetime", clock)
+    inbox = Inbox()
+    monkeypatch.setattr(backend_runtime, "MongoCloudTaskInbox", lambda db: inbox)
+    source = Mock(return_value=("source.mp4", "videos/u/202612/v"))
+    send = Mock()
+    monkeypatch.setattr(backend_runtime.MongoCloudMedia, "source", source)
+    monkeypatch.setattr(backend_runtime.MongoCloudMedia, "active", lambda self, video_id: video_id == "v")
+    monkeypatch.setattr(backend_runtime.FcHttpClient, "submit", send)
+
+    initial = backend_runtime.build_from_env(config)
+    assert (initial.submissions.guard is not None) == paid_guard
+    assert (initial.application.task_events is not None) == task_events
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(inbox, "change", Mock(side_effect=SystemExit))
+        with pytest.raises(SystemExit):
+            initial.submissions.transcode(video_id="v")
+
+    key = "fc-PROBE-v"
+    saved = inbox.get(key)
+    assert saved["status"] == "CREATED" and "fcRequestId" not in saved
+    assert saved.get("paidState") == (PaidState.NOT_SENT if paid_guard else None)
+    send.assert_not_called()
+
+    clock.now.return_value = saved["deadline"] + timedelta(seconds=1)
+    lookup = Mock()
+    restarted = backend_runtime.build_from_env(config, paid_task_lookup=lookup)
+    assert restarted.submissions is not initial.submissions
+    assert restarted.submissions.client is not initial.submissions.client
+    monkeypatch.setattr(backend_fc, "get_runtime", lambda: restarted)
+    empty_cursor = MagicMock()
+    empty_cursor.sort.return_value = empty_cursor
+    empty_cursor.batch_size.return_value = empty_cursor
+    monkeypatch.setattr(type(restarted.raw.queue.inbox), "due", Mock(return_value=empty_cursor))
+    monkeypatch.setattr(type(restarted.delivery), "pending", Mock(return_value=empty_cursor))
+    monkeypatch.setattr(type(restarted.application.cloud_callback.callbacks), "recover", lambda self, limit: 0)
+
+    expected_payload = saved["payloadSnapshot"] | {
+        "outputDir": f"{saved['outputBaseDir']}/attempts/{saved['attemptId']}",
+    }
+    expected_deadline = clock.now.return_value + timedelta(milliseconds=saved["executionTimeoutMs"])
+
+    def accept(provider, payload):
+        claimed = inbox.get(key)
+        assert claimed["status"] == "SUBMITTED" and claimed["deadline"] == expected_deadline
+        assert claimed.get("paidState") == (PaidState.SENDING if paid_guard else None)
+        assert claimed["payloadSnapshot"] == payload == expected_payload
+        return 202, "fixture-request"
+
+    send.side_effect = accept
+    event = {"action": "recover", "limit": 1}
+    assert backend_fc.handler(event, None) == dict(rawRecovered=0, rawConsumed=0, cloudScanned=1, callbacksScanned=0)
+    recovered = inbox.get(key)
+    assert recovered["status"] == "SUBMITTED" and recovered["fcRequestId"] == "fixture-request"
+    assert recovered["attemptId"] == saved["attemptId"] and recovered["attemptCount"] == saved["attemptCount"] == 1
+    assert recovered.get("paidState") == (PaidState.ACCEPTED if paid_guard else None)
+    assert backend_fc.handler(event, None) == dict(rawRecovered=0, rawConsumed=0, cloudScanned=0, callbacksScanned=0)
+    assert inbox.rows == {key: recovered}
+    source.assert_called_once_with("v")
+    send.assert_called_once_with(CPU, expected_payload)
+    lookup.assert_not_called()
 
 
 @pytest.mark.parametrize("task_events", ["false", "true"])
