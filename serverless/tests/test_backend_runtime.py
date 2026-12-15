@@ -48,6 +48,20 @@ def test_routes_and_domain_wiring(runtime, config):
     assert enabled.application.routing.methods == {**app.routing.methods, **COMMENT_READ_METHODS}
 
 
+def test_fc_openapi_docs_are_opt_in(runtime, config, monkeypatch):
+    path = "/api/v1/openapi"
+    event = {"requestContext": {"http": {"path": path, "method": "GET"}}}
+    monkeypatch.setattr(backend_fc, "get_runtime", lambda: runtime)
+    assert backend_fc.handler(event, None)["statusCode"] == 404
+
+    config["ENABLE_OPENAPI_DOCS"] = "true"
+    enabled = backend_runtime.build_from_env(config)
+    monkeypatch.setattr(backend_fc, "get_runtime", lambda: enabled)
+    response = backend_fc.handler(event, None)
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"])["info"]["version"] == "v1"
+
+
 @pytest.mark.parametrize("method", ["GET", "HEAD"])
 def test_fc_v1_rate_limit_is_opt_in(runtime, config, monkeypatch, method):
     def consume(self, key, application):

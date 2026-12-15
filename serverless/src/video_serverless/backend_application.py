@@ -23,6 +23,7 @@ from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalC
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
 from video_serverless.object_metadata_application import METADATA_PATH, ObjectMetadataApplication
+from video_serverless.openapi_doc_routes import OpenAPIDocRoutes
 from video_serverless.openapi_user_application import OpenAPIUserApplication
 from video_serverless.openapi_webhook_routes import OpenAPIWebhookRoutes
 from video_serverless.oss_access_backfill_routes import OssAccessBackfillRoutes
@@ -87,6 +88,7 @@ class BackendApplication:
     task_deadlines: TaskDeadlines | None = None
     access_fee_outbox: AccessFeeOutbox | None = None
     rate_limits: RateLimitStore | None = None
+    openapi_docs: OpenAPIDocRoutes | None = None
 
     def handle_event(self, event):
         if isinstance(event, dict) and event.get("action") == "access-fee-recover":
@@ -104,6 +106,8 @@ class BackendApplication:
     def _dispatch(self, request: RequestMetadata, body: bytes) -> CycleResult:
         if self.oss_access_backfill is not None and self.oss_access_backfill.matches(request.path):
             return self.oss_access_backfill.dispatch(request, body)
+        if self.openapi_docs is not None and self.openapi_docs.matches(request.path):
+            return self.openapi_docs.dispatch(request)
         if self.openapi_webhooks is not None and self.openapi_webhooks.matches(request.path):
             return self.openapi_webhooks.dispatch(request, body)
         if self.openapi_users is not None and self.openapi_users.matches(request.path):

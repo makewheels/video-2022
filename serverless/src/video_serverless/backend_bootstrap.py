@@ -71,6 +71,7 @@ from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalC
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
 from video_serverless.object_metadata_application import ObjectMetadataApplication
+from video_serverless.openapi_doc_routes import OpenAPIDocRoutes
 from video_serverless.openapi_user_application import OpenAPIUserApplication
 from video_serverless.openapi_webhook_routes import OpenAPIWebhookRoutes
 from video_serverless.oss_access_backfill_routes import OssAccessBackfillRoutes
@@ -122,7 +123,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               paid_task_check_interval=timedelta(seconds=30), paid_task_max_checks=2,
                               access_fee_outbox=False,
                               oss_access_backfill=False, oss_access_backfill_max_days=31,
-                              rate_limits: RateLimitStore | None = None):
+                              rate_limits: RateLimitStore | None = None, openapi_docs=False):
     if paid_task_guard:
         from video_serverless.adapters.mongo_paid_task_guard import build_paid_task_store
         from video_serverless.business.paid_task_guard import PaidTaskGuard
@@ -374,4 +375,5 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               openapi_webhooks=webhook_routes, task_events=events,
                               task_deadlines=deadlines, access_fee_outbox=access_fees,
                               oss_access_batches=log_batches if oss_access_batches else None,
-                              oss_access_backfill=backfill_routes, rate_limits=rate_limits)
+                              oss_access_backfill=backfill_routes, rate_limits=rate_limits,
+                              openapi_docs=OpenAPIDocRoutes(oauth=oauth) if openapi_docs else None)
