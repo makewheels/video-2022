@@ -284,8 +284,10 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         protected.update(SUBSCRIPTION_WRITE_METHODS)
     notifications = None
     if notification_reads or notification_writes:
-        notifications = NotificationApplication(Notifications(MongoNotifications(database_provider)), users.cycle,
-                                                notification_reads, notification_writes)
+        notifications = NotificationApplication(
+            notifications=Notifications(store=MongoNotifications(database_provider)), cycle=users.cycle,
+            reads_enabled=notification_reads, writes_enabled=notification_writes,
+        )
         methods.update(notifications.methods)
     if cloud_callback is not None:
         methods.update({CALLBACK_PATH: "POST", YOUTUBE_COVER_CALLBACK_PATH: "GET"})
@@ -350,6 +352,9 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         users=OpenAPIUsers(users.users), oauth=oauth, cycle=users.cycle, videos=videos, video_admin=video_entities,
         signed_cover=covers.signed_one, comment_queries=comment_queries, comment_commands=comment_commands,
         playlists=playlists.store if playlists is not None else None,
+        notifications=(
+            notifications.notifications if notifications is not None and notifications.reads_enabled else None
+        ),
     )
     webhook_routes = None
     if openapi_webhooks:
