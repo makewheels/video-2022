@@ -210,33 +210,41 @@ class CloudTaskSubmission:
         if limit is not None and limit < 1:
             raise ValueError("Positive scan limit required")
         count = 0
+        errors = []
         for row in self.inbox.due(self.clock(), limit):
+            try:
+                self._recover_row(row)
+            except Exception as error:
+                errors.append(error)
             count += 1
-            if not self.media.active(row["videoId"]):
-                continue
-            status = row["status"]
-            if status == "PROCESSING":
-                claimed = self.inbox.change(row, {"deadline": self.clock() + timedelta(minutes=5)})
-                if claimed:
-                    self.register(claimed)
-            elif status == "SUBMITTED":
-                if self.guard is None:
-                    self.failure(row=row, reason="Submission outcome unknown at deadline", retryable=False)
-                elif self.guard.reconcile(row) is False:
-                    self.failure(row=row, reason="Accepted cloud task deadline expired",
-                                 retryable=self.retry_accepted_timeouts)
-            elif status == "DEAD":
-                self.record_failure(row)
-            else:
-                if status == "RETRY_WAIT":
-                    fields = {"status": "CREATED", "deadline": self.clock()}
-                    if self.guard is not None:
-                        fields.update(self.guard.pending(row))
-                    row = self.inbox.change(row, fields)
-                if row:
-                    self.dispatch(row)
-
+        if errors:
+            raise ExceptionGroup("Cloud task inbox recovery failed", errors)
         return count
+
+    def _recover_row(self, row):
+        if not self.media.active(row["videoId"]):
+            return
+        status = row["status"]
+        if status == "PROCESSING":
+            claimed = self.inbox.change(row, {"deadline": self.clock() + timedelta(minutes=5)})
+            if claimed:
+                self.register(row=claimed)
+        elif status == "SUBMITTED":
+            if self.guard is None:
+                self.failure(row=row, reason="Submission outcome unknown at deadline", retryable=False)
+            elif self.guard.reconcile(row) is False:
+                self.failure(row=row, reason="Accepted cloud task deadline expired",
+                             retryable=self.retry_accepted_timeouts)
+        elif status == "DEAD":
+            self.record_failure(row=row)
+        else:
+            if status == "RETRY_WAIT":
+                fields = {"status": "CREATED", "deadline": self.clock()}
+                if self.guard is not None:
+                    fields.update(self.guard.pending(row))
+                row = self.inbox.change(row, fields)
+            if row:
+                self.dispatch(row=row)
 
     def callback(self, row, body):
         while row and row["attemptId"] == body["attemptId"] and row["status"] == "SUBMITTED":
