@@ -100,7 +100,8 @@ def test_invalid_scheduled_time_does_not_start_collection(monkeypatch, setup, va
     assert not setup.progress.batches
 
 
-def test_inventory_manifest_and_partial_rows_recover_after_parent_write(monkeypatch):
+@pytest.mark.parametrize("manifest_available_on_retry", [True, False])
+def test_inventory_manifest_and_partial_rows_recover_after_parent_write(monkeypatch, manifest_available_on_retry):
     progress = Progress()
     stores = {}
 
@@ -111,7 +112,17 @@ def test_inventory_manifest_and_partial_rows_recover_after_parent_write(monkeypa
     monkeypatch.setattr("video_serverless.backend_bootstrap.MongoOssAccessBatches", build_progress)
     bucket = Bucket([("one.csv", ROW + b"second,bucket,,Archive\n")])
     get_object = bucket.get_object
-    bucket.get_object = lambda key: get_object("manifest.json" if key == MANIFEST else key)
+    manifest_requests = []
+
+    def read_object(key):
+        if key != MANIFEST:
+            return get_object(key)
+        manifest_requests.append(key)
+        if len(manifest_requests) > 1 and not manifest_available_on_retry:
+            raise FileNotFoundError(key)
+        return get_object("manifest.json")
+
+    bucket.get_object = read_object
     bucket.list_objects_v2 = Mock(side_effect=[page("next"), SimpleNamespace(
         object_list=[SimpleNamespace(key=MANIFEST)], is_truncated=False,
     )])
@@ -133,6 +144,7 @@ def test_inventory_manifest_and_partial_rows_recover_after_parent_write(monkeypa
         items.setdefault(query["_id"], document)
 
     collections["ossInventory"].update_one.side_effect = save_parent
+    collections["ossInventory"].find_one.side_effect = lambda query: parents.get(query["_id"])
     collections["ossInventoryItem"].update_one.side_effect = save_item
     options = dict(database=lambda: database, oss_inventory_daily=True, oss_inventory_bucket=bucket,
                    oss_inventory_prefix="source/inventory/")
@@ -153,10 +165,13 @@ def test_inventory_manifest_and_partial_rows_recover_after_parent_write(monkeypa
         for token in ("", "next")
     ]
     assert len(parents) == 1
+    assert manifest_requests == [MANIFEST]
+    collections["ossInventory"].update_one.assert_called_once()
     assert {row["objectName"] for row in items.values()} == {"a/b+c,d", "second"}
     assert all(row["inventoryId"] in parents for row in items.values())
     assert progress.latest("2026-12-13").batch_id == checkpoint.batch_id
     assert progress.latest("2026-12-13").status == BatchStatus.DONE
+    assert [key for key, _ in bucket.opened] == ["manifest.json", "one.csv", "one.csv"]
     assert all(stream.closed for _, stream in bucket.opened)
     runtime.recover.assert_not_called()
 
@@ -171,6 +186,7 @@ def test_inventory_retries_discovery_if_manifest_was_missing(monkeypatch):
         page("next"), page(), SimpleNamespace(object_list=[SimpleNamespace(key=MANIFEST)], is_truncated=False),
     ])
     database = Mock()
+    database.get_collection.return_value.find_one.return_value = None
     install(monkeypatch, build(database=lambda: database, oss_inventory_daily=True, oss_inventory_bucket=bucket,
                                oss_inventory_prefix="source/inventory"))
     event = timer(INVENTORY_ACTION, INVENTORY_TIME)

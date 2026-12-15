@@ -33,10 +33,19 @@ class OssInventoryBatches:
 
     @contextmanager
     def open(self, key, batch_id, file_id):
-        with self.reader.open(manifest_key=key, inventory_id=batch_id, batch_id=batch_id) as (parent, rows):
-            self.database_provider().get_collection("ossInventory").update_one(
-                {"_id": batch_id, "manifest": parent["manifest"]}, {"$setOnInsert": parent}, upsert=True,
-            )
+        parents = self.database_provider().get_collection("ossInventory")
+        stored_parent = parents.find_one({"_id": batch_id})
+        if stored_parent is not None and stored_parent["manifestKey"] != key:
+            raise ValueError("Stored inventory manifest key does not match the batch checkpoint")
+        # The parent pins the manifest. Only the batch checkpoint indicates that all rows were written.
+        with self.reader.open(
+            manifest_key=key, inventory_id=batch_id, batch_id=batch_id, stored_parent=stored_parent,
+        ) as (parent, rows):
+            if stored_parent is None:
+                parents.update_one(
+                    {"_id": batch_id, "manifestKey": key, "manifest": parent["manifest"]},
+                    {"$setOnInsert": parent}, upsert=True,
+                )
             yield rows
 
     def consume(self, batch_id, key, ordinal, row):

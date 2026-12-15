@@ -36,11 +36,15 @@ class OssInventoryReader:
             return Manifest.parse(json.load(stream))
 
     @contextmanager
-    def open(self, manifest_key, inventory_id, batch_id):
+    def open(self, manifest_key, inventory_id, batch_id, *, stored_parent=None):
         """Yield the parent document and a scoped, single-pass iterator of item documents."""
-        manifest = self.load_manifest(manifest_key)
-        parent = manifest.document(manifest_key, self.bucket.bucket_name, batch_id, self.clock(), self.zone)
-        parent["_id"] = inventory_id
+        if stored_parent is None:
+            manifest = self.load_manifest(manifest_key)
+            parent = manifest.document(manifest_key, self.bucket.bucket_name, batch_id, self.clock(), self.zone)
+            parent["_id"] = inventory_id
+        else:
+            parent = stored_parent
+            manifest = Manifest.parse(parent["manifest"])
         with closing(self._items(manifest, parent, inventory_id)) as rows:
             yield parent, rows
 
