@@ -10,8 +10,14 @@ from video_serverless.exception_log_application import LOOKUP
 
 
 def create_user_asgi(application):
+    webhooks = getattr(application, "openapi_webhooks", None)
+    # Webhook registration rejects forms in the route after OAuth, without binding form parameters.
+    allow_unbound_form_at = webhooks.matches if webhooks is not None else None
+
     async def receive(request):
-        metadata = from_asgi_metadata(request, allow_urlencoded=request.url.path == LOOKUP)
+        metadata = from_asgi_metadata(
+            request, allow_urlencoded=request.url.path == LOOKUP, allow_unbound_form_at=allow_unbound_form_at,
+        )
         body = await request.body()
         result = await run_in_threadpool(application.dispatch, metadata, body)
         response = result.response

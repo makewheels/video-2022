@@ -6,6 +6,7 @@ from datetime import UTC, timedelta
 
 import pytest
 from bson import ObjectId
+from pymongo.errors import PyMongoError
 from starlette.testclient import TestClient
 from test_developer_apps import FIXTURES, NOW, Collection, Database
 from test_public_video_application import Signer
@@ -23,6 +24,7 @@ OTHER_AUTH = {"Authorization": "Bearer other-app"}
 HOOK = "hook-example"
 EXAMPLE_SECRET = "e" * 32
 SUCCESS = {"code": 0, "message": "success", "data": None}
+UNKNOWN_ERROR = {"code": 1, "message": "未知错误", "data": None}
 CONTRACT = {
     item["method"]: item for item in json.loads((FIXTURES / "openapi-v1.json").read_text())
     if item["source"].startswith("ApiWebhookController.")
@@ -186,6 +188,96 @@ def test_invalid_dto_binding_uses_java_error_result(setup, body):
     assert response.status_code == 200
     assert response.json() == {"code": 1, "message": "未知错误", "data": None}
     assert not db["webhookConfig"].docs
+
+
+@pytest.mark.parametrize(("path", "allow"), [
+    (PATH, "GET,HEAD,POST,OPTIONS"),
+    (f"{PATH}/{HOOK}", "DELETE,OPTIONS"),
+])
+def test_options_keeps_spring_headers_and_requires_oauth(setup, path, allow):
+    client, db = setup
+    response = client.options(path, headers=AUTH)
+    assert (response.status_code, response.content) == (200, b"")
+    assert response.headers["Allow"] == allow
+    assert response.headers["Accept-Patch"] == ""
+
+    denied = client.options(path)
+    assert (denied.status_code, denied.json()) == (401, CONTRACT["GET"]["failure"]["response"]["body"])
+    assert denied.headers["Allow"] == "GET, HEAD, POST, PUT, DELETE, OPTIONS, TRACE, PATCH"
+    assert "Accept-Patch" not in denied.headers
+    assert not db["webhookConfig"].indexes
+
+
+@pytest.mark.parametrize(("path", "method"), [(PATH, "POST"), (f"{PATH}/{HOOK}", "DELETE")])
+def test_cross_origin_preflight_has_no_cors_grant(setup, path, method):
+    client, db = setup
+    headers = {"Origin": "https://example.invalid", "Access-Control-Request-Method": method}
+    for authorization, status in (({}, 401), (AUTH, 200)):
+        response = client.options(path, headers=headers | authorization)
+        assert response.status_code == status
+        assert response.headers["Allow"] == "GET, HEAD, POST, PUT, DELETE, OPTIONS, TRACE, PATCH"
+        assert "Accept-Patch" not in response.headers
+        assert "Access-Control-Allow-Origin" not in response.headers
+    assert not db["webhookConfig"].indexes
+
+
+@pytest.mark.parametrize(("content_type", "body"), [
+    ("application/x-www-form-urlencoded", b"url=fixture"),
+    ("multipart/form-data; boundary=fixture",
+     b'--fixture\r\nContent-Disposition: form-data; name="url"\r\n\r\nexample\r\n--fixture--\r\n'),
+    ("text/plain", b"url=fixture"),
+])
+def test_unsupported_registration_content_type_respects_oauth_first(setup, content_type, body):
+    client, db = setup
+    media = {"Content-Type": content_type}
+    for authorization, status, expected in (
+        ({}, 401, CONTRACT["POST"]["failure"]["response"]["body"]),
+        (AUTH, 200, UNKNOWN_ERROR),
+    ):
+        response = client.post(PATH, headers=media | authorization, content=body)
+        assert (response.status_code, response.json()) == (status, expected)
+    assert not db["webhookConfig"].indexes
+
+
+def test_vendor_json_binds_encoded_body_for_registration(setup):
+    client, _ = setup
+    response = client.post(
+        PATH, headers=AUTH | {"Content-Type": "application/vnd.example+json; charset=UTF-16"},
+        content='{"url":"https://example.invalid/路径","events":["video.deleted"],"ignored":true}'.encode("utf-16"),
+    )
+    assert (response.status_code, response.json()["code"]) == (200, 0)
+    assert response.json()["data"]["url"] == "https://example.invalid/路径"
+    assert response.json()["data"]["events"] == ["video.deleted"]
+
+
+@pytest.mark.parametrize(("method", "path", "operation"), [
+    ("GET", PATH, "find"),
+    ("POST", PATH, "insert_one"),
+    ("DELETE", f"{PATH}/{HOOK}", "delete_one"),
+])
+def test_storage_failure_is_redacted_without_retry(setup, monkeypatch, method, path, operation):
+    client, db = setup
+    configs = db["webhookConfig"]
+    calls = []
+
+    def fail(value):
+        calls.append(value)
+        raise PyMongoError("fixture storage failure")
+
+    monkeypatch.setattr(configs, operation, fail)
+    response = client.request(method, path, headers=AUTH, json={} if method == "POST" else None)
+    assert (response.status_code, response.json()) == (200, UNKNOWN_ERROR)
+    assert response.headers["Content-Type"] == "application/json"
+    assert len(calls) == 1
+    assert configs.docs == []
+
+
+@pytest.mark.parametrize(("method", "path"), [("DELETE", PATH), ("POST", f"{PATH}/{HOOK}")])
+def test_unsupported_method_returns_legacy_error_without_accessing_config(setup, method, path):
+    client, db = setup
+    response = client.request(method, path, headers=AUTH)
+    assert (response.status_code, response.json()) == (200, UNKNOWN_ERROR)
+    assert not db["webhookConfig"].indexes
 
 
 def publisher(events, send):
