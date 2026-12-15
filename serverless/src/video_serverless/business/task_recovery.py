@@ -56,8 +56,7 @@ class RawTaskQueue:
             return False
         # A transport error may follow durable acceptance. Leave the lease for recovery.
         self.delivery.send(claimed["_id"], claimed["attemptId"], claimed["deliveryCount"])
-        self.inbox.change(claimed, {"deliveryConfirmed": True})
-        return True
+        return self.inbox.change(claimed, {"deliveryConfirmed": True}) is not None
 
     def consume(self, task_id, attempt_id, delivery_count, process, *, observed_deadline=None):
         row = self.inbox.get(task_id)

@@ -256,6 +256,53 @@ def test_accepted_task_recovers_after_lost_response_and_interrupted_lookup(tasks
     tasks.media.failed.assert_not_called()
 
 
+def test_callback_replay_after_confirmation_write_is_interrupted(tasks, monkeypatch):
+    change = tasks.inbox.change
+
+    def interrupt_confirmation(row, fields):
+        if fields.get("fcRequestId") == "request":
+            assert fields["paidState"] == PaidState.ACCEPTED
+            tasks.client.submit.assert_called_once_with(CPU, row["payloadSnapshot"])
+            raise SystemExit
+        return change(row, fields)
+
+    prepared = prepare(tasks)
+    with monkeypatch.context() as patch:
+        patch.setattr(tasks.inbox, "change", interrupt_confirmation)
+        with pytest.raises(SystemExit):
+            tasks.dispatch(row=prepared)
+
+    sending = tasks.inbox.get(KEY)
+    assert (sending["status"], sending["paidState"], sending["fcRequestId"]) == (
+        "SUBMITTED", PaidState.SENDING, None,
+    )
+    attempt_id = sending["attemptId"]
+    key = sending["payloadSnapshot"]["outputDir"] + "/result.json"
+    manifest = dict(schemaVersion=1, taskId=KEY, attemptId=attempt_id, operation="TRANSCODE")
+    tasks.objects.manifest.return_value = manifest
+    restarted = replace(tasks, guard=replace(tasks.guard))
+    app = CloudTaskCallbackApplication(callbacks=Mock(), submissions=restarted)
+    assert restarted.dispatch(row=sending) == DispatchResult.IN_PROGRESS
+    body = dict(taskId=KEY, attemptId=attempt_id, status="SUCCEEDED", outputManifestKey=key)
+    assert app.callback(body) == 200
+    completed = tasks.inbox.get(KEY)
+    assert (completed["status"], completed["paidState"], completed["attemptCount"]) == (
+        "SUCCEEDED", PaidState.ACCEPTED, prepared["attemptCount"],
+    )
+    assert completed["attemptId"] == prepared["attemptId"]
+    assert completed["resultManifestKey"] == key and completed["finishTime"] == NOW
+
+    tasks.clock.return_value = completed["deadline"]
+    assert app.callback(body) == 200
+    assert restarted.recover() == 0
+    assert tasks.inbox.get(KEY) == completed
+    tasks.objects.manifest.assert_called_once_with(key)
+    tasks.media.finish.assert_called_once()
+    tasks.media.failed.assert_not_called()
+    tasks.guard.lookup.assert_not_called()
+    tasks.client.submit.assert_called_once_with(CPU, sending["payloadSnapshot"])
+
+
 def test_callback_wins_during_final_lookup_and_stale_callback_is_ignored(tasks):
     tasks.guard = replace(tasks.guard, max_checks=1)
     tasks.client.submit.side_effect = TimeoutError

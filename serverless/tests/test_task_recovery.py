@@ -1,4 +1,5 @@
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 
@@ -91,6 +92,31 @@ def test_fast_delivery_duplicate_and_terminal_ack(queue):
     process.assert_called_once_with("v")
     assert queue.inbox.get("raw-completion-v")["status"] == "SUCCEEDED"
     assert queue.recover() == 0 and queue.delivery.send.call_count == 1
+
+
+def test_late_transport_confirmation_cannot_report_success_after_dead_letter(queue):
+    queue = replace(queue, max_deliveries=1)
+    task_id = "raw-completion-v"
+
+    def confirm_after_lease_expiry(*args):
+        queue.clock.return_value += queue.lease
+        assert queue.recover() == 1
+
+    queue.delivery.send.side_effect = confirm_after_lease_expiry
+    with pytest.raises(RuntimeError, match="unconfirmed or dead"):
+        queue.submit(video_id="v")
+
+    dead = queue.inbox.get(task_id)
+    assert (dead["status"], dead["deliveryConfirmed"], dead["attemptId"], dead["deliveryCount"]) == (
+        "DEAD", False, task_id, 1,
+    )
+    process = Mock()
+    restarted = replace(queue)
+    assert not restarted.consume(task_id=task_id, attempt_id=task_id, delivery_count=1, process=process)
+    assert restarted.recover() == 0
+    assert restarted.inbox.get(task_id) == dead
+    process.assert_not_called()
+    queue.delivery.send.assert_called_once_with(task_id, task_id, 1)
 
 
 def test_crash_during_processing_keeps_intent_for_reconciliation(queue):

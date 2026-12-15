@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import timedelta
 from threading import Barrier, Lock
 from types import SimpleNamespace
@@ -42,8 +43,8 @@ def worker():
     process = Mock()
     audit = Mock()
 
-    def restart():
-        return TaskEvents(RecoveryApplication(queue, SimpleNamespace(process=process)), inbox, inbox, clock, audit)
+    def restart(*, raw_queue=queue):
+        return TaskEvents(RecoveryApplication(raw_queue, SimpleNamespace(process=process)), inbox, inbox, clock, audit)
 
     return SimpleNamespace(inbox=inbox, queue=queue, process=process, audit=audit, restart=restart)
 
@@ -85,6 +86,48 @@ def test_duplicate_wakeup_passes_once_through_business_worker(worker):
     assert worker.restart().handle_event(event) == EMPTY | {"skipped": 1}
     assert worker.inbox.get(event["taskId"]) == completed
     worker.process.assert_called_once_with("a")
+
+
+def test_restart_replays_mailbox_confirmation_before_submitter_write(worker, monkeypatch):
+    change = worker.inbox.change
+
+    def confirm(task_id, attempt_id, delivery_count):
+        row = worker.inbox.get(task_id)
+        assert (row["attemptId"], row["deliveryCount"], row["status"]) == (
+            attempt_id, delivery_count, "SUBMITTED",
+        )
+        # MongoRawDelivery durably confirms the mailbox before returning from send.
+        assert change(row, {"deliveryConfirmed": True})
+
+    def interrupt_before_write(row, fields):
+        if fields == {"deliveryConfirmed": True}:
+            raise SystemExit
+        return change(row, fields)
+
+    delivery = Mock(send=Mock(side_effect=confirm))
+    queue = replace(worker.queue, delivery=delivery)
+    with monkeypatch.context() as patch:
+        patch.setattr(worker.inbox, "change", interrupt_before_write)
+        with pytest.raises(SystemExit):
+            queue.submit(video_id="a")
+
+    task_id = "raw-completion-a"
+    pending = worker.inbox.get(task_id)
+    assert pending["status"] == "SUBMITTED" and pending["deliveryConfirmed"] is True
+    assert pending["deliveryCount"] == 1 and pending["attemptCount"] == 1
+    restarted_queue = replace(queue)
+    restarted = worker.restart(raw_queue=restarted_queue)
+    assert restarted.handle_event({"action": "timer"}) == EMPTY | {"processed": 1}
+    completed = worker.inbox.get(task_id)
+    assert completed == pending | {"status": "SUCCEEDED", "finishTime": NOW}
+    assert restarted.handle_event({"taskId": task_id, "attemptId": task_id, "deliveryCount": 1}) == EMPTY | {
+        "skipped": 1,
+    }
+    assert restarted.handle_event({"action": "timer"}) == EMPTY
+    restarted_queue.submit(video_id="a")
+    assert worker.inbox.get(task_id) == completed
+    worker.process.assert_called_once_with("a")
+    delivery.send.assert_called_once_with(task_id, task_id, 1)
 
 
 def test_event_does_not_claim_replaced_lease_after_preflight(worker, monkeypatch):
