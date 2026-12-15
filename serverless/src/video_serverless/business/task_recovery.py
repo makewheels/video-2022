@@ -85,7 +85,8 @@ class RawTaskQueue:
     def recover_task(self, row):
         if self.deadlines is not None:
             now = self.clock()
-            if row["status"] == RETRY_PENDING:
+            # CREATED marks an unsent command; its deadline is the first eligible dispatch time.
+            if row["status"] in {"CREATED", RETRY_PENDING}:
                 return row["deadline"] <= now and self.dispatch(row)
             return self.deadlines.expire(row, now) is not None
         if row["status"] == "PROCESSING" or row["deliveryCount"] >= self.max_deliveries:

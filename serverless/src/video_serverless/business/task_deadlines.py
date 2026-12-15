@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 from video_serverless.ports.task_deadlines import TaskDeadlineStore
 
-ACTIVE = ("CREATED", "SUBMITTED", "PROCESSING")
+EXPIRABLE = ("SUBMITTED", "PROCESSING")
 RETRY_PENDING = "RETRY_PENDING"
 DEADLINE_EXPIRED = "Task deadline expired"
 
@@ -35,7 +35,7 @@ class TaskDeadlines:
     def due(self, now, limit, *, include_retries=False):
         if type(limit) is not int or limit < 1:
             raise ValueError("Positive integer scan limit required")
-        statuses = (*ACTIVE, RETRY_PENDING) if include_retries else ACTIVE
+        statuses = ("CREATED", *EXPIRABLE, RETRY_PENDING) if include_retries else EXPIRABLE
         return self.store.due(now, limit, statuses=statuses)
 
     def recover(self, limit=100):
@@ -43,7 +43,7 @@ class TaskDeadlines:
         return [changed for row in self.due(now, limit) if (changed := self.expire(row, now)) is not None]
 
     def expire(self, observed, now):
-        if observed["status"] not in ACTIVE or observed["deadline"] > now:
+        if observed["status"] not in EXPIRABLE or observed["deadline"] > now:
             return None
         return self._record_failure(observed, now, DEADLINE_EXPIRED)
 

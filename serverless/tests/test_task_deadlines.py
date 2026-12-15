@@ -60,6 +60,43 @@ def test_due_legacy_task_becomes_recoverable_and_increments_attempts(deadlines):
     assert deadlines.store.get(TASK_ID) == row
 
 
+def test_restart_dispatches_persisted_command_without_spending_attempt(deadlines, monkeypatch):
+    delivery = Mock()
+    queue = RawTaskQueue(inbox=deadlines.store, delivery=delivery, clock=deadlines.clock, deadlines=deadlines)
+    with monkeypatch.context() as patch:
+        patch.setattr(queue.inbox, "change", Mock(side_effect=SystemExit))
+        with pytest.raises(SystemExit):
+            queue.submit("v")
+    created = queue.inbox.get(TASK_ID)
+    assert created["status"] == "CREATED"
+    assert created["deadline"] == NOW
+    delivery.send.assert_not_called()
+
+    restarted = RawTaskQueue(inbox=queue.inbox, delivery=delivery, clock=queue.clock, deadlines=deadlines)
+    assert restarted.recover(limit=1) == 1
+    sent = queue.inbox.get(TASK_ID)
+    assert (sent["status"], sent["attempts"], sent["attemptId"], sent["deadline"]) == (
+        "SUBMITTED", 0, created["attemptId"], NOW + LEASE,
+    )
+    delivery.send.assert_called_once_with(TASK_ID, created["attemptId"], 1)
+    assert restarted.recover_task(created) is False
+    process = Mock()
+    assert restarted.consume(task_id=TASK_ID, attempt_id=created["attemptId"], delivery_count=1, process=process)
+    process.assert_called_once_with("v")
+
+
+def test_expiration_scan_does_not_spend_budget_or_scan_slot_on_unsent_command(deadlines):
+    created = deadlines.store.processing(status="CREATED", deliveryCount=0, deliveryConfirmed=False,
+                                         deadline=NOW - LEASE)
+    deadlines.store.processing(task_id="raw-completion-other")
+    assert deadlines.expire(created, NOW) is None
+    expired, = deadlines.recover(limit=1)
+    assert expired["_id"] == "raw-completion-other"
+    assert expired["status"] == RETRY_PENDING
+    assert deadlines.store.get(TASK_ID) == created
+    assert deadlines.store.write_calls == 1
+
+
 def test_future_task_is_untouched(deadlines):
     future = deadlines.store.processing(deadline=NOW + timedelta(milliseconds=1))
     assert deadlines.recover() == []
