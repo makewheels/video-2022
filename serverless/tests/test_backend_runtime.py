@@ -1,11 +1,15 @@
 import base64
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from video_serverless import backend_fc, backend_runtime
 from video_serverless.adapters.mongo_rate_limit import MongoRateLimitStore
+from video_serverless.business.cloud_task_submission import CPU
+from video_serverless.business.paid_task_guard import DispatchResult, PaidState
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH, YOUTUBE_COVER_CALLBACK_PATH
 from video_serverless.comment_application import COMMENT_READ_METHODS
 from video_serverless.ports.rate_limit import RateLimitDecision
@@ -46,6 +50,69 @@ def test_routes_and_domain_wiring(runtime, config):
     config["ENABLE_PUBLIC_COMMENT_READS"] = "true"
     enabled = backend_runtime.build_from_env(config)
     assert enabled.application.routing.methods == {**app.routing.methods, **COMMENT_READ_METHODS}
+
+
+@pytest.mark.parametrize("task_events", ["false", "true"])
+def test_fc_restart_reconciles_paid_send_without_replaying(runtime, config, monkeypatch, task_events):
+    assert runtime.submissions.guard is None
+    config.update(ENABLE_PAID_TASK_GUARD="true", ENABLE_TASK_EVENTS=task_events)
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 12, 16, tzinfo=UTC)
+    monkeypatch.setattr(backend_runtime, "datetime", clock)
+    inbox = Mock()
+    row = {}
+
+    def create(document):
+        if not row:
+            row.update(document)
+        return dict(row)
+
+    def change(observed, fields):
+        assert observed == row
+        row.update(fields)
+        return dict(row)
+
+    inbox.create.side_effect = create
+    inbox.get.side_effect = lambda key: dict(row) if key == row.get("_id") else None
+    inbox.change.side_effect = change
+    inbox.due.side_effect = lambda now, limit: [dict(row)] if row["deadline"] <= now else []
+    monkeypatch.setattr(backend_runtime, "MongoCloudTaskInbox", lambda db: inbox)
+    send = Mock(side_effect=SystemExit)
+    monkeypatch.setattr(backend_runtime.FcHttpClient, "submit", send)
+    monkeypatch.setattr(backend_runtime.MongoCloudMedia, "active", lambda self, video_id: True)
+    first = backend_runtime.build_from_env(config)
+    tasks = first.raw.worker.tasks
+    assert tasks.guard is not None and tasks.guard.lookup is None
+    prepared = tasks.prepare("PROBE", "v", None, "source.mp4", "probe")
+    with pytest.raises(SystemExit):
+        tasks.dispatch(prepared)
+    assert row["paidState"] == PaidState.SENDING
+
+    lookup = Mock(return_value=True)
+    restarted = backend_runtime.build_from_env(config, paid_task_lookup=lookup)
+    assert restarted.submissions is restarted.application.cloud_callback.submissions is restarted.raw.worker.tasks
+    assert restarted.submissions is not tasks
+    if restarted.application.task_events is not None:
+        assert restarted.application.task_events.queue.worker.tasks is restarted.submissions
+
+    monkeypatch.setattr(backend_fc, "get_runtime", lambda: restarted)
+    raw_results = {"recovered": 0, "processed": 0}
+    monkeypatch.setattr(type(restarted.application), "handle_event", lambda self, event: raw_results)
+    monkeypatch.setattr(type(restarted.raw.queue), "recover", lambda self, limit: 0)
+    monkeypatch.setattr(type(restarted.delivery), "pending", lambda self, now, limit: [])
+    monkeypatch.setattr(type(restarted.application.cloud_callback.callbacks), "recover", lambda self, limit: 0)
+    replayed = restarted.submissions.prepare("PROBE", "v", None, "source.mp4", "probe")
+    assert restarted.submissions.dispatch(replayed) == DispatchResult.IN_PROGRESS
+    for state in (PaidState.UNKNOWN, PaidState.ACCEPTED):
+        clock.now.return_value = row["deadline"]
+        result = backend_fc.handler({"action": "recover"}, None)
+        assert result == dict(rawRecovered=0, rawConsumed=0, cloudScanned=1, callbacksScanned=0)
+        assert (row["paidState"], row["attemptId"], row["attemptCount"]) == (state, prepared["attemptId"], 1)
+        if state == PaidState.UNKNOWN:
+            lookup.assert_not_called()
+    lookup.assert_called_once_with(CPU, prepared["_id"], prepared["attemptId"])
+    assert inbox.due.call_count == 2
+    send.assert_called_once()
 
 
 def test_fc_openapi_docs_are_opt_in(runtime, config, monkeypatch):

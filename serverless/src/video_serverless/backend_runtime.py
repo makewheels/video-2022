@@ -3,7 +3,7 @@
 import logging
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from threading import Lock
 from urllib.parse import urlsplit
@@ -74,7 +74,7 @@ class BackendRuntime:
         counts = {}
         errors = []
         scans = [("cloudScanned", self.submissions.recover),
-                 ("callbacksScanned", self.application.cloud_callback.recover)]
+                 ("callbacksScanned", self.application.cloud_callback.callbacks.recover)]
         scan_limit = limit
         if self.application.task_events is None:
             scans[:0] = [("rawRecovered", self.raw.recover), ("rawConsumed", self.consume_pending)]
@@ -103,10 +103,10 @@ class BackendRuntime:
 
 _FLAGS = ("public_comment_reads", "comment_writes", "video_reactions", "subscription_reads",
           "subscription_writes", "notification_reads", "notification_writes", "task_events", "task_deadlines",
-          "openapi_rate_limit", "openapi_docs")
+          "openapi_rate_limit", "openapi_docs", "paid_task_guard")
 
 
-def build_from_env(environ):
+def build_from_env(environ, *, paid_task_lookup=None):
     required = ("MONGODB_URI", "MONGODB_DATABASE", "OSS_BUCKET", "OSS_ENDPOINT", "OSS_ACCESS_KEY_ID",
                 "OSS_ACCESS_KEY_SECRET", "CALLBACK_SECRET", "PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL",
                 "FC_CPU_URL", "FC_GPU_URL", "FC_INVOKE_SECRET")
@@ -155,15 +155,17 @@ def build_from_env(environ):
     inbox = MongoTaskInbox(db)
     delivery = MongoRawDelivery(inbox)
     queue = RawTaskQueue(inbox, delivery, clock)
-    raw = RecoveryApplication(queue, RawFileCompletion(MongoRawFileCompletion(db), OssRawObjects(bucket),
-                                                      submissions, clock))
+    raw_worker = RawFileCompletion(store=MongoRawFileCompletion(db), objects=OssRawObjects(bucket),
+                                   tasks=submissions, clock=clock)
     rate_limits = MongoRateLimitStore(database_provider=db) if flags.pop("openapi_rate_limit") else None
     app = build_backend_application(db, SignedUrls(bucket), profile="prod", local_clock=local_clock,
                                     display_timezone=zone, worker=worker, datacenter=datacenter,
                                     raw_completion_queue=queue, cloud_callback=callback,
-                                    task_event_worker=raw.worker, rate_limits=rate_limits, **flags)
-    if app.task_deadlines is not None:
-        raw = RecoveryApplication(app.raw_completion.requests.queue, raw.worker)
+                                    task_event_worker=raw_worker, rate_limits=rate_limits,
+                                    paid_task_lookup=paid_task_lookup, **flags)
+    submissions = app.cloud_callback.submissions
+    raw = RecoveryApplication(queue=app.raw_completion.requests.queue,
+                              worker=replace(raw_worker, tasks=submissions))
     return BackendRuntime(app, raw, submissions, scan, delivery, base)
 
 
