@@ -5,10 +5,8 @@ import api from '../utils/api';
 import { getToken } from '../utils/auth';
 import VideoPlayer from '../components/VideoPlayer';
 import CommentSection from '../components/CommentSection';
-import LikeButtons from '../components/LikeButtons';
 import ShareButton from '../components/ShareButton';
 import PlaylistSidebar from '../components/PlaylistSidebar';
-import RecommendedVideos from '../components/RecommendedVideos';
 
 async function ensureClientId(): Promise<string> {
   let clientId = localStorage.getItem('clientId');
@@ -129,20 +127,15 @@ function WatchPage() {
             {videoDetail.watchCount} 次观看 · {videoDetail.createTimeString}
           </div>
           <div className="watch-actions">
-            <LikeButtons videoId={watchInfo.videoId} />
             <ShareButton videoId={watchInfo.videoId} />
           </div>
           {videoDetail.description && <p className="video-description">{videoDetail.description}</p>}
         </div>
         <CommentSection videoId={watchInfo.videoId} />
       </div>
-      {listParam ? (
+      {listParam && (
         <div className="watch-sidebar">
           <PlaylistSidebar playlistId={listParam} currentVideoId={watchInfo.videoId} />
-        </div>
-      ) : (
-        <div className="watch-sidebar">
-          <RecommendedVideos currentVideoId={watchInfo.videoId} />
         </div>
       )}
     </div>
