@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from video_serverless.business.cloud_covers import InvalidCoverOutput, register_fc_cover
+from video_serverless.business.cloud_transcode_output import persist_cloud_transcode
 from video_serverless.business.local_output_registration import LocalOutputRegistration
 from video_serverless.business.output_validation import OutputValidation
 from video_serverless.business.video_readiness import VideoReadiness
@@ -167,17 +168,9 @@ class CloudTaskCallback:
                                                                                         declared))
         if error:
             raise ValueError(error)
-        codecs = result.get("hlsCodecs")
-        if codecs is not None and (not codecs or any(c not in
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.," for c in codecs)):
-            raise ValueError("invalid playback codecs")
-        lane.update(status="FINISHED")
-        for src, dst in (("width", "actualWidth"), ("height", "actualHeight"), ("frameRate", "actualFrameRate"),
-                         ("dynamicRange", "actualDynamicRange"), ("hlsCodecs", "actualCodecs")):
-            if src in result:
-                lane[dst] = result[src]
-        lane["finishTime"] = self.clock()
-        LocalOutputRegistration(records, self.objects, self.ids, self.clock, self.audit).persist(lane)
+        registration = LocalOutputRegistration(
+            store=records, objects=self.objects, ids=self.ids, clock=self.clock, warning=self.audit)
+        persist_cloud_transcode(registration=registration, lane=lane, manifest=result)
 
     def recover(self, limit=100):
         if limit is not None and limit <= 0:

@@ -143,7 +143,9 @@ def build_from_env(environ, *, paid_task_lookup=None):
     ids = build_upload_identifiers(db, local_clock, worker, datacenter)
     scan = build_local_scan_application(db, bucket, _playlist, ids, clock, _on_ready)
     objects = OssCloudObjects(bucket)
-    media = MongoCloudMedia(db, ids, clock, zone, environ["COVER_ACCESS_BASE_URL"].rstrip("/") + "/")
+    media = MongoCloudMedia(database_provider=db, ids=ids, clock=clock, timezone=zone,
+                            access_base_url=environ["COVER_ACCESS_BASE_URL"].rstrip("/") + "/",
+                            registration=scan.registration)
     client = FcHttpClient({CPU: environ["FC_CPU_URL"], GPU: environ["FC_GPU_URL"]}, environ["FC_INVOKE_SECRET"])
     submissions = CloudTaskSubmission(MongoCloudTaskInbox(db), media, client, objects, clock, _on_ready,
                                       environ["OSS_BUCKET"], environ["OSS_ENDPOINT"], base + CALLBACK_PATH,
