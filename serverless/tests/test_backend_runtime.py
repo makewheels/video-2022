@@ -1,6 +1,7 @@
 import base64
 import json
 from datetime import UTC, datetime, timedelta
+from http.client import RemoteDisconnected
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
@@ -8,6 +9,7 @@ import pytest
 from test_paid_task_guard import Inbox
 
 from video_serverless import backend_fc, backend_runtime
+from video_serverless.adapters import cloud_submit
 from video_serverless.adapters.mongo_rate_limit import MongoRateLimitStore
 from video_serverless.business.cloud_task_submission import CPU
 from video_serverless.business.paid_task_guard import DispatchResult, PaidState
@@ -193,6 +195,93 @@ def test_fc_restart_reconciles_paid_send_without_replaying(runtime, config, monk
     lookup.assert_called_once_with(CPU, prepared["_id"], prepared["attemptId"])
     assert inbox.due.call_count == 2
     send.assert_called_once()
+
+
+@pytest.mark.parametrize("interruption", [RemoteDisconnected, SystemExit])
+def test_fc_restart_checks_sent_but_unaccepted_task_without_resending(runtime, config, monkeypatch, interruption):
+    assert runtime.submissions.guard is None
+    config["ENABLE_PAID_TASK_GUARD"] = "true"
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 12, 16, tzinfo=UTC)
+    monkeypatch.setattr(backend_runtime, "datetime", clock)
+    inbox = Inbox()
+    monkeypatch.setattr(backend_runtime, "MongoCloudTaskInbox", lambda db: inbox)
+    monkeypatch.setattr(backend_runtime.MongoCloudMedia, "active", lambda self, video_id: video_id == "v")
+    failed = Mock()
+    monkeypatch.setattr(backend_runtime.MongoCloudMedia, "failed", failed)
+
+    connection = Mock()
+    connect = Mock(return_value=connection)
+    monkeypatch.setattr(cloud_submit, "HTTPSConnection", connect)
+    initial = backend_runtime.build_from_env(config)
+    saved = initial.submissions.prepare(operation="PROBE", video_id="v", ref_id=None,
+                                        source="source.mp4", directory="probe")
+    key = saved["_id"]
+
+    def interrupt_after_send():
+        connection.request.assert_called_once()
+        sending = inbox.get(key)
+        assert (sending["status"], sending["paidState"]) == ("SUBMITTED", PaidState.SENDING)
+        raise interruption()
+
+    connection.getresponse.side_effect = interrupt_after_send
+    if interruption is SystemExit:
+        with pytest.raises(SystemExit):
+            initial.submissions.dispatch(row=saved)
+        assert inbox.get(key)["paidState"] == PaidState.SENDING
+    else:
+        assert initial.submissions.dispatch(row=saved) == PaidState.UNKNOWN
+
+    sent = inbox.get(key)
+    method, path, body, headers = connection.request.call_args.args
+    assert (method, path, headers["X-Fc-Invocation-Type"]) == ("POST", "/", "Async")
+    assert json.loads(body) == sent["payloadSnapshot"]
+    assert sent["fcRequestId"] is None
+
+    lookup = Mock(side_effect=[False, None, False])
+    restarted = backend_runtime.build_from_env(config, paid_task_lookup=lookup)
+    assert restarted.submissions is not initial.submissions
+    monkeypatch.setattr(backend_fc, "get_runtime", lambda: restarted)
+    monkeypatch.setattr(type(restarted.raw.queue.inbox), "due", Mock(return_value=[]))
+    monkeypatch.setattr(type(restarted.delivery), "pending", Mock(return_value=[]))
+    monkeypatch.setattr(type(restarted.application.cloud_callback.callbacks), "recover", Mock(return_value=0))
+    event = {"action": "recover", "limit": 1}
+    assert backend_fc.handler(event, None)["cloudScanned"] == 0
+    lookup.assert_not_called()
+    if interruption is SystemExit:
+        clock.now.return_value = sent["deadline"]
+        assert backend_fc.handler(event, None)["cloudScanned"] == 1
+        assert inbox.get(key)["paidState"] == PaidState.UNKNOWN
+        lookup.assert_not_called()
+
+    assert restarted.submissions.dispatch(row=inbox.get(key)) == DispatchResult.IN_PROGRESS
+    for checks in (1, 1):
+        clock.now.return_value = inbox.get(key)["deadline"]
+        assert backend_fc.handler(event, None)["cloudScanned"] == 1
+        waiting = inbox.get(key)
+        assert (waiting["status"], waiting["paidState"], waiting["paidChecks"]) == (
+            "SUBMITTED", PaidState.UNKNOWN, checks,
+        )
+        assert waiting["deadline"] > clock.now.return_value
+        assert backend_fc.handler(event, None)["cloudScanned"] == 0
+
+    clock.now.return_value = inbox.get(key)["deadline"]
+    assert backend_fc.handler(event, None)["cloudScanned"] == 1
+    dead = inbox.get(key)
+    assert (dead["status"], dead["paidState"], dead["paidChecks"]) == ("DEAD", PaidState.FAILED, 2)
+    assert dead["deadLetter"]["attemptId"] == dead["attemptId"] == saved["attemptId"]
+    assert dead["attemptCount"] == saved["attemptCount"] == 1
+    assert dead["fcRequestId"] is None and dead["payloadSnapshot"] == sent["payloadSnapshot"]
+    assert dead["failureRecorded"] is False
+    failed.assert_not_called()
+    assert backend_fc.handler(event, None)["cloudScanned"] == 1
+    assert inbox.get(key) == dead | {"failureRecorded": True}
+    assert backend_fc.handler(event, None)["cloudScanned"] == 0
+    failed.assert_called_once_with(dead)
+    assert [call.args for call in lookup.call_args_list] == [(CPU, key, saved["attemptId"])] * 3
+    connect.assert_called_once()
+    connection.request.assert_called_once()
+    connection.close.assert_called_once()
 
 
 def test_fc_openapi_docs_are_opt_in(runtime, config, monkeypatch):
