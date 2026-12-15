@@ -164,3 +164,108 @@ def test_root_factory_private_playback_chain_and_user_routes_share_one_cycle(iso
     assert database.video.find_one() == before
     assert database.user.find_one() == before_user
     assert database.get_collection("client").count_documents({}) == 0
+
+
+def test_quality_switch_preserves_each_variant_timeline_and_segment_redirects():
+    base_url = "https://example.invalid"
+    context = {"videoId": "fixture-video", "clientId": "fixture-client", "sessionId": "fixture-session"}
+    timeline = [
+        "#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-TARGETDURATION:5", "#EXT-X-MEDIA-SEQUENCE:17",
+        '#EXT-X-MAP:URI="init.mp4"', "#EXTINF:4.500,", "first.m4s",
+        "#EXTINF:4.250,", "second.m4s", "#EXTINF:2.000,", "third.m4s", "#EXT-X-ENDLIST",
+    ]
+    variants = {}
+    files = {}
+    for resolution, width, height, peak, average in (
+        ("720p", 1280, 720, 1800000, 1500000), ("480p", 854, 480, 900000, 700000),
+    ):
+        task_id = f"task-{resolution}"
+        variant_files = [
+            {"_id": f"{resolution}-{filename}", "filename": filename, "videoId": context["videoId"],
+             "transcodeId": task_id, "tsIndex": index, "fileType": "TRANSCODE_TS", "key": f"{resolution}/{filename}"}
+            for index, filename in enumerate(("init.mp4", "first.m4s", "second.m4s", "third.m4s"), start=-1)
+        ]
+        files[task_id] = variant_files
+        variants[task_id] = {
+            "_id": task_id, "videoId": context["videoId"], "resolution": resolution,
+            "provider": "LOCAL_TRANSCODE", "status": "FINISHED",
+            "width": width, "height": height, "maxBitrate": peak, "averageBitrate": average,
+            "actualCodecs": "avc1.64001f,mp4a.40.2",
+            "tsFileIds": [file["_id"] for file in variant_files], "m3u8Content": "\n".join(timeline) + "\n",
+        }
+    low, high = "task-480p", "task-720p"
+    video, tasks, segments, journal = (Mock() for _ in range(4))
+    video.find_one.return_value = {"_id": context["videoId"], "visibility": "PUBLIC", "transcodeIds": [low, high]}
+    tasks.find.return_value = list(variants.values())
+    tasks.find_one.side_effect = lambda query: variants[query["_id"]]
+    by_id = {file["_id"]: file for variant_files in files.values() for file in variant_files}
+    segments.find.side_effect = lambda query: [
+        by_id[file_id] for file_id in reversed(query["_id"]["$in"])
+    ]
+    segments.find_one.side_effect = lambda query, projection: {"key": by_id[query["_id"]]["key"]}
+    database = Mock()
+    database.get_collection.side_effect = {
+        "video": video, "transcode": tasks, "tsFile": segments, "requestLog": journal,
+    }.__getitem__
+
+    def database_provider():
+        return database
+
+    signer = Mock()
+    signer.sign.side_effect = lambda key, seconds: f"https://storage.invalid/{key}"
+    secret = "fixture-secret"
+    redirects = FileRedirects(
+        keys=MongoFileRedirectKeys(database_provider=database_provider), urls=signer,
+        signatures=HmacAccessSignatures(secret=secret, clock_ms=lambda: time_ns() // 1_000_000),
+    )
+    app = build(database_provider, playback_signature_secret=secret, internal_base_url=base_url,
+                file_redirects=redirects)
+    mime = "application/vnd.apple.mpegurl"
+    with TestClient(create_user_asgi(app), base_url=base_url, follow_redirects=False) as client:
+        master = client.get("/watchController/getMultivariantPlaylist.m3u8", params=context, headers={"Accept": mime})
+        assert master.status_code == 200
+        assert master.headers["Content-Type"] == mime + ";charset=UTF-8"
+        header, high_stream, high_url, low_stream, low_url = master.text.splitlines()
+        assert header == "#EXTM3U"
+        assert high_stream == ('#EXT-X-STREAM-INF:BANDWIDTH=1800000,AVERAGE-BANDWIDTH=1500000,'
+                               'RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"')
+        assert low_stream == ('#EXT-X-STREAM-INF:BANDWIDTH=900000,AVERAGE-BANDWIDTH=700000,'
+                              'RESOLUTION=854x480,CODECS="avc1.64001f,mp4a.40.2"')
+
+        for task_id, child_url, media_index in ((low, low_url, 0), (high, high_url, 1), (low, low_url, 2)):
+            variant = variants[task_id]
+            resolution = variant["resolution"]
+            child_path = urlsplit(child_url)
+            assert child_path.path == "/watchController/getM3u8Content.m3u8"
+            child_query = parse_qs(child_path.query)
+            for name, value in {**context, "resolution": resolution, "transcodeId": task_id}.items():
+                assert child_query[name] == [value]
+            child = client.get(child_url, headers={"Accept": mime})
+            assert child.status_code == 200
+            assert child.headers["Content-Type"] == mime + ";charset=UTF-8"
+            lines = child.text.splitlines()
+            map_line = lines[4]
+            assert map_line.startswith('#EXT-X-MAP:URI="') and map_line.endswith('"')
+            init_url = map_line.removeprefix('#EXT-X-MAP:URI="').removesuffix('"')
+            assert all(lines[index] == timeline[index] for index in (0, 1, 2, 3, 5, 7, 9, 11))
+            assert len(lines) == len(timeline)
+            media_urls = [lines[index] for index in (6, 8, 10)]
+            for url, file in zip([init_url, *media_urls], files[task_id], strict=True):
+                segment = urlsplit(url)
+                assert segment.netloc == "example.invalid" and segment.path == "/file/access"
+                query = parse_qs(segment.query)
+                expected = {**context, "resolution": resolution, "tsIndex": str(file["tsIndex"]),
+                            "fileType": file["fileType"], "fileId": file["_id"]}
+                assert {name: query[name] for name in expected} == {name: [value] for name, value in expected.items()}
+
+            init_file, *media_files = files[task_id]
+            for url, file in ((init_url, init_file), (media_urls[media_index], media_files[media_index])):
+                response = client.get(url)
+                assert response.status_code == 302
+                assert response.headers["Location"] == f"https://storage.invalid/{file['key']}"
+
+    assert signer.mock_calls == [
+        call.sign("480p/init.mp4", 10800), call.sign("480p/first.m4s", 10800),
+        call.sign("720p/init.mp4", 10800), call.sign("720p/second.m4s", 10800),
+        call.sign("480p/init.mp4", 10800), call.sign("480p/third.m4s", 10800),
+    ]
