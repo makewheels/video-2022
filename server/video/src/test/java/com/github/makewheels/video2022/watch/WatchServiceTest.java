@@ -158,7 +158,7 @@ class WatchServiceTest extends BaseIntegrationTest {
 
         watchService.addWatchLog(ctx, VideoStatus.READY);
         verify(notifier).notifyWatch(eq("Test Video"), eq(1), any(WatchLog.class));
-        verify(ipService).getIpInfo("192.168.1.100");
+        verify(ipService, org.mockito.Mockito.times(2)).getIpInfo("192.168.1.100");
         Video updated = mongoTemplate.findById(videoId, Video.class);
         assertNotNull(updated);
         assertEquals(1, updated.getWatch().getWatchCount());

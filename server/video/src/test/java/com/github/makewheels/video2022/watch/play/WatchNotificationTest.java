@@ -60,7 +60,7 @@ class WatchNotificationTest {
         order.verify(mongo).save(any(WatchLog.class));
         order.verify(notifier).notifyWatch("标题", 7, saved);
         verifyNoMoreInteractions(notifier, mongo);
-        verify(ips).getIpInfo(anyString());
+        verify(ips, times(2)).getIpInfo(anyString());
     }
 
     @Test

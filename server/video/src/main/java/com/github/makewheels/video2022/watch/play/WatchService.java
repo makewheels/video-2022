@@ -110,10 +110,12 @@ public class WatchService {
             return Result.error(ErrorCode.VIDEO_NOT_EXIST);
         }
         boolean ready = VideoStatus.READY.equals(videoStatus) && VideoStatus.READY.equals(video.getStatus());
-        Integer count = ready ? videoRepository.addWatchCount(videoId) : null;
+        Integer count = VideoStatus.READY.equals(videoStatus) ? videoRepository.addWatchCount(videoId) : null;
         WatchLog event = saveWatchLog(context, video);
-        log.info("观看记录：videoId = {}", videoId);
-        if (count != null) {
+        // 保持旧接口落库后的 IP 查询和错误语义；通知只使用已入库的信息。
+        JSONObject location = ipService.getIpInfo(RequestUtil.getIp());
+        log.info("观看记录：videoId = {}, region = {}", videoId, location == null ? null : location.getString("province"));
+        if (ready && count != null) {
             try {
                 notifier.notifyWatch(video.getTitle(), count, event);
             } catch (RuntimeException e) {
