@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const playerHandlers: Record<string, Array<() => void>> = {};
 const mockPlayer = {
+  el: vi.fn(() => document.createElement('div')),
   src: vi.fn(),
   on: vi.fn((event: string, handler: () => void) => {
     playerHandlers[event] ??= [];
@@ -17,8 +18,16 @@ const mockPlayer = {
   muted: vi.fn(),
   getChild: vi.fn(),
   isFullWindow: false,
-  enterFullWindow: vi.fn(function () { mockPlayer.isFullWindow = true; }),
-  exitFullWindow: vi.fn(function () { mockPlayer.isFullWindow = false; }),
+  enterFullWindow: vi.fn(() => {
+    mockPlayer.isFullscreen.mockReturnValue(true);
+    mockPlayer.isFullWindow = true;
+    playerHandlers.enterFullWindow?.forEach(handler => handler());
+  }),
+  exitFullWindow: vi.fn(() => {
+    mockPlayer.isFullscreen.mockReturnValue(false);
+    mockPlayer.isFullWindow = false;
+    playerHandlers.exitFullWindow?.forEach(handler => handler());
+  }),
   isFullscreen: vi.fn(() => false),
   exitFullscreen: vi.fn(),
   requestFullscreen: vi.fn(),
@@ -54,6 +63,8 @@ describe('VideoPlayer', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    mockPlayer.el.mockReturnValue(document.createElement('div'));
+    mockPlayer.getChild.mockReset();
     Object.keys(playerHandlers).forEach((key) => delete playerHandlers[key]);
     vi.mocked(api.post).mockImplementation((url: string) => {
       if (url === '/playback/start') {
@@ -86,6 +97,7 @@ describe('VideoPlayer', () => {
     });
   });
 
+  describe('mobile rotation', testMobileRotation);
   describe('player dimensions', testPlayerDimensions);
 
   it('sends playback heartbeats with playbackSessionId and exits on unmount', async () => {
@@ -164,6 +176,94 @@ describe('VideoPlayer', () => {
   });
 
 });
+
+function testMobileRotation() {
+  it('rotates the whole WeChat player in portrait and maps seek touches down the screen', () => {
+    vi.stubGlobal('navigator', Object.create(navigator, {
+      userAgent: { value: 'Android MicroMessenger' },
+    }));
+    const viewport = Object.assign(new EventTarget(), { width: 390, height: 710 });
+    vi.stubGlobal('visualViewport', viewport);
+    const root = mockPlayer.el();
+    const original = vi.fn(() => 0.5);
+    const seek = {
+      calculateDistance: original as (event: object) => number,
+      el: () => ({ getBoundingClientRect: () => ({ top: 50, height: 600 }) }),
+    };
+    mockPlayer.getChild.mockReturnValue({
+      getChild: (name: string) => name === 'progressControl' ? { getChild: () => seek } : undefined,
+    });
+    const { rerender, unmount } = render(
+      <VideoPlayer src="a.m3u8" videoId="a" watchId="a" />,
+    );
+    expect(root.classList.contains('vjs-rotated')).toBe(false);
+    mockPlayer.requestFullscreen();
+    expect(root.classList.contains('vjs-rotated')).toBe(true);
+    expect(root.style.getPropertyValue('--player-width')).toBe('710px');
+    expect(root.style.getPropertyValue('--player-height')).toBe('390px');
+    expect(seek.calculateDistance({ changedTouches: [{ clientY: 200 }] })).toBe(0.25);
+    expect(seek.calculateDistance({ clientY: 700 })).toBe(1);
+    Object.assign(viewport, { width: 710, height: 390 });
+    viewport.dispatchEvent(new Event('resize'));
+    expect(root.classList.contains('vjs-rotated')).toBe(false);
+    expect(seek.calculateDistance).toBe(original);
+    Object.assign(viewport, { width: 390, height: 720 });
+    window.dispatchEvent(new Event('resize'));
+    expect(root.style.getPropertyValue('--player-width')).toBe('720px');
+    mockPlayer.exitFullscreen();
+    expect(root.classList.contains('vjs-rotated')).toBe(false);
+    expect(root.style.getPropertyValue('--player-width')).toBe('');
+    mockPlayer.requestFullscreen();
+    rerender(<VideoPlayer src="b.m3u8" videoId="b" watchId="b" />);
+    expect(mockPlayer.isFullWindow).toBe(false);
+    expect(root.classList.contains('vjs-rotated')).toBe(false);
+    expect(seek.calculateDistance).toBe(original);
+    unmount();
+  });
+
+  it.each(['Android Chrome', 'iPhone', 'Desktop'])('checks metadata and fullscreen for %s', userAgent => {
+    vi.stubGlobal('navigator', Object.create(navigator, { userAgent: { value: userAgent } }));
+    vi.stubGlobal('innerWidth', 375);
+    vi.stubGlobal('innerHeight', 700);
+    const { unmount } = render(<VideoPlayer src="a.m3u8" videoId="a" watchId="a" />);
+    const root = mockPlayer.el();
+    mockPlayer.isFullscreen.mockReturnValue(true);
+    mockPlayer.videoWidth.mockReturnValueOnce(360);
+    playerHandlers.fullscreenchange?.forEach(handler => handler());
+    expect(root.classList.contains('vjs-rotated')).toBe(false);
+    playerHandlers.loadedmetadata.forEach(handler => handler());
+    expect(root.classList.contains('vjs-rotated')).toBe(userAgent !== 'Desktop');
+    mockPlayer.isFullscreen.mockReturnValue(false);
+    playerHandlers.fullscreenchange?.forEach(handler => handler());
+    expect(root.classList.contains('vjs-rotated')).toBe(false);
+    unmount();
+  });
+
+  it('exits the same full window after turning Android Chrome sideways and leaves portrait videos native', () => {
+    vi.stubGlobal('navigator', Object.create(navigator, { userAgent: { value: 'Android Chrome' } }));
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 800);
+    const { requestFullscreen, exitFullscreen } = mockPlayer;
+    const { unmount } = render(<VideoPlayer src="a.m3u8" videoId="a" watchId="a" />);
+    mockPlayer.requestFullscreen();
+    expect(mockPlayer.isFullWindow).toBe(true);
+    vi.stubGlobal('innerWidth', 800);
+    vi.stubGlobal('innerHeight', 390);
+    window.dispatchEvent(new Event('resize'));
+    mockPlayer.exitFullscreen();
+    expect(mockPlayer.isFullWindow).toBe(false);
+    expect(exitFullscreen).not.toHaveBeenCalled();
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 800);
+    mockPlayer.videoWidth.mockReturnValueOnce(360);
+    mockPlayer.requestFullscreen();
+    expect(requestFullscreen).toHaveBeenCalledOnce();
+    mockPlayer.exitFullscreen();
+    expect(exitFullscreen).toHaveBeenCalledOnce();
+    unmount();
+  });
+
+}
 
 function testPlayerDimensions() {
   it('keeps Android WeChat fullscreen inside the page and restores it on unmount', () => {
