@@ -25,12 +25,23 @@ class MongoCloudTaskInbox(MongoTaskInbox):
             write_concern=WriteConcern(w="majority"))
 
     def create(self, document):
-        def create(session, _video):
-            return self.collection.find_one_and_update(
+        db = self.database_provider()
+        raw_id = document.get("youtubeRawFileId")
+
+        def create(session, video):
+            if raw_id is not None and (
+                    video.get("videoType") != "YOUTUBE" or video.get("status") != "PREPARE_TRANSCODING"
+                    or video.get("transcodeMode") == "LOCAL" or str(video.get("rawFileId")) != raw_id):
+                return None
+            row = self.collection.find_one_and_update(
                 {"_id": document["_id"]}, {"$setOnInsert": document},
                 upsert=True, return_document=ReturnDocument.AFTER, session=session)
+            if raw_id is not None:
+                # The status and durable probe become visible together, before any outbound request.
+                db.video.update_one({"_id": video["_id"]}, {"$set": {"status": "TRANSCODING"}}, session=session)
+            return row
 
-        return with_active_video(self.database_provider(), document["videoId"], create)
+        return with_active_video(db, document["videoId"], create)
 
     def change(self, observed, fields):
         match = {k: observed[k] for k in ("_id", "attemptId", "status", "deadline")}

@@ -55,7 +55,7 @@ class CloudTaskSubmission:
     retry_accepted_timeouts: bool = False
 
     def prepare(self, operation, video_id, ref_id, source, directory, provider=CPU,
-                timeout=300000, siblings=(), **fields):
+                timeout=300000, siblings=(), *, youtube_raw_file_id=None, **fields):
         now = self.clock()
         task_id = f"fc-{operation}-{ref_id or video_id}"
         attempt = self.token(12)
@@ -67,16 +67,21 @@ class CloudTaskSubmission:
                    attemptId=attempt, attemptCount=1, maxAttempts=2, provider=provider, status="CREATED",
                    createTime=now, deadline=now, outputBaseDir=directory, executionTimeoutMs=timeout,
                    payloadSnapshot=payload, siblingTaskIds=list(siblings))
+        if youtube_raw_file_id is not None:
+            row["youtubeRawFileId"] = youtube_raw_file_id
         if self.guard is not None:
             row.update(self.guard.pending(row))
         return self.inbox.create(row)
 
-    def transcode(self, video_id):
+    def transcode(self, video_id, *, youtube_raw_file_id=None):
         location = self.media.source(video_id)
         if location is None:
             return
         source, prefix = location
-        return self.dispatch(self.prepare("PROBE", video_id, None, source, prefix + "/probe/fc-PROBE-" + video_id))
+        return self.dispatch(row=self.prepare(
+            operation="PROBE", video_id=video_id, ref_id=None, source=source,
+            directory=prefix + "/probe/fc-PROBE-" + video_id, youtube_raw_file_id=youtube_raw_file_id,
+        ))
 
     def cover(self, video_id):
         location = self.media.source(video_id)

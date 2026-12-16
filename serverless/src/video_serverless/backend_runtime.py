@@ -103,7 +103,8 @@ class BackendRuntime:
 
 _FLAGS = ("public_comment_reads", "comment_writes", "video_reactions", "subscription_reads",
           "subscription_writes", "notification_reads", "notification_writes", "task_events", "task_deadlines",
-          "openapi_rate_limit", "openapi_docs", "paid_task_guard", "cloud_task_timeout_retry", "oauth_exchange")
+          "openapi_rate_limit", "openapi_docs", "paid_task_guard", "cloud_task_timeout_retry", "oauth_exchange",
+          "youtube_raw_handoff")
 
 
 def build_from_env(environ, *, paid_task_lookup=None):
@@ -158,7 +159,8 @@ def build_from_env(environ, *, paid_task_lookup=None):
     delivery = MongoRawDelivery(inbox)
     queue = RawTaskQueue(inbox, delivery, clock)
     raw_worker = RawFileCompletion(store=MongoRawFileCompletion(db), objects=OssRawObjects(bucket),
-                                   tasks=submissions, clock=clock)
+                                   tasks=submissions, clock=clock,
+                                   youtube_raw_handoff=flags.pop("youtube_raw_handoff"))
     rate_limits = MongoRateLimitStore(database_provider=db) if flags.pop("openapi_rate_limit") else None
     app = build_backend_application(db, SignedUrls(bucket), profile="prod", local_clock=local_clock,
                                     display_timezone=zone, worker=worker, datacenter=datacenter,

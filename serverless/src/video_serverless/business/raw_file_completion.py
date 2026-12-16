@@ -37,6 +37,7 @@ class RawFileCompletion:
     objects: RawObjects
     tasks: CompletionTasks
     clock: Callable[[], datetime]
+    youtube_raw_handoff: bool = False
 
     def _origin_video(self, old_file):
         if old_file is None or not self.objects.exists(old_file["key"]):
@@ -58,7 +59,9 @@ class RawFileCompletion:
             if self.store.video(video_id) is None:
                 return
             raise RuntimeError("Raw upload file disappeared")
-        if not self.store.update_status(video_id, "PREPARE_TRANSCODING"):
+        youtube_handoff = self.youtube_raw_handoff and video.get("videoType") == "YOUTUBE"
+        expected = {"expected_status": video["status"]} if youtube_handoff else {}
+        if not self.store.update_status(video_id, "PREPARE_TRANSCODING", **expected):
             return
         if video.get("transcodeMode") == "LOCAL":
             return
@@ -74,6 +77,9 @@ class RawFileCompletion:
         origin = self._origin_video(old_file)
         self.store.update_md5(file["_id"], digest)
         if origin is None:
+            if youtube_handoff:
+                self.tasks.transcode(video_id=video_id, youtube_raw_file_id=file["_id"])
+                return
             if self.store.update_status(video_id, "TRANSCODING"):
                 self.tasks.transcode(video_id)
                 if video.get("videoType") != "YOUTUBE":
