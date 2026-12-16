@@ -31,8 +31,8 @@ class MongoSubscriptionWrites:
     def create_subscription(self, user_id, channel_user_id, created):
         self._collection().insert_one({"userId": user_id, "channelUserId": channel_user_id, "createTime": created})
 
-    def remove_subscription(self, subscription_id):
-        self._collection().delete_one({"_id": _id(subscription_id)})
+    def remove_subscription(self, *, subscription_id):
+        return self._collection().delete_one({"_id": _id(subscription_id)}).deleted_count == 1
 
     def increment_subscribers(self, channel_user_id, delta):
         self._database_provider().user.update_one({"_id": _id(channel_user_id)}, {"$inc": {"subscriberCount": delta}})

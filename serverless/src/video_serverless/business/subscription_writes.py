@@ -27,8 +27,7 @@ class SubscriptionWrites:
 
     def unsubscribe(self, user_id: str | None, channel_user_id: str) -> str | None:
         existing = self.store.find_subscription(user_id, channel_user_id)
-        if existing is None:
+        if existing is None or not self.store.remove_subscription(subscription_id=existing.id):
             return "未订阅"
-        self.store.remove_subscription(existing.id)
         self.store.increment_subscribers(channel_user_id, -1)
         return None

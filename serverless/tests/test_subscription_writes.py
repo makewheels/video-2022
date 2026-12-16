@@ -5,6 +5,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, call
 
 import pytest
@@ -140,6 +141,7 @@ def test_repeated_subscription_requests_only_mutate_on_first_call_offline(null_c
 
     def delete(query):
         subscriptions.remove(find(subscriptions, query))
+        return SimpleNamespace(deleted_count=1)
 
     def increment(query, update):
         row = find(users, query)
@@ -181,6 +183,60 @@ def test_repeated_subscription_requests_only_mutate_on_first_call_offline(null_c
     ]
     assert collections["requestLog"].insert_one.call_count == len(steps)
     assert collections["exceptionLog"].insert_one.call_count == (2 if null_count else 0)
+
+
+def test_overlapping_unsubscribes_decrement_the_shared_count_once():
+    cases = {(row["operation"], row["scenario"]): row for row in CASES}
+    existing = cases["unsubscribe", "existing"]
+    documents = restore(existing["before"])
+    (subscription,) = documents["subscription"]
+    channel = next(row for row in documents["user"] if row["_id"] == "fixture-channel")
+    initial_count = channel["subscriberCount"]
+    subscriptions = {subscription["_id"]: subscription}
+    db = Mock()
+    collections = {name: Mock() for name in ("user", "subscription", "requestLog", "exceptionLog")}
+    db.get_collection.side_effect = lambda name, **options: collections[name]
+    db.user = collections["user"]
+    db.user.find_one.return_value = {"_id": "fixture-viewer"}
+    store = collections["subscription"]
+
+    def delete(query):
+        removed = subscriptions.pop(query["_id"], None)
+        return SimpleNamespace(deleted_count=int(removed is not None))
+
+    def increment(query, update):
+        assert query == {"_id": channel["_id"]}
+        channel["subscriberCount"] += update["$inc"]["subscriberCount"]
+
+    store.delete_one.side_effect = delete
+    db.user.update_one.side_effect = increment
+    request = {"params": existing["parameters"], "headers": HEADERS}
+    path = "/subscription/unsubscribe"
+    first = backend(provider=lambda: db)
+    second = backend(provider=lambda: db)
+    with (TestClient(create_user_asgi(application=first)) as first_client,
+          TestClient(create_user_asgi(application=second)) as second_client):
+        def read_then_interleave(query):
+            assert query == {"userId": "fixture-viewer", "channelUserId": "fixture-channel"}
+            snapshot = dict(subscriptions[subscription["_id"]])
+            store.find_one.side_effect = lambda query: next(iter(subscriptions.values()), None)
+            response = first_client.get(path, **request)
+            assert response.status_code == existing["status"]
+            assert response.json() == existing["response"]
+            return snapshot
+
+        store.find_one.side_effect = read_then_interleave
+        response = second_client.get(path, **request)
+        missing = cases["unsubscribe", "not-subscribed"]
+        assert response.status_code == missing["status"]
+        assert channel["subscriberCount"] == initial_count - 1
+        assert response.json() == missing["response"]
+
+    assert subscriptions == {}
+    assert store.delete_one.call_args_list == [call({"_id": subscription["_id"]})] * 2
+    db.user.update_one.assert_called_once_with({"_id": channel["_id"]}, {"$inc": {"subscriberCount": -1}})
+    assert collections["requestLog"].insert_one.call_count == 2
+    collections["exceptionLog"].insert_one.assert_not_called()
 
 
 def test_real_unique_index_race_does_not_increment_or_retry(database):
