@@ -5,6 +5,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock, call
 
 import pytest
 from bson import Int64, ObjectId
@@ -115,6 +116,71 @@ def test_subscribe_reads_and_unsubscribe_share_the_existing_channel_counts(datab
         assert client.get("/subscription/getStatus", params=parameters, headers=HEADERS).json()["data"] is False
         assert client.get("/subscription/unsubscribe", params=parameters, headers=HEADERS).json()["message"] == "未订阅"
     assert database.user.find_one({"_id": "fixture-channel"})["subscriberCount"] == 5
+
+
+@pytest.mark.parametrize("null_count", [False, True], ids=["count-updated", "count-write-failed"])
+def test_repeated_subscription_requests_only_mutate_on_first_call_offline(null_count):
+    cases = {(row["operation"], row["scenario"]): row for row in CASES}
+    subscribe = cases["subscribe", "null-count" if null_count else "new"]
+    unsubscribe = cases["unsubscribe", "null-count" if null_count else "existing"]
+    documents = restore(subscribe["before"])
+    subscriptions = documents["subscription"]
+    users = documents["user"]
+    channel = next(row for row in users if row["_id"] == "fixture-channel")
+    initial_count = channel["subscriberCount"]
+    subscription_id = ObjectId()
+    database = Mock()
+    collections = {name: Mock() for name in ("user", "subscription", "requestLog", "exceptionLog")}
+    database.get_collection.side_effect = lambda name, **options: collections[name]
+    database.user = collections["user"]
+    subscription = collections["subscription"]
+
+    def find(rows, query):
+        return next((row for row in rows if all(row.get(key) == value for key, value in query.items())), None)
+
+    def delete(query):
+        subscriptions.remove(find(subscriptions, query))
+
+    def increment(query, update):
+        row = find(users, query)
+        if row["subscriberCount"] is None:
+            raise RuntimeError("fixture: cannot increment a null counter")
+        row["subscriberCount"] += update["$inc"]["subscriberCount"]
+
+    database.user.find_one.side_effect = lambda query, **options: find(users, query)
+    database.user.update_one.side_effect = increment
+    subscription.find_one.side_effect = lambda query: find(subscriptions, query)
+    subscription.insert_one.side_effect = lambda doc: subscriptions.append({"_id": subscription_id, **doc})
+    subscription.delete_one.side_effect = delete
+
+    inserted = {"_id": subscription_id, "userId": "fixture-viewer",
+                "channelUserId": "fixture-channel", "createTime": NOW}
+    raised_count = None if null_count else initial_count + 1
+    steps = [
+        (subscribe, [inserted], raised_count, 1),
+        (cases["subscribe", "existing"], [inserted], raised_count, 1),
+        (unsubscribe, [], initial_count, 2),
+        (cases["unsubscribe", "not-subscribed"], [], initial_count, 2),
+    ]
+    app = backend(provider=lambda: database)
+    with TestClient(create_user_asgi(application=app)) as client:
+        for case, expected_rows, expected_count, counter_attempts in steps:
+            response = client.get("/subscription/" + case["operation"],
+                                  params=case["parameters"], headers=case["headers"])
+            assert response.status_code == case["status"]
+            assert response.json() == case["response"]
+            assert subscriptions == expected_rows
+            assert channel["subscriberCount"] == expected_count
+            assert database.user.update_one.call_count == counter_attempts
+
+    subscription.insert_one.assert_called_once()
+    subscription.delete_one.assert_called_once_with({"_id": subscription_id})
+    assert database.user.update_one.call_args_list == [
+        call({"_id": "fixture-channel"}, {"$inc": {"subscriberCount": 1}}),
+        call({"_id": "fixture-channel"}, {"$inc": {"subscriberCount": -1}}),
+    ]
+    assert collections["requestLog"].insert_one.call_count == len(steps)
+    assert collections["exceptionLog"].insert_one.call_count == (2 if null_count else 0)
 
 
 def test_real_unique_index_race_does_not_increment_or_retry(database):
