@@ -58,10 +58,16 @@ class CommentWrites:
         return CommentWriteResult(row | {"id": identifier})
 
     def delete(self, user_id: str | None, comment_id: str) -> CommentWriteResult:
-        comment = self.store.comment(comment_id)
+        return self.store.run_delete(
+            operation=lambda store: self._delete(store=store, user_id=user_id, comment_id=comment_id),
+        )
+
+    @staticmethod
+    def _delete(*, store: CommentStore, user_id: str | None, comment_id: str) -> CommentWriteResult:
+        comment = store.comment(comment_id)
         if comment is None:
             return CommentWriteResult(error_message="评论不存在")
-        owner = self.store.video_owner(comment.get("videoId"))
+        owner = store.video_owner(comment.get("videoId"))
         if comment.get("userId") is None:
             raise RuntimeError("Comment author is null")
         if comment["userId"] != user_id:
@@ -71,16 +77,16 @@ class CommentWrites:
                 return CommentWriteResult(error_message="无权删除此评论")
         deleted = 1
         if comment.get("parentId") is None:
-            replies = self.store.all_replies(comment_id)
+            replies = store.all_replies(comment_id)
             for reply in replies:
-                self.store.remove_likes(reply["id"])
-            self.store.remove_replies(comment_id)
+                store.remove_likes(reply["id"])
+            store.remove_replies(comment_id)
             deleted += len(replies)
         else:
-            self.store.increment_replies(comment["parentId"], -1)
-        self.store.remove_likes(comment_id)
-        self.store.remove_comment(comment_id)
-        self.store.increment_video_comments(comment["videoId"], -deleted)
+            store.increment_replies(comment["parentId"], -1)
+        store.remove_likes(comment_id)
+        store.remove_comment(comment_id)
+        store.increment_video_comments(comment["videoId"], -deleted)
         return CommentWriteResult()
 
     def like(self, user_id: str | None, comment_id: str) -> CommentWriteResult:

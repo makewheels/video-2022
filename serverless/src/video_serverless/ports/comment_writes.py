@@ -1,11 +1,14 @@
 """Comment mutations and counters, without storage-specific IDs or transactions in business rules."""
 
-from typing import Protocol
+from typing import Callable, Protocol, TypeVar
 
 from video_serverless.ports.comment_reads import CommentVideo
 
+_T = TypeVar("_T")
+
 
 class CommentStore(Protocol):
+    def run_delete(self, operation: Callable[["CommentStore"], _T]) -> _T: ...
     def video_exists(self, video_id: str) -> bool: ...
     def comment_video(self, video_id: str) -> CommentVideo | None: ...
     def video_owner(self, video_id: str) -> str | None: ...
