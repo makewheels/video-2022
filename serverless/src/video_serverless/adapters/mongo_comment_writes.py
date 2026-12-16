@@ -19,7 +19,7 @@ class MongoCommentWrites(MongoCommentReads):
         super().__init__(database_provider=database_provider)
         self._session_options = {"session": session} if session is not None else {}
 
-    def run_delete(self, operation):
+    def run_mutation(self, *, operation):
         db = self._database_provider()
         client = db.client
         if not client.topology_description.has_known_servers:
@@ -72,15 +72,20 @@ class MongoCommentWrites(MongoCommentReads):
         self._database_provider().comment_like.delete_many({"commentId": comment_id}, **self._session_options)
 
     def find_like(self, comment_id, user_id):
-        row = self._database_provider().comment_like.find_one({"commentId": comment_id, "userId": user_id})
+        row = self._database_provider().comment_like.find_one(
+            {"commentId": comment_id, "userId": user_id}, **self._session_options,
+        )
         return None if row is None else {"id": _text(row["_id"])}
 
     def create_like(self, document):
         saved = {name: value for name, value in document.items() if value is not None}
-        return str(self._database_provider().comment_like.insert_one(saved).inserted_id)
+        return str(self._database_provider().comment_like.insert_one(saved, **self._session_options).inserted_id)
 
-    def remove_like(self, like_id):
-        self._database_provider().comment_like.delete_one({"_id": _key(like_id)})
+    def remove_like(self, like_id) -> bool:
+        result = self._database_provider().comment_like.delete_one({"_id": _key(like_id)}, **self._session_options)
+        return result.deleted_count == 1
 
     def increment_likes(self, comment_id, delta):
-        self._collection().update_one({"_id": _key(comment_id)}, {"$inc": {"likeCount": delta}})
+        self._collection().update_one(
+            {"_id": _key(comment_id)}, {"$inc": {"likeCount": delta}}, **self._session_options,
+        )

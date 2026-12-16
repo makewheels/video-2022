@@ -58,7 +58,7 @@ class CommentWrites:
         return CommentWriteResult(row | {"id": identifier})
 
     def delete(self, user_id: str | None, comment_id: str) -> CommentWriteResult:
-        return self.store.run_delete(
+        return self.store.run_mutation(
             operation=lambda store: self._delete(store=store, user_id=user_id, comment_id=comment_id),
         )
 
@@ -90,11 +90,16 @@ class CommentWrites:
         return CommentWriteResult()
 
     def like(self, user_id: str | None, comment_id: str) -> CommentWriteResult:
-        existing = self.store.find_like(comment_id, user_id)
+        return self.store.run_mutation(
+            operation=lambda store: self._like(store=store, user_id=user_id, comment_id=comment_id),
+        )
+
+    def _like(self, *, store: CommentStore, user_id: str | None, comment_id: str) -> CommentWriteResult:
+        existing = store.find_like(comment_id=comment_id, user_id=user_id)
         if existing is not None:
-            self.store.remove_like(existing["id"])
-            self.store.increment_likes(comment_id, -1)
+            if store.remove_like(like_id=existing["id"]):
+                store.increment_likes(comment_id=comment_id, delta=-1)
         else:
-            self.store.create_like({"commentId": comment_id, "userId": user_id, "createTime": self.clock()})
-            self.store.increment_likes(comment_id, 1)
+            store.create_like(document={"commentId": comment_id, "userId": user_id, "createTime": self.clock()})
+            store.increment_likes(comment_id=comment_id, delta=1)
         return CommentWriteResult()
