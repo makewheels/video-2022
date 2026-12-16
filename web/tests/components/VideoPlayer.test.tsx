@@ -2,6 +2,7 @@ import { render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const playerHandlers: Record<string, Array<() => void>> = {};
+let fullscreen = false;
 const mockPlayer = {
   el: vi.fn(() => document.createElement('div')),
   src: vi.fn(),
@@ -28,7 +29,10 @@ const mockPlayer = {
     mockPlayer.isFullWindow = false;
     playerHandlers.exitFullWindow?.forEach(handler => handler());
   }),
-  isFullscreen: vi.fn(() => false),
+  isFullscreen: vi.fn((value?: boolean) => {
+    if (value !== undefined) fullscreen = value;
+    return fullscreen;
+  }),
   exitFullscreen: vi.fn(),
   requestFullscreen: vi.fn(),
   isDisposed: vi.fn(() => false),
@@ -85,7 +89,8 @@ describe('VideoPlayer', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
-    mockPlayer.isFullscreen.mockReturnValue(false);
+    fullscreen = false;
+    mockPlayer.isFullscreen.mockReset();
     document.head.querySelector('meta[data-test-viewport]')?.remove();
     Object.defineProperty(document, 'visibilityState', {
       configurable: true,
@@ -97,6 +102,7 @@ describe('VideoPlayer', () => {
     });
   });
 
+  describe('orientation lock', testOrientationLock);
   describe('mobile rotation', testMobileRotation);
   describe('player dimensions', testPlayerDimensions);
 
@@ -327,5 +333,155 @@ function testPlayerDimensions() {
     change(false);
     unmount();
     expect(meta.content).toBe(original);
+  });
+}
+
+function mountMobilePlayer(ua = 'Android Chrome') {
+  vi.stubGlobal('navigator', Object.create(navigator, {
+    userAgent: { value: ua }, maxTouchPoints: { value: 5 },
+  }));
+  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal('innerHeight', 800);
+  const lock = vi.fn(async () => {});
+  const unlock = vi.fn();
+  vi.stubGlobal('screen', { orientation: { lock, unlock } });
+  const toggle = { enable: vi.fn(), handleFullscreenChange: vi.fn() };
+  mockPlayer.getChild.mockReturnValue({
+    getChild: (name: string) => name === 'fullscreenToggle' ? toggle : undefined,
+  });
+  const view = render(<VideoPlayer src="a" videoId="a" watchId="a" />);
+  const box = view.container.querySelector<HTMLElement>('[data-vjs-player]')!;
+  let active: Element | null = null;
+  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => active });
+  const change = (value: Element | null) => {
+    active = value;
+    document.dispatchEvent(new Event('fullscreenchange'));
+  };
+  box.requestFullscreen = vi.fn(async () => change(box));
+  document.exitFullscreen = vi.fn(async () => change(null));
+  return { ...view, box, lock, unlock, toggle, change, root: mockPlayer.el() };
+}
+
+function testOrientationLock() {
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'fullscreenElement');
+    Reflect.deleteProperty(document, 'exitFullscreen');
+    mockPlayer.videoWidth.mockReturnValue(1280);
+  });
+
+  it('requests wrapper fullscreen before locking and releases on browser exit', async () => {
+    const { box, lock, unlock, change, root } = mountMobilePlayer('Generic Touch');
+    mockPlayer.videoWidth.mockReturnValue(0);
+    await mockPlayer.requestFullscreen();
+    expect(box.requestFullscreen).toHaveBeenCalledBefore(lock);
+    expect(lock).toHaveBeenCalledWith('landscape');
+    expect(mockPlayer.isFullscreen()).toBe(true);
+    expect(root.classList.contains('vjs-rotated')).toBe(true);
+    vi.stubGlobal('innerWidth', 850);
+    window.dispatchEvent(new Event('resize'));
+    expect(root.classList.contains('vjs-rotated')).toBe(false);
+    expect(lock).toHaveBeenCalledOnce();
+    change(null);
+    expect(unlock).toHaveBeenCalledOnce();
+    expect(mockPlayer.isFullscreen()).toBe(false);
+  });
+
+  it('rotates inside the fullscreen wrapper on lock rejection', async () => {
+    const { box, lock, unlock, root } = mountMobilePlayer();
+    lock.mockRejectedValue(new Error('denied'));
+    await mockPlayer.requestFullscreen();
+    expect(document.fullscreenElement).toBe(box);
+    expect(root.classList.contains('vjs-rotated')).toBe(true);
+    await mockPlayer.exitFullscreen();
+    expect(document.exitFullscreen).toHaveBeenCalledOnce();
+    expect(unlock).not.toHaveBeenCalled();
+  });
+
+  it('keeps inline controls available when iPhone rejects fullscreen', async () => {
+    const { box, root, toggle } = mountMobilePlayer('iPhone');
+    vi.mocked(box.requestFullscreen).mockRejectedValue(new Error('unsupported'));
+    vi.stubGlobal('screen', {});
+    await mockPlayer.requestFullscreen();
+    expect(toggle.enable).toHaveBeenCalled();
+    expect(videojs).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ playsinline: true }));
+    expect(mockPlayer.isFullWindow).toBe(true);
+    expect(root.classList.contains('vjs-rotated')).toBe(true);
+    await mockPlayer.exitFullscreen();
+  });
+
+  it('uses the outer fullscreen box for landscape in capable Android WeChat', async () => {
+    const { box, lock } = mountMobilePlayer('Android MicroMessenger');
+    const previous = Object.getOwnPropertyDescriptor(document, 'fullscreenEnabled');
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+    try {
+      await mockPlayer.requestFullscreen();
+      expect(box.requestFullscreen).toHaveBeenCalledBefore(lock);
+      await mockPlayer.exitFullscreen();
+    } finally {
+      if (previous) Object.defineProperty(document, 'fullscreenEnabled', previous);
+      else Reflect.deleteProperty(document, 'fullscreenEnabled');
+    }
+  });
+
+  it('locks WeChat full window and releases when metadata reveals portrait', async () => {
+    const { box, lock, unlock, root } = mountMobilePlayer('Android MicroMessenger');
+    mockPlayer.videoWidth.mockReturnValue(0);
+    await mockPlayer.requestFullscreen();
+    expect(box.requestFullscreen).not.toHaveBeenCalled();
+    expect(lock).toHaveBeenCalledOnce();
+    mockPlayer.videoWidth.mockReturnValue(360);
+    playerHandlers.loadedmetadata.forEach(handler => handler());
+    expect(unlock).toHaveBeenCalledOnce();
+    expect(root.classList.contains('vjs-rotated')).toBe(false);
+  });
+
+  it.each(['portrait', 'sideways'])('skips rotation and locking when %s', async mode => {
+    const { root, lock, unlock, unmount } = mountMobilePlayer();
+    if (mode === 'portrait') mockPlayer.videoWidth.mockReturnValue(360);
+    else vi.stubGlobal('innerWidth', 850);
+    await mockPlayer.requestFullscreen();
+    expect(root.classList.contains('vjs-rotated')).toBe(false);
+    expect(lock).not.toHaveBeenCalled();
+    unmount();
+    expect(unlock).not.toHaveBeenCalled();
+  });
+
+  it('keeps a newer lock when an earlier request resolves after exit', async () => {
+    const { lock, unlock, unmount } = mountMobilePlayer();
+    let finish!: () => void;
+    lock.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+    await mockPlayer.requestFullscreen();
+    await mockPlayer.exitFullscreen();
+    await mockPlayer.requestFullscreen();
+    finish();
+    await flushPromises();
+    expect(unlock).not.toHaveBeenCalled();
+    unmount();
+    expect(unlock).toHaveBeenCalledOnce();
+  });
+
+  it('cancels pending entry without calling the original exit or reopening on rejection', async () => {
+    const originalExit = mockPlayer.exitFullscreen;
+    const { box, lock } = mountMobilePlayer();
+    let reject!: () => void;
+    vi.mocked(box.requestFullscreen).mockReturnValue(new Promise<void>((_, fail) => { reject = fail; }));
+    const entering = mockPlayer.requestFullscreen();
+    await mockPlayer.exitFullscreen();
+    reject();
+    await entering;
+    expect(originalExit).not.toHaveBeenCalled();
+    expect(mockPlayer.enterFullWindow).not.toHaveBeenCalled();
+    expect(lock).not.toHaveBeenCalled();
+  });
+
+  it('releases a late lock after switching sources', async () => {
+    const { lock, unlock, rerender } = mountMobilePlayer('Android MicroMessenger');
+    let finish!: () => void;
+    lock.mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
+    mockPlayer.requestFullscreen();
+    rerender(<VideoPlayer src="b" videoId="b" watchId="b" />);
+    finish();
+    await flushPromises();
+    expect(unlock).toHaveBeenCalled();
   });
 }

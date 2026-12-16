@@ -1082,6 +1082,12 @@ textarea.form-input {
     max-height: 85svh;
 }
 
+.player-wrapper [data-vjs-player]:fullscreen {
+    max-height: none;
+    background: #000;
+    overflow: hidden;
+}
+
 /* Override Video.js fullscreen dimensions even when its stylesheet loads last. */
 .player-wrapper .video-js.vjs-fullscreen.vjs-rotated {
     width: var(--player-width) !important;
