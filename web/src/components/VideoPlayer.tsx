@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type FullscreenToggle from 'video.js/dist/types/control-bar/fullscreen-toggle';
+import type SeekBar from 'video.js/dist/types/control-bar/progress-control/seek-bar';
 import videojs from 'video.js';
 import 'video.js/dist/video-js.css';
 import api from '../utils/api';
@@ -82,30 +83,88 @@ function initializePlayer(
   return player;
 }
 
-// Android WeChat can retain native fullscreen zoom after returning to the page.
-// Keep the toggle and keyboard shortcut inside the current WebView.
 function setupFullscreen(player: ReturnType<typeof videojs>) {
-  if (!/Android/i.test(navigator.userAgent) || !/MicroMessenger/i.test(navigator.userAgent)) {
-    return guardFullscreenZoom(player);
+  const ua = navigator.userAgent;
+  if (!/Android|iPhone|iPod|Mobile/i.test(ua)) return guardFullscreenZoom(player);
+
+  // Android WeChat can retain native fullscreen zoom after returning to the page.
+  const wechat = /Android/i.test(ua) && /MicroMessenger/i.test(ua);
+  const cleanupZoom = wechat ? undefined : guardFullscreenZoom(player);
+  const root = player.el() as HTMLElement;
+  const controls = player.getChild('controlBar');
+  const toggle = controls?.getChild('fullscreenToggle') as FullscreenToggle | undefined;
+  const seek = controls?.getChild('progressControl')?.getChild('seekBar') as SeekBar | undefined;
+  const distance = seek?.calculateDistance;
+  const viewport = window.visualViewport;
+
+  // After a clockwise quarter turn, playback advances from top to bottom.
+  function rotatedDistance(this: SeekBar, event: Event) {
+    const { top, height } = this.el().getBoundingClientRect();
+    const touch = event as TouchEvent;
+    const point = touch.changedTouches?.[0] ?? touch.touches?.[0] ?? (event as MouseEvent);
+    return height ? Math.max(0, Math.min(1, (point.clientY - top) / height)) : 0;
   }
 
-  const toggle = player.getChild('controlBar')?.getChild('fullscreenToggle') as FullscreenToggle | undefined;
-  toggle?.enable();
-  const syncToggle = () => toggle?.handleFullscreenChange();
-  player.on('enterFullWindow', syncToggle);
-  player.on('exitFullWindow', syncToggle);
+  function rotationSize() {
+    const width = viewport?.height || window.innerHeight;
+    const height = viewport?.width || window.innerWidth;
+    const videoHeight = player.videoHeight();
+    if (width > height && videoHeight > 0 && player.videoWidth() > videoHeight) {
+      return { width, height };
+    }
+  }
+
+  function reset() {
+    if (!root.classList.contains('vjs-rotated')) return;
+    root.classList.remove('vjs-rotated');
+    root.style.removeProperty('--player-width');
+    root.style.removeProperty('--player-height');
+    if (seek && distance) seek.calculateDistance = distance;
+  }
+
+  function sync() {
+    const size = player.isFullscreen() && rotationSize();
+    if (!size) return reset();
+    root.style.setProperty('--player-width', size.width + 'px');
+    root.style.setProperty('--player-height', size.height + 'px');
+    root.classList.add('vjs-rotated');
+    if (seek) seek.calculateDistance = rotatedDistance;
+  }
+
+  // FullWindow can change without a fullscreenchange event.
+  if (wechat) toggle?.enable();
+  const syncWindow = () => {
+    toggle?.handleFullscreenChange();
+    sync();
+  };
+  player.on('enterFullWindow', syncWindow);
+  player.on('exitFullWindow', syncWindow);
+  player.on('fullscreenchange', sync);
+  player.on('loadedmetadata', sync);
+  window.addEventListener('resize', sync);
+  viewport?.addEventListener?.('resize', sync);
 
   const { requestFullscreen, exitFullscreen } = player;
-  player.requestFullscreen = async () => {
-    if (!player.isFullWindow) player.enterFullWindow();
+  player.requestFullscreen = async (options) => {
+    // Native fullscreen can force the player element to viewport dimensions.
+    if (player.isFullWindow) return;
+    if (!wechat && !rotationSize()) return requestFullscreen.call(player, options);
+    player.enterFullWindow();
   };
   player.exitFullscreen = async () => {
     if (player.isFullWindow) player.exitFullWindow();
+    else if (!wechat) return exitFullscreen.call(player);
   };
   return () => {
     if (player.isFullWindow) player.exitFullWindow();
-    player.off('enterFullWindow', syncToggle);
-    player.off('exitFullWindow', syncToggle);
+    player.off('enterFullWindow', syncWindow);
+    player.off('exitFullWindow', syncWindow);
+    player.off('fullscreenchange', sync);
+    player.off('loadedmetadata', sync);
+    window.removeEventListener('resize', sync);
+    viewport?.removeEventListener?.('resize', sync);
+    cleanupZoom?.();
+    reset();
     player.requestFullscreen = requestFullscreen;
     player.exitFullscreen = exitFullscreen;
   };
