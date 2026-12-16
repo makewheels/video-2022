@@ -5,6 +5,7 @@ import com.github.makewheels.video2022.video.bean.entity.Video;
 import com.github.makewheels.video2022.video.bean.entity.Watch;
 import com.mongodb.client.result.UpdateResult;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -145,11 +146,14 @@ public class VideoRepository {
     /**
      * 增加观看次数
      */
-    public void addWatchCount(String videoId) {
+    public Integer addWatchCount(String videoId) {
         Query query = Query.query(Criteria.where("id").is(videoId));
         Update update = new Update();
         update.inc(Watch.FIELD_NAME + ".watchCount");
-        mongoTemplate.updateFirst(query, update, Video.class);
+        query.fields().include(Watch.FIELD_NAME + ".watchCount");
+        Video updated = mongoTemplate.findAndModify(query, update,
+                FindAndModifyOptions.options().returnNew(true), Video.class);
+        return updated == null ? null : updated.getWatch().getWatchCount();
     }
 
     /**
