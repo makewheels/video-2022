@@ -41,7 +41,9 @@ def handler(event, context):
         return runtime.application.handle_event(event)
     if any(key in event for key in ("requestContext", "httpMethod", "method", "path", "rawPath", "headers", "body")):
         return _http(event, runtime)
-    if "triggerName" in event or ("triggerTime" in event and event.get("action") not in OSS_DAILY_ACTIONS):
+    # A direct private action can carry its original triggerTime on replay.
+    # Unwrapping it as an empty timer payload would silently run global recovery.
+    if "triggerName" in event or ("triggerTime" in event and "action" not in event):
         trigger_time = event.get("triggerTime")
         payload = event.get("payload") or {}
         event = json.loads(payload) if isinstance(payload, str) else payload
