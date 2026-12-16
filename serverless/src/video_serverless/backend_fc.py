@@ -41,9 +41,8 @@ def handler(event, context):
         return runtime.application.handle_event(event)
     if any(key in event for key in ("requestContext", "httpMethod", "method", "path", "rawPath", "headers", "body")):
         return _http(event, runtime)
-    # A direct private action can carry its original triggerTime on replay.
-    # Unwrapping it as an empty timer payload would silently run global recovery.
-    if "triggerName" in event or ("triggerTime" in event and "action" not in event):
+    # Replayed private events can retain timer metadata. Never discard their action or task scope.
+    if ("triggerName" in event or "triggerTime" in event) and not event.keys() & {"action", "taskId", "taskIds"}:
         trigger_time = event.get("triggerTime")
         payload = event.get("payload") or {}
         event = json.loads(payload) if isinstance(payload, str) else payload
@@ -54,10 +53,12 @@ def handler(event, context):
     if action == "access-fee-recover" or action in OSS_DAILY_ACTIONS:
         return runtime.application.handle_event(event)
     targeted = "taskId" in event or "taskIds" in event
+    if targeted and action in (None, "recover", "timer"):
+        return runtime.application.handle_event(event)
     if runtime.application.task_events is not None:
         if action == "consume" and targeted and not {"taskId", "attemptId", "deliveryCount"} <= event.keys():
             return runtime.application.handle_event(event | {"action": "task-accepted"})
-        if action == "task-accepted" or (targeted and action in (None, "recover", "timer")) or not event:
+        if action == "task-accepted" or not event:
             return runtime.application.handle_event(event)
     if action == "recover" or (action == "timer" and runtime.application.task_events is not None):
         return runtime.recover(event.get("limit", 100))
