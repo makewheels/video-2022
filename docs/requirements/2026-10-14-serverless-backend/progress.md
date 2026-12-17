@@ -5,7 +5,8 @@
 - 拉取 master 至 `2eb497e8`，并入 [PR #291](https://github.com/makewheels/video-2022/pull/291) 飞书观看通知（iOS 单测首轮被 runner 取消，重跑后通过）。该 PR 属观看通知功能，不计入迁移台账。
 - [PR #292](https://github.com/makewheels/video-2022/pull/292) 合并 `migration/night-1216` 全部 39 个提交（merge `84720e75`）：35 项新落地 + M013/M021/M022 补验；改动全部在 `serverless/`，无生产配置、云资源或真实计费/外发调用。CI 全绿。
 - 台账核销：12-12 顶部 49 漏记上传域 1 项（M024–M028 实际 5/6）；12-12 后 master 合并 M019/M060/M021/M022/M013/M061 未记；M047 已于 `d947de85`（12-02）落地未记；加 #292 的 35 项，合计 **92/127 已落地**。
-- 真实验收仍为 0，M001 阻塞；剩余 35 项 = 1 阻塞 + 34 待做，除 M069 钱包协议设计外均依赖真实环境或生产切换授权。
+- 复核既有契约：M095/M097/M100/M112/M113/M118 已由现有测试覆盖（HLS init/audio、file redirects 与 302、playback exit/Beacon、comment-write 的 25 组 add 含回复、notification-read 两个入口），按 #292 同类口径核销，总账 **98/127**。
+- 真实验收仍为 0，M001 阻塞；剩余 29 项 = 1 阻塞 + 28 待做，除 M069 钱包协议设计与 M107 旧 attempt 晚回调契约外均依赖真实环境或生产切换授权。
 - Windows 与 Mac 两个工作副本均无未提交改动；Mac worktree 仍停在 `40b23a97`，合并后可自行快进。
 
 ## 2026-12-12 M056 OpenAPI v1 Webhook 落地
