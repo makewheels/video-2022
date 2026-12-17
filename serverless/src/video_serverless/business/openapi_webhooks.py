@@ -9,8 +9,10 @@ from video_serverless.ports.openapi_webhooks import (
     WebhookSender,
 )
 
+OPENAPI_MAX_ATTEMPTS = 5
 
-def _millisecond_time(now: datetime) -> datetime:
+
+def millisecond_time(now: datetime) -> datetime:
     return now.replace(microsecond=now.microsecond // 1000 * 1000)
 
 
@@ -31,7 +33,7 @@ class OpenAPIWebhooks:
         secret = self.new_secret()
         return self.store.insert_config(dict(
             appId=app_id, url=url, events=events, secret=secret, status="active",
-            createTime=_millisecond_time(self.clock()), updateTime=_millisecond_time(self.clock()),
+            createTime=millisecond_time(self.clock()), updateTime=millisecond_time(self.clock()),
         ))
 
     def list(self, app_id: str | None) -> list[dict]:
@@ -49,15 +51,28 @@ def _truncate(response: str | None) -> str | None:
     return units[:4000].decode("utf-16-le", errors="surrogatepass")
 
 
+def send_signed(send: WebhookSender, url: str | None, event: str, body: bytes, signature: str) -> dict:
+    headers = {"Content-Type": "application/json", "X-Webhook-Signature": "sha256=" + signature,
+               "X-Webhook-Event": event}
+    try:
+        status, response = send(url, body, headers, connect_timeout=10, request_timeout=15)
+    except WebhookRequestError:
+        return {}
+    except Exception as error:
+        status, response = 0, str(error) or None
+    return {"httpStatusCode": status, "responseBody": _truncate(response)}
+
+
 @dataclass(frozen=True)
 class WebhookDispatch:
     store: WebhookDeliveryStore
     clock: Callable[[], datetime]
     encode: Callable[[dict], str]
     sign: Callable[[str, bytes], str]
-    send: WebhookSender
-    submit: Callable[[Callable[[], None]], object]
-    sleep: Callable[[int], None]
+    send: WebhookSender | None = None
+    submit: Callable[[Callable[[], None]], object] | None = None
+    sleep: Callable[[int], None] | None = None
+    enqueue: Callable[[dict, dict], None] | None = None
 
     def dispatch(self, app_id: str, event: str, data: dict) -> None:
         configs = self.store.subscriptions(app_id, event)
@@ -68,21 +83,24 @@ class WebhookDispatch:
         payload = self.encode({"data": data, "event": event, "timestamp": timestamp})
         for config in configs:
             delivery = dict(webhookConfigId=config["id"], event=event, payload=payload, status="pending",
-                            attemptCount=0, createTime=_millisecond_time(self.clock()))
+                            attemptCount=0, createTime=millisecond_time(self.clock()))
+            if self.enqueue is not None:
+                self.enqueue(config, delivery)
+                continue
             delivery_id = self.store.insert_delivery(delivery.copy())
             self.submit(lambda config=config, delivery=delivery, delivery_id=delivery_id:
                         self._deliver(config, delivery_id, delivery))
 
     def _deliver(self, config: dict, delivery_id: str, delivery: dict) -> None:
-        for attempt in range(1, 6):
-            delivery.update(attemptCount=attempt, lastAttemptTime=_millisecond_time(self.clock()))
+        for attempt in range(1, OPENAPI_MAX_ATTEMPTS + 1):
+            delivery.update(attemptCount=attempt, lastAttemptTime=millisecond_time(self.clock()))
             self._attempt(config, delivery)
             if 200 <= delivery.get("httpStatusCode", 0) < 300:
                 delivery["status"] = "success"
                 self.store.save_delivery(delivery_id, delivery.copy())
                 return
             self.store.save_delivery(delivery_id, delivery.copy())
-            if attempt < 5:
+            if attempt < OPENAPI_MAX_ATTEMPTS:
                 try:
                     self.sleep(2**attempt)
                 except InterruptedError:
@@ -97,15 +115,7 @@ class WebhookDispatch:
         except Exception:
             # Java signs before constructing or sending the HTTP request.
             return
-        headers = {"Content-Type": "application/json", "X-Webhook-Signature": "sha256=" + signature,
-                   "X-Webhook-Event": delivery["event"]}
-        try:
-            status, response = self.send(config["url"], body, headers, connect_timeout=10, request_timeout=15)
-        except WebhookRequestError:
-            return
-        except Exception as error:
-            status, response = 0, str(error) or None
-        delivery.update(httpStatusCode=status, responseBody=_truncate(response))
+        delivery.update(send_signed(self.send, config["url"], delivery["event"], body, signature))
 
 
 @dataclass(frozen=True)

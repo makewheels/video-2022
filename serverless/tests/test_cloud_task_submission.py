@@ -236,7 +236,8 @@ def test_probe_prepares_every_lane_before_first_send(tasks):
     (["CREATED", "FINISHED"], "TRANSCODING_PARTLY_COMPLETE"),
     (["FINISHED", "FINISHED"], "READY"), (["FAILED", "FAILED"], "TRANSCODE_FAILED")])
 def test_video_aggregation_guards_ready(statuses, expected):
-    media = MongoCloudMedia(Mock(), Mock(), Mock(), UTC, "")
+    media = MongoCloudMedia(database_provider=Mock(), ids=Mock(), clock=Mock(), timezone=UTC,
+                            access_base_url="", registration=Mock())
     media.video = Mock(return_value={"transcodeIds": ["a", "b"]})
     collection = Mock()
     media.collection = Mock(return_value=collection)

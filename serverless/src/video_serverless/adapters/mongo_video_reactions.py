@@ -1,12 +1,29 @@
 """Existing video_like records, Spring ID conversion and independent narrow counter writes."""
 
+from dataclasses import dataclass
 from datetime import UTC
 
+from bson import ObjectId
 from bson.codec_options import CodecOptions
 
 from video_serverless.adapters.mongo_users import _date, _long, _text
 from video_serverless.adapters.mongo_video_status import _id
 from video_serverless.ports.video_reactions import VideoReaction
+
+
+@dataclass(frozen=True)
+class _MongoVideoReaction(VideoReaction):
+    # Compare the source BSON type even when legacy reads convert it to a string.
+    stored_type: str | int | ObjectId | None
+
+    def write_filter(self):
+        return {"_id": _id(self.id), "type": self.stored_type, "updateTime": self.update_time}
+
+
+def _fields(reaction):
+    fields = {"videoId": reaction.video_id, "userId": reaction.user_id, "type": reaction.reaction_type,
+              "createTime": reaction.create_time, "updateTime": reaction.update_time}
+    return {name: value for name, value in fields.items() if value is not None}
 
 
 class MongoVideoReactions:
@@ -33,21 +50,23 @@ class MongoVideoReactions:
         row = self._collection().find_one({"videoId": video_id, "userId": user_id})
         if row is None:
             return None
-        return VideoReaction(_text(row["_id"]), _text(row.get("videoId")), _text(row.get("userId")),
-                             _text(row.get("type")), _date(row.get("createTime")), _date(row.get("updateTime")))
+        return _MongoVideoReaction(
+            id=_text(row["_id"]), video_id=_text(row.get("videoId")), user_id=_text(row.get("userId")),
+            reaction_type=_text(row.get("type")), create_time=_date(row.get("createTime")),
+            update_time=_date(row.get("updateTime")), stored_type=row.get("type"),
+        )
 
-    def save_reaction(self, reaction):
-        fields = {"videoId": reaction.video_id, "userId": reaction.user_id, "type": reaction.reaction_type,
-                  "createTime": reaction.create_time, "updateTime": reaction.update_time}
-        document = {name: value for name, value in fields.items() if value is not None}
-        if reaction.id is None:
-            self._collection().insert_one(document)
-        else:
-            document["_id"] = _id(reaction.id)
-            self._collection().replace_one({"_id": document["_id"]}, document, upsert=True)
+    def insert_reaction(self, *, reaction):
+        self._collection().insert_one(_fields(reaction))
 
-    def remove_reaction(self, reaction_id):
-        self._collection().delete_one({"_id": _id(reaction_id)})
+    def replace_reaction(self, *, previous, reaction):
+        document = {"_id": _id(reaction.id), **_fields(reaction)}
+        # A stale switch must never put back a row another request removed.
+        result = self._collection().replace_one(previous.write_filter(), document, upsert=False)
+        return result.matched_count == 1
+
+    def remove_reaction(self, *, previous):
+        return self._collection().delete_one(previous.write_filter()).deleted_count == 1
 
     def increment_count(self, video_id, reaction_type, delta):
         field = "likeCount" if reaction_type == "LIKE" else "dislikeCount"

@@ -8,6 +8,7 @@ from video_serverless.openapi_user_application import _result
 from video_serverless.playback_json import _spring_object
 from video_serverless.profile_json import _Object, _string
 from video_serverless.request_cycle import CycleResult, RequestCycle
+from video_serverless.routing_application import _ALL, _cross_origin
 from video_serverless.user_application import UserBindingError
 from video_serverless.user_responses import _date
 
@@ -59,17 +60,21 @@ class OpenAPIWebhookRoutes:
                 response = Response.json({"code": error.status, "message": str(error)}, error.status)
                 return Response(response.status, response.body, {"Content-Type": "application/json;charset=UTF-8"})
             if metadata.method == "OPTIONS":
-                return Response(200, b"", {"Allow": ",".join(methods)})
+                if metadata.first_header("Access-Control-Request-Method") is not None and _cross_origin(metadata):
+                    return Response(200, b"", {"Allow": _ALL})
+                return Response(200, b"", {"Allow": ",".join(methods), "Accept-Patch": ""})
             if metadata.method == "POST":
                 fields = _decode(body, metadata.first_header("Content-Type"))
-                return _result(_wire(self.webhooks.register(app_id, **fields)))
+                return _result(_wire(self.webhooks.register(app_id=app_id, **fields)))
             if metadata.method == "DELETE":
-                self.webhooks.delete(app_id, config_id)
+                self.webhooks.delete(app_id=app_id, config_id=config_id)
                 return _result()
-            return _result([_wire(config) for config in self.webhooks.list(app_id)])
+            return _result([_wire(config) for config in self.webhooks.list(app_id=app_id)])
 
         result = self.cycle.run(request, handle)
+        response = result.response
+        if request.method == "OPTIONS" and "Allow" not in response.headers:
+            return CycleResult(response.with_headers({"Allow": _ALL}), result.journal_status)
         if request.method == "HEAD":
-            response = result.response
             return CycleResult(Response(response.status, b"", response.headers), result.journal_status)
         return result

@@ -1,4 +1,4 @@
-"""User, video and comment routes authenticated by the v1 OAuth interceptor contract."""
+"""User, video, comment, playlist and notification routes using the v1 OAuth contract."""
 
 import json
 from dataclasses import dataclass
@@ -7,6 +7,7 @@ from urllib.parse import unquote
 
 from video_serverless.business.comment_reads import Comments
 from video_serverless.business.comment_writes import CommentWrites
+from video_serverless.business.notifications import Notifications
 from video_serverless.business.oauth import OAuthAccess, OAuthIdentityError
 from video_serverless.business.openapi_users import OpenAPIUsers
 from video_serverless.business.public_videos import PublicVideos
@@ -15,6 +16,10 @@ from video_serverless.business.video_status import VideoStatusError
 from video_serverless.comment_application import _row, comment_page
 from video_serverless.comment_json import decode_openapi_comment
 from video_serverless.http import Response
+from video_serverless.notification_application import notification_page
+from video_serverless.playback_json import _spring_object
+from video_serverless.ports.playlists import Playlists
+from video_serverless.profile_json import _string as _dto_string
 from video_serverless.public_video_application import _integer, _string
 from video_serverless.request_cycle import CycleResult, RequestCycle
 from video_serverless.user_application import UserBindingError, UserRequestError
@@ -23,6 +28,8 @@ from video_serverless.video_responses import transcode_row, video_detail, video_
 
 _PREFIX = "/api/v1/users/"
 _VIDEOS = "/api/v1/videos"
+_PLAYLISTS = "/api/v1/playlists"
+_NOTIFICATIONS = "/api/v1/notifications"
 
 
 def _video_route(path):
@@ -36,6 +43,38 @@ def _video_route(path):
     if len(parts) == 2 and parts[0] and parts[1] in {"transcode", "play", "comments"}:
         return tuple(parts)
     return None
+
+
+def _playlist_route(path):
+    if path == _PLAYLISTS:
+        return ("GET", "HEAD", "POST", "OPTIONS"), None, None
+    if not path.startswith(_PLAYLISTS + "/"):
+        return None
+    parts = [unquote(segment.partition(";")[0]) for segment in path[len(_PLAYLISTS) + 1:].split("/")]
+    if not parts[0]:
+        return None
+    if len(parts) == 1:
+        return ("GET", "HEAD", "PATCH", "DELETE", "OPTIONS"), parts[0], None
+    if parts[1] == "items":
+        if len(parts) == 2:
+            return ("POST", "OPTIONS"), parts[0], None
+        if len(parts) == 3 and parts[2]:
+            return ("DELETE", "OPTIONS"), parts[0], parts[2]
+    return None
+
+
+def _playlist_fields(body, content_type, names):
+    mime = (content_type or "").partition(";")[0].strip().lower()
+    if mime != "application/json" and not (mime.startswith("application/") and mime.endswith("+json")):
+        raise UserBindingError("Playlist JSON content type is required")
+    try:
+        fields = dict.fromkeys(names)
+        for name, value in _spring_object(body, content_type):
+            if name in fields:
+                fields[name] = _dto_string(value)
+        return fields
+    except (ValueError, RecursionError):
+        raise UserBindingError("Playlist JSON binding failed") from None
 
 
 def _result(data=None, *, code=0, message="success"):
@@ -54,10 +93,14 @@ class OpenAPIUserApplication:
     signed_cover: Callable[[str | None], str | None]
     comment_queries: Comments
     comment_commands: CommentWrites
+    playlists: Playlists | None = None
+    notifications: Notifications | None = None
 
     def matches(self, path):
         parent, _, segment = path.rpartition("/")
-        return (parent + "/" == _PREFIX and bool(segment.partition(";")[0])) or _video_route(path) is not None
+        return ((parent + "/" == _PREFIX and bool(segment.partition(";")[0])) or _video_route(path) is not None
+                or (self.playlists is not None and _playlist_route(path) is not None)
+                or (self.notifications is not None and path == _NOTIFICATIONS))
 
     def _video(self, request, identity, video_id, resource):
         if not video_id:
@@ -115,11 +158,52 @@ class OpenAPIUserApplication:
             message = "视频不存在" if error.code == 22 else error.detail
             raise UserRequestError(error.code, message, error.detail) from None
 
+    def _playlist(self, request, identity, playlist_id, item_video_id, body):
+        method = request.method
+        owner = identity["userId"]
+        if method in {"GET", "HEAD"}:
+            if playlist_id is not None:
+                return _result(self.playlists.by_id(playlist_id=playlist_id, show=True))
+            page = _integer(request, "page", 1)
+            size = _integer(request, "size", 20)
+            if owner is None:
+                raise UserRequestError(15, "用户未登录", "OAuth token 未关联用户")
+            skip = ((page - 1) * size + 2**31) % 2**32 - 2**31
+            return _result(self.playlists.page(owner=owner, skip=skip, limit=min(size, 100)))
+
+        fields = {}
+        if method in {"POST", "PATCH"}:
+            names = ("videoId",) if method == "POST" and playlist_id is not None else ("title", "description")
+            fields = _playlist_fields(body, request.first_header("Content-Type"), names)
+        if owner is None:
+            raise UserRequestError(15, "用户未登录", "OAuth token 未关联用户")
+        if self.users.public(user_id=owner) is None:
+            raise UserRequestError(14, "用户不存在", "用户不存在, userId = " + owner)
+        if playlist_id is None:
+            return _result(self.playlists.create(owner=owner, request=fields))
+
+        fields["playlistId"] = playlist_id
+        if method == "PATCH":
+            return _result(self.playlists.mutate(action="updatePlaylist", owner=owner, request=fields))
+        if method == "POST":
+            fields.update(videoIdList=[fields.pop("videoId")], addMode="ADD_TO_BOTTOM")
+            return _result(self.playlists.mutate(action="addPlaylistItem", owner=owner, request=fields,
+                                                 reject_duplicates=True))
+        action = "deletePlaylist"
+        if item_video_id is not None:
+            action = "deletePlaylistItem"
+            fields.update(videoIdList=[item_video_id], deleteMode="VIDEO_ID_LIST")
+        self.playlists.mutate(action=action, owner=owner, request=fields)
+        return _result()
+
     def dispatch(self, request, body=b""):
         def handle(metadata, _identity):
             video_route = _video_route(metadata.path)
+            playlist_route = _playlist_route(metadata.path) if self.playlists is not None else None
             comments = video_route is not None and video_route[1] == "comments"
             methods = ("GET", "HEAD", "POST", "OPTIONS") if comments else ("GET", "HEAD", "OPTIONS")
+            if playlist_route is not None:
+                methods = playlist_route[0]
             if metadata.method not in methods:
                 raise UserBindingError("Request method is not supported")
             try:
@@ -130,6 +214,19 @@ class OpenAPIUserApplication:
             if metadata.method == "OPTIONS":
                 return Response(200, b"", {"Allow": ",".join(methods), "Accept-Patch": ""})
 
+            if self.notifications is not None and metadata.path == _NOTIFICATIONS:
+                page = _integer(metadata, "page", 0)
+                size = _integer(metadata, "size", 20)
+                user_id = identity["userId"]
+                if user_id is None:
+                    raise UserRequestError(15, "用户未登录", "OAuth token 未关联用户")
+                if self.users.public(user_id=user_id) is None:
+                    raise UserRequestError(14, "用户不存在", "用户不存在, userId = " + user_id)
+                result = self.notifications.page(user_id=user_id, page=page, page_size=size)
+                return _result(notification_page(result))
+
+            if playlist_route is not None:
+                return self._playlist(metadata, identity, playlist_route[1], playlist_route[2], body)
             if comments:
                 return self._comments(metadata, identity, video_route[0], body)
             if video_route is not None:

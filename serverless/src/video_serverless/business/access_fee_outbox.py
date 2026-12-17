@@ -66,6 +66,7 @@ class AccessFeeOutbox:
         return counts
 
     def _deliver(self, row):
+        completion_fields = {}
         try:
             log = row["log"]
             self.store.save_log(log)
@@ -73,17 +74,18 @@ class AccessFeeOutbox:
             fee = calculate_access_fee(log, billing_zone) | {
                 "key": log["key"], "fileSize": log["size"], "storageClass": log.get("storageClass"),
                 "feeType": "OSS_ACCESS", "feeTypeName": "OSS访问文件", "feeStatus": "CREATED",
-                "createTime": log["createTime"],
+                "createTime": log["createTime"], "updateTime": log["createTime"],
             }
             self.store.save_fee(fee)
         except Exception as error:
             attempts = row["attempts"] + 1
             status = "failed" if attempts >= self.max_attempts else "pending"
-            fields = {
-                "attempts": attempts, "status": status, "lastError": f"{type(error).__name__}: {error}"[:500],
-                "updatedAt": self.clock(),
-            }
-            return status if self.store.change(row, fields) else None
+            last_error = f"{type(error).__name__}: {error}"[:500]
+            # Verify both writes before making the last attempt terminal. A read error leaves it pending.
+            if status == "pending" or not self.store.delivered(access_id=row["_id"]):
+                fields = {"attempts": attempts, "status": status, "lastError": last_error, "updatedAt": self.clock()}
+                return status if self.store.change(row, fields) else None
+            completion_fields["lastError"] = last_error
 
         # A concurrent failure can advance the revision while both writes succeed.
         # Confirm delivery against the latest state without replaying either insert.
@@ -91,8 +93,9 @@ class AccessFeeOutbox:
             fields = {
                 "attempts": min(row["attempts"] + 1, self.max_attempts),
                 "status": "done", "updatedAt": self.clock(),
-            }
+            } | completion_fields
             if self.store.change(row, fields):
                 return "done"
             row = self.store.get(row["_id"])
+            completion_fields = {}
         return None

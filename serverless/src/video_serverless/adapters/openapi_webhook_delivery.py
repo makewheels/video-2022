@@ -6,6 +6,7 @@ import re
 
 from video_serverless.adapters.mongo_openapi_webhooks import MongoOpenAPIWebhooks
 from video_serverless.business.openapi_webhooks import WebhookDispatch, WebhookEventPublisher
+from video_serverless.business.webhook_recovery import WebhookRecovery
 
 _ESCAPES = re.compile(r"\\\\|\\u[0-9a-f]{4}|[\x7f-\x9f\u2028\u2029]")
 
@@ -26,7 +27,25 @@ def sign_payload(secret: str, body: bytes) -> str:
     return hmac.digest(secret.encode("utf-8"), body, "sha256").hex()
 
 
-def build_event_publisher(database_provider, *, clock, send, submit, sleep):
+def build_webhook_delivery(database_provider, *, enabled=False, clock=None, send=None):
+    if not enabled:
+        return None
+    if clock is None or send is None:
+        raise ValueError("Webhook recovery requires an injected clock and sender")
+    return WebhookRecovery(store=MongoOpenAPIWebhooks(database_provider), clock=clock,
+                           encode=encode_payload, sign=sign_payload, send=send)
+
+
+def build_event_publisher(database_provider, *, clock, send=None, submit=None, sleep=None, delivery=None):
     store = MongoOpenAPIWebhooks(database_provider)
-    dispatch = WebhookDispatch(store, clock, encode_payload, sign_payload, send, submit, sleep)
-    return WebhookEventPublisher(store.video_app_id, dispatch)
+    if delivery is None:
+        if send is None or submit is None or sleep is None:
+            raise ValueError("Webhook dispatch requires an injected sender, executor and sleep")
+        dispatch = WebhookDispatch(store=store, clock=clock, encode=encode_payload, sign=sign_payload,
+                                   send=send, submit=submit, sleep=sleep)
+    else:
+        if any(option is not None for option in (send, submit, sleep)):
+            raise ValueError("Choose one webhook delivery owner")
+        dispatch = WebhookDispatch(store=store, clock=clock, encode=encode_payload, sign=sign_payload,
+                                   enqueue=delivery.enqueue_openapi)
+    return WebhookEventPublisher(video_app_id=store.video_app_id, dispatcher=dispatch)

@@ -52,9 +52,10 @@ class CloudTaskSubmission:
     token: Callable[[int], str]
     jitter: Callable[[], int]
     guard: PaidTaskGuard | None = None
+    retry_accepted_timeouts: bool = False
 
     def prepare(self, operation, video_id, ref_id, source, directory, provider=CPU,
-                timeout=300000, siblings=(), **fields):
+                timeout=300000, siblings=(), *, youtube_raw_file_id=None, **fields):
         now = self.clock()
         task_id = f"fc-{operation}-{ref_id or video_id}"
         attempt = self.token(12)
@@ -66,16 +67,21 @@ class CloudTaskSubmission:
                    attemptId=attempt, attemptCount=1, maxAttempts=2, provider=provider, status="CREATED",
                    createTime=now, deadline=now, outputBaseDir=directory, executionTimeoutMs=timeout,
                    payloadSnapshot=payload, siblingTaskIds=list(siblings))
+        if youtube_raw_file_id is not None:
+            row["youtubeRawFileId"] = youtube_raw_file_id
         if self.guard is not None:
             row.update(self.guard.pending(row))
         return self.inbox.create(row)
 
-    def transcode(self, video_id):
+    def transcode(self, video_id, *, youtube_raw_file_id=None):
         location = self.media.source(video_id)
         if location is None:
             return
         source, prefix = location
-        return self.dispatch(self.prepare("PROBE", video_id, None, source, prefix + "/probe/fc-PROBE-" + video_id))
+        return self.dispatch(row=self.prepare(
+            operation="PROBE", video_id=video_id, ref_id=None, source=source,
+            directory=prefix + "/probe/fc-PROBE-" + video_id, youtube_raw_file_id=youtube_raw_file_id,
+        ))
 
     def cover(self, video_id):
         location = self.media.source(video_id)
@@ -209,32 +215,41 @@ class CloudTaskSubmission:
         if limit is not None and limit < 1:
             raise ValueError("Positive scan limit required")
         count = 0
+        errors = []
         for row in self.inbox.due(self.clock(), limit):
+            try:
+                self._recover_row(row)
+            except Exception as error:
+                errors.append(error)
             count += 1
-            if not self.media.active(row["videoId"]):
-                continue
-            status = row["status"]
-            if status == "PROCESSING":
-                claimed = self.inbox.change(row, {"deadline": self.clock() + timedelta(minutes=5)})
-                if claimed:
-                    self.register(claimed)
-            elif status == "SUBMITTED":
-                if self.guard is None or not self.guard.reconcile(row):
-                    reason = ("Submission outcome unknown at deadline" if self.guard is None
-                              else "Accepted cloud task deadline expired")
-                    self.failure(row, reason, False)
-            elif status == "DEAD":
-                self.record_failure(row)
-            else:
-                if status == "RETRY_WAIT":
-                    fields = {"status": "CREATED", "deadline": self.clock()}
-                    if self.guard is not None:
-                        fields.update(self.guard.pending(row))
-                    row = self.inbox.change(row, fields)
-                if row:
-                    self.dispatch(row)
-
+        if errors:
+            raise ExceptionGroup("Cloud task inbox recovery failed", errors)
         return count
+
+    def _recover_row(self, row):
+        if not self.media.active(row["videoId"]):
+            return
+        status = row["status"]
+        if status == "PROCESSING":
+            claimed = self.inbox.change(row, {"deadline": self.clock() + timedelta(minutes=5)})
+            if claimed:
+                self.register(row=claimed)
+        elif status == "SUBMITTED":
+            if self.guard is None:
+                self.failure(row=row, reason="Submission outcome unknown at deadline", retryable=False)
+            elif self.guard.reconcile(row) is False:
+                self.failure(row=row, reason="Accepted cloud task deadline expired",
+                             retryable=self.retry_accepted_timeouts)
+        elif status == "DEAD":
+            self.record_failure(row=row)
+        else:
+            if status == "RETRY_WAIT":
+                fields = {"status": "CREATED", "deadline": self.clock()}
+                if self.guard is not None:
+                    fields.update(self.guard.pending(row))
+                row = self.inbox.change(row, fields)
+            if row:
+                self.dispatch(row=row)
 
     def callback(self, row, body):
         while row and row["attemptId"] == body["attemptId"] and row["status"] == "SUBMITTED":

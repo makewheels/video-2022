@@ -30,12 +30,13 @@ class MongoPlaylists:
 
     def create(self, owner, request):
         now = datetime.now(UTC)
-        doc = {"_id": ObjectId(), "title": request["title"], "visibility": "PUBLIC", "deleted": False,
+        doc = {"_id": ObjectId(), "visibility": "PUBLIC", "deleted": False,
                "createTime": now, "updateTime": now, "_class": _PACKAGE + "list.bean.Playlist"}
         if owner is not None:
             doc["ownerId"] = owner
-        if request.get("description") is not None:
-            doc["description"] = request["description"]
+        for field in ("title", "description"):
+            if request.get(field) is not None:
+                doc[field] = request[field]
         self.database().playlist.insert_one(doc)
         return row(doc)
 
@@ -77,7 +78,7 @@ class MongoPlaylists:
             result.append(item)
         return result
 
-    def mutate(self, action, owner, request):
+    def mutate(self, action, owner, request, *, reject_duplicates=False):
         db = self.database()
         playlist_id = request.get("playlistId")
 
@@ -101,20 +102,27 @@ class MongoPlaylists:
             refs = doc.get("videoList") or []
             now = datetime.now(UTC)
             if action == "updatePlaylist":
-                if request.get("visibility") not in {"PUBLIC", "PRIVATE", "UNLISTED"}:
+                visibility = request.get("visibility", doc.get("visibility"))
+                if visibility not in {"PUBLIC", "PRIVATE", "UNLISTED"}:
                     raise ValueError("Invalid visibility")
-                updates = {"title": request["title"], "visibility": request["visibility"], "updateTime": now}
+                updates = {"updateTime": now}
                 update = {"$set": updates}
-                if request.get("description") is None:
-                    update["$unset"] = {"description": ""}
-                else:
-                    updates["description"] = request["description"]
+                if "visibility" in request:
+                    updates["visibility"] = visibility
+                for field in ("title", "description"):
+                    if request.get(field) is None:
+                        update.setdefault("$unset", {})[field] = ""
+                    else:
+                        updates[field] = request[field]
             else:
                 video_ids = [request["videoId"]] if action == "movePlaylistItem" else request.get("videoIdList", [])
                 present = {ref["videoId"] for ref in refs}
                 for video_id in video_ids:
                     if db.video.find_one({"_id": key(video_id)}, {"_id": 1}, session=session) is None:
                         raise UserRequestError(22, "视频不存在", f"视频不存在, videoId = {video_id}")
+                    if action == "addPlaylistItem" and reject_duplicates and video_id in present:
+                        raise UserRequestError(
+                            1, "未知错误", f"视频已经在播放列表里, videoId = {video_id}, playlistId = {playlist_id}")
                     if action != "addPlaylistItem" and video_id not in present:
                         raise ValueError("Video is absent from playlist")
                 if action == "addPlaylistItem":

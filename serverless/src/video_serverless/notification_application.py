@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from video_serverless.business.notifications import Notifications
+from video_serverless.business.notifications import NotificationPage, Notifications
 from video_serverless.comment_application import _row
 from video_serverless.comment_json import _java_value
 from video_serverless.http import Response
@@ -14,6 +14,11 @@ from video_serverless.user_application import UserBindingError
 
 NOTIFICATION_READ_METHODS = dict.fromkeys(("/notification/getMyNotifications", "/notification/getUnreadCount"), "GET")
 NOTIFICATION_WRITE_METHODS = dict.fromkeys(("/notification/markAsRead", "/notification/markAllAsRead"), "POST")
+
+
+def notification_page(result: NotificationPage) -> dict:
+    return {"list": [_row(row) for row in result.content], "total": result.total,
+            "totalPages": result.total_pages, "currentPage": result.current_page, "pageSize": result.page_size}
 
 
 @dataclass(frozen=True)
@@ -41,9 +46,7 @@ class NotificationApplication:
             if metadata.path == "/notification/getMyNotifications":
                 result = self.notifications.page(identity.user_id, _integer(metadata, "page", 0),
                                                  _integer(metadata, "pageSize", 20))
-                data = {"list": [_row(row) for row in result.content], "total": result.total,
-                        "totalPages": result.total_pages, "currentPage": result.current_page,
-                        "pageSize": result.page_size}
+                data = notification_page(result)
             elif metadata.path == "/notification/getUnreadCount":
                 data = self.notifications.unread(identity.user_id)
             elif metadata.path == "/notification/markAsRead":

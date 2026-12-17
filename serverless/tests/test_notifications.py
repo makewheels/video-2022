@@ -4,6 +4,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from starlette.testclient import TestClient
@@ -115,6 +116,47 @@ def test_mark_read_roundtrip_keeps_other_users_unknown_fields_and_null_missing_f
     assert database.notification.find_one({"_id": "fixture-unread"})["untouched"] == "keep"
     assert "read" not in database.notification.find_one({"_id": "fixture-missing"})
     assert database.notification.find_one({"_id": "fixture-null"})["read"] is None
+
+
+def test_repeated_read_events_share_unread_state_across_instances():
+    owner = "fixture-viewer"
+    rows = [
+        {"_id": "fixture-first", "toUserId": owner, "read": False},
+        {"_id": "fixture-second", "toUserId": owner, "read": False},
+        {"_id": "fixture-other", "toUserId": "fixture-other-user", "read": False},
+    ]
+    db = Mock()
+    collections = {name: Mock() for name in ("user", "notification", "requestLog", "exceptionLog")}
+    db.get_collection.side_effect = lambda name, **options: collections[name]
+    collections["user"].find_one.return_value = {"_id": owner}
+    notifications = collections["notification"]
+
+    def matching(query):
+        return [row for row in rows if all(row.get(key) == value for key, value in query.items())]
+
+    def update(query, change):
+        for row in matching(query):
+            row.update(change["$set"])
+
+    notifications.count_documents.side_effect = lambda query: len(matching(query))
+    notifications.update_one.side_effect = update
+    notifications.update_many.side_effect = update
+    first = backend(provider=lambda: db)
+    second = backend(provider=lambda: db)
+    unread = "/notification/getUnreadCount"
+    with (TestClient(create_user_asgi(application=first)) as first_client,
+          TestClient(create_user_asgi(application=second)) as second_client):
+        assert first_client.get(unread, headers=HEADERS).json()["data"] == 2
+        for writer, reader in ((first_client, second_client), (second_client, first_client)):
+            response = writer.post("/notification/markAsRead", headers=HEADERS,
+                                   json={"notificationId": "fixture-first"})
+            assert response.json()["code"] == 0
+            assert reader.get(unread, headers=HEADERS).json()["data"] == 1
+        for writer, reader in ((second_client, first_client), (first_client, second_client)):
+            assert writer.post("/notification/markAllAsRead", headers=HEADERS).json()["code"] == 0
+            assert reader.get(unread, headers=HEADERS).json()["data"] == 0
+
+    assert [row["read"] for row in rows] == [True, True, False]
 
 
 def test_notification_page_precedes_count_and_storage_failure_is_logged(database):

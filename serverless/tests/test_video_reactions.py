@@ -5,6 +5,8 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, call
 
 import pytest
 from bson import ObjectId
@@ -13,6 +15,7 @@ from starlette.testclient import TestClient
 from test_user_mongo_reads import isolated_database as isolated_database
 from test_watch_info import Urls
 
+from video_serverless import backend_fc
 from video_serverless.adapters.mongo_video_reactions import MongoVideoReactions
 from video_serverless.adapters.user_asgi import create_user_asgi
 from video_serverless.backend_bootstrap import build_backend_application
@@ -142,6 +145,73 @@ def test_real_toggle_sequence_and_two_users_keep_independent_actions(database):
     row = database.video_like.find_one()
     assert isinstance(row["_id"], ObjectId) and row["userId"] == "fixture-second-viewer"
     assert "_class" not in row
+
+
+@pytest.mark.parametrize(("first", "stale", "action", "deltas"), [
+    ("like", "like", None, [("likeCount", -1)]),
+    ("dislike", "dislike", "DISLIKE", [("likeCount", -1), ("dislikeCount", 1)]),
+    ("like", "dislike", None, [("likeCount", -1)]),
+    ("dislike", "like", "DISLIKE", [("likeCount", -1), ("dislikeCount", 1)]),
+])
+def test_overlapping_reaction_requests_only_count_the_applied_change(monkeypatch, first, stale, action, deltas):
+    db = MagicMock()
+    collections = {name: MagicMock() for name in ("user", "video_like", "requestLog", "exceptionLog")}
+    db.get_collection.side_effect = lambda name, **options: collections[name]
+    collections["user"].find_one.return_value = {"_id": "fixture-viewer"}
+    likes = collections["video_like"]
+    case = next(row for row in CASES if row["operation"] == "like" and row["scenario"] == "same")
+    (reaction,) = restore(case["before"]["video_like"])
+    (video,) = restore(case["before"]["video"])
+    reaction["_id"] = ObjectId()
+    db.video.find_one.side_effect = lambda *args: dict(video)
+
+    def delete(query):
+        nonlocal reaction
+        matched = reaction is not None and all(reaction.get(key) == value for key, value in query.items())
+        if matched:
+            reaction = None
+        return SimpleNamespace(deleted_count=int(matched))
+
+    def replace_row(query, document, *, upsert=False):
+        nonlocal reaction
+        matched = reaction is not None and all(reaction.get(key) == value for key, value in query.items())
+        if matched or upsert:
+            reaction = document
+        return SimpleNamespace(matched_count=int(matched))
+
+    def increment(query, update):
+        for field, delta in update["$inc"].items():
+            video[field] += delta
+
+    likes.delete_one.side_effect = delete
+    likes.replace_one.side_effect = replace_row
+    db.video.update_one.side_effect = increment
+    request = {"params": {"videoId": video["_id"]}, "headers": HEADERS}
+    contender = SimpleNamespace(application=backend(lambda: db), base_url="https://fixture.example")
+    monkeypatch.setattr(backend_fc, "get_runtime", lambda: contender)
+    with TestClient(create_user_asgi(backend(lambda: db))) as first_client:
+        def read_then_interleave(query):
+            snapshot = dict(reaction)
+            likes.find_one.side_effect = lambda query: reaction
+            assert first_client.get(f"/videoLike/{first}", **request).json()["code"] == 0
+            return snapshot
+
+        likes.find_one.side_effect = read_then_interleave
+        conflicted = backend_fc.handler({
+            "httpMethod": "GET", "path": f"/videoLike/{stale}",
+            "queryParameters": request["params"], "headers": HEADERS,
+        }, None)
+        assert conflicted["statusCode"] == 200 and json.loads(conflicted["body"])["code"] == 1
+        assert first_client.get("/videoLike/getStatus", **request).json()["data"] == {
+            "likeCount": 2, "dislikeCount": 2 + int(action == "DISLIKE"), "userAction": action,
+        }
+
+    assert db.video.update_one.call_args_list == [
+        call({"_id": video["_id"]}, {"$inc": {field: delta}}) for field, delta in deltas
+    ]
+    assert likes.find_one.call_count == 3
+    assert collections["requestLog"].insert_one.call_count == 3
+    collections["exceptionLog"].insert_one.assert_called_once()
 
 
 @pytest.mark.parametrize("cancel", [False, True])

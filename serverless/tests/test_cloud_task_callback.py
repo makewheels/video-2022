@@ -1,11 +1,17 @@
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from video_serverless.adapters import mongo_cloud_tasks
+from video_serverless.adapters.cloud_objects import OssCloudObjects
 from video_serverless.adapters.oss_output_objects import OssOutputObjects
 from video_serverless.business.cloud_task_callback import CloudTaskCallback
+from video_serverless.business.cloud_task_submission import CloudTaskSubmission
+from video_serverless.business.local_output_registration import LocalOutputRegistration
 from video_serverless.cloud_task_callback_application import CloudTaskCallbackApplication
 from video_serverless.ports.local_output_registration import StoredOutput
 from video_serverless.ports.video_readiness import LaneState
@@ -124,6 +130,73 @@ def test_partial_then_ready_and_late_failure(env):
     assert before["fcTask"]["a"]["fcRequestId"] == "req"
 
 
+@pytest.mark.parametrize("sibling_status", ["TRANSCODING", "FAILED"])
+def test_inbox_partial_callback_registers_only_completed_lane_once(env, monkeypatch, sibling_status):
+    callbacks = env.app.callbacks
+    env.db.patch("transcode", "b", {"status": sibling_status})
+    session = object()
+    transcodes, videos = Mock(), Mock()
+    transcodes.find.side_effect = lambda *args, **kwargs: env.db.rows["transcode"].values()
+
+    def update_video(query, change, *, session):
+        env.db.patch("video", query["_id"], change["$set"])
+
+    videos.update_one.side_effect = update_video
+    monkeypatch.setattr(mongo_cloud_tasks, "with_active_video", lambda db, video_id, operation: env.db.atomic(
+        lambda records: operation(session, records.video(video_id))))
+    monkeypatch.setattr(mongo_cloud_tasks, "MongoCompletionRecords", lambda database, session: env.db)
+    registration = LocalOutputRegistration(
+        store=env.db, objects=callbacks.objects, ids=callbacks.ids, clock=callbacks.clock, warning=callbacks.audit)
+    media = mongo_cloud_tasks.MongoCloudMedia(
+        database_provider=Mock(), ids=callbacks.ids, clock=callbacks.clock, timezone=UTC, access_base_url="",
+        registration=registration)
+    media.collection = {"transcode": transcodes, "video": videos}.__getitem__
+    media.active = lambda video_id: True
+    media.video = env.db.video
+    row = env.db.get("fcTask", "a")
+    row["payloadSnapshot"]["playlistKey"] = "a/p"
+    inbox = Mock(get=lambda task_id: deepcopy(row))
+
+    def change(observed, fields):
+        assert observed == row
+        row.update(fields)
+        return deepcopy(row)
+
+    inbox.change.side_effect = change
+    result = env.manifests["a/result.json"] | {"width": 1280, "height": 720}
+    objects = Mock(manifest=Mock(return_value=result), validate_playlist=Mock(
+        side_effect=lambda key, manifest: OssCloudObjects.validate_playlist(callbacks.objects, key, manifest)))
+    submissions = CloudTaskSubmission(inbox=inbox, media=media, client=Mock(), objects=objects,
+                                      clock=callbacks.clock, video_ready=env.ready.append, bucket="bucket",
+                                      endpoint="endpoint", callback_url="", token=Mock(), jitter=Mock())
+    app = CloudTaskCallbackApplication(callbacks=callbacks, submissions=submissions)
+    sibling = env.db.get("transcode", "b")
+
+    assert app.callback(body("a")) == 200
+    assert row["status"] == "SUCCEEDED"
+    assert env.db.video("v")["status"] == "TRANSCODING_PARTLY_COMPLETE"
+    lane = env.db.get("transcode", "a")
+    assert (lane["status"], lane["actualWidth"], lane["actualHeight"]) == ("FINISHED", 1280, 720)
+    assert lane["m3u8Content"] == PLAYLIST
+    assert [file["key"] for file in env.db.rows["file"].values()] == ["a/p"]
+    assert [env.db.get("tsFile", ident)["key"] for ident in lane["tsFileIds"]] == ["a/s.ts"]
+    assert len(env.db.rows["tsFile"]) == 1
+    assert env.db.get("transcode", "b") == sibling
+    assert videos.update_one.call_args.kwargs["session"] is session
+    assert env.ready == []
+
+    before = deepcopy((env.db.rows, row))
+    assert app.callback(body("a")) == 200
+    assert app.callback(body("a") | {"status": "FAILED"}) == 200
+    assert (env.db.rows, row) == before
+    assert inbox.change.call_count == 2
+    videos.update_one.assert_called_once()
+    objects.manifest.assert_called_once_with("a/result.json")
+    objects.validate_playlist.assert_called_once_with("a/p", result)
+    submissions.client.submit.assert_not_called()
+    assert env.ready == []
+
+
 def test_attempt_and_path_before_registration(env):
     before = deepcopy(env.db.rows)
     assert env.app.callback(body("a") | {"attemptId": "old", "status": "bad"}) == 200
@@ -145,6 +218,32 @@ def test_registration_recovery_ignores_out_of_order_failure(env):
     env.db.patch("fcTask", "a", {"deadline": NOW})
     assert env.app.recover(1) == 1
     assert env.db.get("fcTask", "a")["status"] == "SUCCEEDED"
+
+
+def test_restarted_registration_ignores_stale_scan_after_lease_refresh(env, monkeypatch):
+    service = env.app.callbacks
+    saved = {"status": "PROCESSING", "resultManifestKey": "a/result.json"}
+    env.db.patch("fcTask", "a", saved)
+    observed = env.db.get("fcTask", "a")
+    fresh_deadline = NOW + timedelta(minutes=5)
+    env.db.patch("fcTask", "a", {"deadline": fresh_deadline})
+    read_manifest = Mock(wraps=service.manifest)
+    clock = Mock(return_value=NOW)
+    restarted = replace(service, manifest=read_manifest, clock=clock)
+    with monkeypatch.context() as scan:
+        scan.setattr(env.db, "due", Mock(return_value=[observed]))
+        restarted.recover()
+    assert env.db.get("fcTask", "a") == observed | {"deadline": fresh_deadline}
+    read_manifest.assert_not_called()
+
+    clock.return_value = fresh_deadline
+    restarted.recover()
+    done = env.db.get("fcTask", "a")
+    assert done["status"] == "SUCCEEDED" and done["finishTime"] == fresh_deadline
+    assert restarted.handle(body("a") | {"status": "FAILED"}) == 200
+    assert restarted.recover() == 0
+    assert env.db.get("fcTask", "a") == done
+    read_manifest.assert_called_once_with(saved["resultManifestKey"])
 
 
 def test_retired_fallback_and_expired_task_are_terminal(env):

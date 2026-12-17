@@ -7,6 +7,11 @@ from video_serverless.app_version_application import AppVersionApplication
 from video_serverless.bill_application import BILL_METHODS, BillApplication
 from video_serverless.business.access_fee_outbox import AccessFeeOutbox
 from video_serverless.business.oss_access_batches import OssAccessBatches
+from video_serverless.business.oss_daily_collection import (
+    OSS_ACCESS_DAILY,
+    OSS_DAILY_ACTIONS,
+    OssDailyCollection,
+)
 from video_serverless.business.task_deadlines import TaskDeadlines
 from video_serverless.business.task_events import TaskEvents
 from video_serverless.cloud_task_callback_application import (
@@ -22,17 +27,20 @@ from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES, FileUpl
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
+from video_serverless.oauth_routes import OAUTH_EXCHANGE_PATHS, OAuthRoutes
 from video_serverless.object_metadata_application import METADATA_PATH, ObjectMetadataApplication
+from video_serverless.openapi_doc_routes import OpenAPIDocRoutes
 from video_serverless.openapi_user_application import OpenAPIUserApplication
 from video_serverless.openapi_webhook_routes import OpenAPIWebhookRoutes
 from video_serverless.oss_access_backfill_routes import OssAccessBackfillRoutes
 from video_serverless.playlist_application import PLAYLIST_ROUTES
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_CRUD_METHODS
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
+from video_serverless.ports.rate_limit import RateLimitStore
 from video_serverless.ports.request_identity import RequestMetadata
 from video_serverless.public_video_application import PublicVideoApplication
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
-from video_serverless.request_cycle import CycleResult
+from video_serverless.request_cycle import CycleResult, with_rate_limit
 from video_serverless.routing_application import RoutingApplication
 from video_serverless.search_application import SearchApplication
 from video_serverless.share_application import ShareApplication
@@ -85,8 +93,18 @@ class BackendApplication:
     oss_access_backfill: OssAccessBackfillRoutes | None = None
     task_deadlines: TaskDeadlines | None = None
     access_fee_outbox: AccessFeeOutbox | None = None
+    rate_limits: RateLimitStore | None = None
+    openapi_docs: OpenAPIDocRoutes | None = None
+    oss_access_daily: OssDailyCollection | None = None
+    oss_inventory_daily: OssDailyCollection | None = None
+    oauth_exchange: OAuthRoutes | None = None
 
     def handle_event(self, event):
+        if isinstance(event, dict) and event.get("action") in OSS_DAILY_ACTIONS:
+            daily = self.oss_access_daily if event["action"] == OSS_ACCESS_DAILY else self.oss_inventory_daily
+            if daily is None:
+                raise ValueError("OSS daily collection is disabled")
+            return daily.run(trigger_time=event.get("triggerTime"))
         if isinstance(event, dict) and event.get("action") == "access-fee-recover":
             if self.access_fee_outbox is None:
                 raise ValueError("Access fee outbox is disabled")
@@ -96,8 +114,16 @@ class BackendApplication:
         return self.task_events.handle_event(event)
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
+        # The Java servlet filter runs before routing and the MVC OAuth interceptor.
+        return with_rate_limit(request, lambda: self._dispatch(request, body), store=self.rate_limits)
+
+    def _dispatch(self, request: RequestMetadata, body: bytes) -> CycleResult:
+        if self.oauth_exchange is not None and request.method == "POST" and request.path in OAUTH_EXCHANGE_PATHS:
+            return self.oauth_exchange.dispatch(request=request, body=body)
         if self.oss_access_backfill is not None and self.oss_access_backfill.matches(request.path):
             return self.oss_access_backfill.dispatch(request, body)
+        if self.openapi_docs is not None and self.openapi_docs.matches(request.path):
+            return self.openapi_docs.dispatch(request)
         if self.openapi_webhooks is not None and self.openapi_webhooks.matches(request.path):
             return self.openapi_webhooks.dispatch(request, body)
         if self.openapi_users is not None and self.openapi_users.matches(request.path):

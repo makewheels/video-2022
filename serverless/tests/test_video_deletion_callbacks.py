@@ -116,7 +116,8 @@ def _delete(client, video_id, user="owner"):
 def _callback_stack(db):
     clock = Mock(return_value=datetime(2026, 12, 4, tzinfo=UTC))
     objects, ids = Mock(), Mock()
-    media = MongoCloudMedia(lambda: db, ids, clock, UTC, "https://example.invalid/")
+    media = MongoCloudMedia(database_provider=lambda: db, ids=ids, clock=clock, timezone=UTC,
+                            access_base_url="https://example.invalid/", registration=Mock())
     submissions = CloudTaskSubmission(MongoCloudTaskInbox(lambda: db), media, Mock(), objects, clock, Mock(),
                                       "bucket", "endpoint", "https://example.invalid/callback",
                                       lambda size: "a" * size, lambda: 0)

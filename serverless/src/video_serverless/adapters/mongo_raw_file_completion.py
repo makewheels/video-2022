@@ -18,8 +18,11 @@ class MongoRawFileCompletion(MongoLocalCovers):
         return self._collection("transcode").find(
             {"_id": {"$in": [_id(value) for value in ids]}}, {"status": 1, "m3u8Key": 1})
 
-    def update_status(self, video_id, status):
-        result = self._collection("video").update_one(active_video(video_id), {"$set": {"status": status}})
+    def update_status(self, video_id, status, *, expected_status=None):
+        query = active_video(video_id)
+        if expected_status is not None:
+            query["status"] = expected_status
+        result = self._collection("video").update_one(query, {"$set": {"status": status}})
         return result.matched_count == 1
 
     def update_md5(self, file_id, digest):

@@ -1,4 +1,4 @@
-"""Collect one complete UTC day of access logs with durable page and object checkpoints."""
+"""Collect one day of OSS data with durable page and object checkpoints."""
 
 from collections.abc import Callable
 from dataclasses import replace
@@ -30,6 +30,7 @@ class OssAccessBatches:
         self, *, lister: Lister, parser: LogParser, progress: ProgressStore, consume: RowConsumer,
         log_prefix: str, clock: Callable[[], datetime], new_batch_id: Callable[[], str],
         lag_days: int = 2, page_size: int = 1000, max_attempts: int = 3,
+        day_prefix: Callable[[date], str] | None = None,
     ):
         self.log_prefix = log_prefix.rstrip("/")
         if not self.log_prefix or lag_days < 0 or not 1 <= page_size <= 1000 or max_attempts < 1:
@@ -43,6 +44,7 @@ class OssAccessBatches:
         self.lag_days = lag_days
         self.page_size = page_size
         self.max_attempts = max_attempts
+        self.day_prefix = day_prefix
 
     def _now(self) -> datetime:
         now = self.clock()
@@ -58,9 +60,15 @@ class OssAccessBatches:
             raise TypeError("run_day expects a UTC date")
         if not self.is_eligible(day):
             return DayResult.SKIPPED
+        return self._collect_day(day=day, force_reason=force_reason)
 
+    def run_scheduled_day(self, *, day: date) -> DayResult:
+        """Run the date already selected by the legacy schedule's timezone and lag rules."""
+        return self._collect_day(day=day, force_reason=None)
+
+    def _collect_day(self, *, day: date, force_reason: str | None) -> DayResult:
         day_key = day.isoformat()
-        prefix = f"{self.log_prefix}/{day_key.replace('-', '/')}/"
+        prefix = self.day_prefix(day) if self.day_prefix else f"{self.log_prefix}/{day_key.replace('-', '/')}/"
         batch = self.progress.latest(day_key)
         # A forced run starts a series of new checkpoints after the last completed page.
         restart = bool(force_reason and batch and batch.status == BatchStatus.DONE and batch.next_token is None)

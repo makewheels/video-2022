@@ -27,11 +27,12 @@ class MongoOAuthAccess:
 
 
 class MongoOAuthStore(MongoOAuthAccess):
-    def __init__(self, database):
-        super().__init__(lambda: database)
-        tokens = self.tokens
-        tokens.create_index("accessToken", unique=True, name="accessToken")
-        tokens.create_index("appId", name="appId")
+    def __init__(self, *, database_provider, ensure_indexes=False):
+        super().__init__(database_provider)
+        if ensure_indexes:
+            tokens = self.tokens
+            tokens.create_index("accessToken", unique=True, name="accessToken")
+            tokens.create_index("appId", name="appId")
 
     def client(self, client_id):
         return self.apps.find_one({"clientId": client_id})

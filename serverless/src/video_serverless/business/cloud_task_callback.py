@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from video_serverless.business.cloud_covers import InvalidCoverOutput, register_fc_cover
+from video_serverless.business.cloud_transcode_output import persist_cloud_transcode
 from video_serverless.business.local_output_registration import LocalOutputRegistration
 from video_serverless.business.output_validation import OutputValidation
 from video_serverless.business.video_readiness import VideoReadiness
@@ -97,10 +98,13 @@ class CloudTaskCallback:
         if status == "READY" and video.get("status") != status:
             records.patch("fcTask", task["_id"], {"readyPending": True, "deadline": self.clock()})
 
-    def _complete(self, task_id, attempt):
+    def _complete(self, task_id, attempt, *, observed_deadline=None):
         def register(records):
             task = records.get("fcTask", task_id)
             if not task or task["attemptId"] != attempt or task["status"] != "PROCESSING":
+                return
+            if observed_deadline is not None and (
+                    task["deadline"] != observed_deadline or observed_deadline > self.clock()):
                 return
             if not records.serialize_video(task["videoId"]):
                 return
@@ -167,17 +171,9 @@ class CloudTaskCallback:
                                                                                         declared))
         if error:
             raise ValueError(error)
-        codecs = result.get("hlsCodecs")
-        if codecs is not None and (not codecs or any(c not in
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.," for c in codecs)):
-            raise ValueError("invalid playback codecs")
-        lane.update(status="FINISHED")
-        for src, dst in (("width", "actualWidth"), ("height", "actualHeight"), ("frameRate", "actualFrameRate"),
-                         ("dynamicRange", "actualDynamicRange"), ("hlsCodecs", "actualCodecs")):
-            if src in result:
-                lane[dst] = result[src]
-        lane["finishTime"] = self.clock()
-        LocalOutputRegistration(records, self.objects, self.ids, self.clock, self.audit).persist(lane)
+        registration = LocalOutputRegistration(
+            store=records, objects=self.objects, ids=self.ids, clock=self.clock, warning=self.audit)
+        persist_cloud_transcode(registration=registration, lane=lane, manifest=result)
 
     def recover(self, limit=100):
         if limit is not None and limit <= 0:
@@ -206,7 +202,7 @@ class CloudTaskCallback:
         if task.get("readyPending"):
             self._notify(task["_id"])
         elif task["status"] == "PROCESSING":
-            self._complete(task["_id"], task["attemptId"])
+            self._complete(task_id=task["_id"], attempt=task["attemptId"], observed_deadline=task["deadline"])
         elif task["operation"] == "TRANSCODE":
             self.store.atomic(lambda records: self._expire(records, task))
 

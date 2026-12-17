@@ -67,7 +67,13 @@ def _date(value):
     if not text or text == "null":
         return None
     if _INTEGER.fullmatch(text):
-        return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=int(text))
+        milliseconds = int(text)
+        if not -(2**63) <= milliseconds < 2**63:
+            raise HeartbeatBindingError("Heartbeat date binding failed")
+        try:
+            return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=milliseconds)
+        except OverflowError:
+            return milliseconds
     if isinstance(value, _Number):
         raise HeartbeatBindingError("Heartbeat date binding failed")
     if "," in text:

@@ -18,9 +18,10 @@ _BEIJING = ZoneInfo("Asia/Shanghai")
 
 
 class OssInventoryReader:
-    def __init__(self, bucket, clock):
+    def __init__(self, bucket, clock, *, zone=_BEIJING):
         self.bucket = bucket
         self.clock = clock
+        self.zone = zone
 
     @contextmanager
     def _object(self, key):
@@ -35,11 +36,15 @@ class OssInventoryReader:
             return Manifest.parse(json.load(stream))
 
     @contextmanager
-    def open(self, manifest_key, inventory_id, batch_id):
+    def open(self, manifest_key, inventory_id, batch_id, *, stored_parent=None):
         """Yield the parent document and a scoped, single-pass iterator of item documents."""
-        manifest = self.load_manifest(manifest_key)
-        parent = manifest.document(manifest_key, self.bucket.bucket_name, batch_id, self.clock(), _BEIJING)
-        parent["_id"] = inventory_id
+        if stored_parent is None:
+            manifest = self.load_manifest(manifest_key)
+            parent = manifest.document(manifest_key, self.bucket.bucket_name, batch_id, self.clock(), self.zone)
+            parent["_id"] = inventory_id
+        else:
+            parent = stored_parent
+            manifest = Manifest.parse(parent["manifest"])
         with closing(self._items(manifest, parent, inventory_id)) as rows:
             yield parent, rows
 
@@ -59,7 +64,7 @@ class OssInventoryReader:
                 spool.seek(0)
                 data = gzip.GzipFile(fileobj=spool) if shard.key.endswith(".gz") else spool
                 with io.TextIOWrapper(data, encoding="utf-8-sig", newline="") as lines:
-                    for item in items(csv.reader(lines, strict=True), manifest.schema, unquote, _BEIJING):
+                    for item in items(csv.reader(lines, strict=True), manifest.schema, unquote, self.zone):
                         if item["size"] is not None:
                             item["size"] = Int64(item["size"])
                         now = self.clock()

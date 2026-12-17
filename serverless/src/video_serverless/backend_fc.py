@@ -7,6 +7,7 @@ from urllib.parse import parse_qsl, urlencode
 
 from video_serverless.adapters.fc import to_fc
 from video_serverless.backend_runtime import get_runtime
+from video_serverless.business.oss_daily_collection import OSS_DAILY_ACTIONS
 from video_serverless.http import Response
 from video_serverless.ports.request_identity import RequestMetadata
 
@@ -40,18 +41,24 @@ def handler(event, context):
         return runtime.application.handle_event(event)
     if any(key in event for key in ("requestContext", "httpMethod", "method", "path", "rawPath", "headers", "body")):
         return _http(event, runtime)
-    if "triggerTime" in event or "triggerName" in event:
+    # Replayed private events can retain timer metadata. Never discard their action or task scope.
+    if ("triggerName" in event or "triggerTime" in event) and not event.keys() & {"action", "taskId", "taskIds"}:
+        trigger_time = event.get("triggerTime")
         payload = event.get("payload") or {}
         event = json.loads(payload) if isinstance(payload, str) else payload
         event = {"action": "recover", **event}
+        if event["action"] in OSS_DAILY_ACTIONS:
+            event["triggerTime"] = trigger_time
     action = event.get("action")
-    if action == "access-fee-recover":
+    if action == "access-fee-recover" or action in OSS_DAILY_ACTIONS:
         return runtime.application.handle_event(event)
     targeted = "taskId" in event or "taskIds" in event
+    if targeted and action in (None, "recover", "timer"):
+        return runtime.application.handle_event(event)
     if runtime.application.task_events is not None:
         if action == "consume" and targeted and not {"taskId", "attemptId", "deliveryCount"} <= event.keys():
             return runtime.application.handle_event(event | {"action": "task-accepted"})
-        if action == "task-accepted" or (targeted and action in (None, "recover", "timer")) or not event:
+        if action == "task-accepted" or not event:
             return runtime.application.handle_event(event)
     if action == "recover" or (action == "timer" and runtime.application.task_events is not None):
         return runtime.recover(event.get("limit", 100))

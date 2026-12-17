@@ -1,6 +1,8 @@
 from datetime import UTC
 from functools import cached_property
 
+from video_serverless.ports.openapi_webhooks import DEVELOPER_DELIVERY, OPENAPI_DELIVERY
+
 
 def _key(value):
     from bson import ObjectId
@@ -44,6 +46,19 @@ class MongoOpenAPIWebhooks:
     def _deliveries(self):
         return self._collection("webhookDelivery", "webhookConfigId")
 
+    @cached_property
+    def _recoverable_deliveries(self):
+        from bson.codec_options import CodecOptions
+        from pymongo import WriteConcern
+
+        collection = self._database_provider().get_collection(
+            "webhookDelivery", codec_options=CodecOptions(tz_aware=True, tzinfo=UTC),
+            write_concern=WriteConcern(w="majority"),
+        )
+        collection.create_index([("deliveryKind", 1), ("status", 1), ("deadline", 1)],
+                                name="webhookDeliveryDeadline")
+        return collection
+
     def insert_config(self, fields):
         identifier = self._configs.insert_one(_stored(fields)).inserted_id
         return _config({**fields, "_id": identifier})
@@ -64,6 +79,26 @@ class MongoOpenAPIWebhooks:
     def save_delivery(self, delivery_id, fields):
         key = _key(delivery_id)
         self._deliveries.replace_one({"_id": key}, {**_stored(fields), "_id": key}, upsert=True)
+
+    def enqueue_delivery(self, fields):
+        self._recoverable_deliveries.insert_one(_stored(fields))
+
+    def due_deliveries(self, now, limit):
+        return self._recoverable_deliveries.find({
+            "deliveryKind": {"$in": [DEVELOPER_DELIVERY, OPENAPI_DELIVERY]},
+            "status": "pending", "deadline": {"$lte": now},
+        }).sort("deadline", 1).limit(limit)
+
+    def change_delivery(self, observed, fields):
+        from pymongo import ReturnDocument
+
+        match = {name: observed[name] for name in ("_id", "deliveryKind", "status", "deadline", "attemptCount")}
+        match["leased"] = observed.get("leased")
+        update = {"$set": _stored(fields)}
+        unset = {name: "" for name, value in fields.items() if value is None}
+        if unset:
+            update["$unset"] = unset
+        return self._recoverable_deliveries.find_one_and_update(match, update, return_document=ReturnDocument.AFTER)
 
     def video_app_id(self, video_id):
         video = self._database_provider()["video"].find_one({"_id": _key(video_id)}, projection={"apiAppId": 1})

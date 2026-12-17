@@ -1,4 +1,9 @@
+from collections.abc import Iterable
+from datetime import datetime
 from typing import Protocol
+
+DEVELOPER_DELIVERY = "developer"
+OPENAPI_DELIVERY = "openapi"
 
 
 class WebhookConfigStore(Protocol):
@@ -11,6 +16,12 @@ class WebhookDeliveryStore(Protocol):
     def subscriptions(self, app_id: str, event: str) -> list[dict]: ...
     def insert_delivery(self, fields: dict) -> str: ...
     def save_delivery(self, delivery_id: str, fields: dict) -> None: ...
+
+
+class RecoverableWebhookStore(Protocol):
+    def enqueue_delivery(self, fields: dict) -> None: ...
+    def due_deliveries(self, now: datetime, limit: int) -> Iterable[dict]: ...
+    def change_delivery(self, observed: dict, fields: dict) -> dict | None: ...
 
 
 class WebhookRequestError(ValueError):

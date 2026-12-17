@@ -54,22 +54,18 @@ class RawTaskQueue:
         })
         if claimed is None:
             return False
-        try:
-            self.delivery.send(claimed["_id"], claimed["attemptId"], claimed["deliveryCount"])
-        except Exception as error:
-            if self.deadlines is not None:
-                self.deadlines.failed(claimed, error)
-            raise
-        self.inbox.change(claimed, {"deliveryConfirmed": True})
-        return True
+        # A transport error may follow durable acceptance. Leave the lease for recovery.
+        self.delivery.send(claimed["_id"], claimed["attemptId"], claimed["deliveryCount"])
+        return self.inbox.change(claimed, {"deliveryConfirmed": True}) is not None
 
-    def consume(self, task_id, attempt_id, delivery_count, process):
+    def consume(self, task_id, attempt_id, delivery_count, process, *, observed_deadline=None):
         row = self.inbox.get(task_id)
         if row is None:
             raise MissingRawCommand("Missing raw command")
         now = self.clock()
         if (row["status"] != "SUBMITTED" or row["attemptId"] != attempt_id or
-                row["deliveryCount"] != delivery_count or row["deadline"] <= now):
+                row["deliveryCount"] != delivery_count or row["deadline"] <= now or
+                (observed_deadline is not None and row["deadline"] != observed_deadline)):
             return
         claimed = self.inbox.change(row, {"status": "PROCESSING", "deadline": now + self.lease})
         if claimed:
@@ -84,7 +80,8 @@ class RawTaskQueue:
     def recover_task(self, row):
         if self.deadlines is not None:
             now = self.clock()
-            if row["status"] == RETRY_PENDING:
+            # CREATED marks an unsent command; its deadline is the first eligible dispatch time.
+            if row["status"] in {"CREATED", RETRY_PENDING}:
                 return row["deadline"] <= now and self.dispatch(row)
             return self.deadlines.expire(row, now) is not None
         if row["status"] == "PROCESSING" or row["deliveryCount"] >= self.max_deliveries:

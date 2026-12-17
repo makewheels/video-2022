@@ -48,7 +48,7 @@ def count(database):
     return database.video.find_one()["watch"]["watchCount"]
 
 
-def test_anonymous_private_video_peer_address_query_and_first_values(composed):
+def test_anonymous_private_video_peer_address_and_repeated_query_values(composed):
     database, locations, application, client = composed
     response = client.get(WATCH_LOG_ROUTE + "?videoId=fixture-video&videoStatus=READY&videoStatus=OTHER"
                           "&clientId=first&clientId=other&sessionId=first&sessionId=other",
@@ -58,7 +58,8 @@ def test_anonymous_private_video_peer_address_query_and_first_values(composed):
     event = database.watchLog.find_one()
     assert event["clientId"] == event["sessionId"] == "first"
     assert event["ip"] == "127.0.0.2" and event["userAgent"] == "fixture-agent"
-    assert "viewerId" not in event and count(database) == 1
+    assert "viewerId" not in event and count(database) == 0
+    assert event["videoStatus"] == "READY"
     assert locations.calls == ["127.0.0.2"] * 2
     assert database.requestLog.count_documents({}) == 1
 

@@ -78,3 +78,10 @@ class MongoAccessFeeOutbox:
 
         document = row | {field: Decimal128(row[field]) for field in ("amount", "unitPrice", "feePrice")}
         self._insert_once(self._collection("ossAccessFee"), document | {"_id": row["accessId"]})
+
+    def delivered(self, *, access_id):
+        key = {"_id": access_id}
+        return all(
+            self._collection(name).find_one(key, {"_id": 1}) is not None
+            for name in ("fileAccessLog", "ossAccessFee")
+        )

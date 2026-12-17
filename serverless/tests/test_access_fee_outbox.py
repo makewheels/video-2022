@@ -125,6 +125,7 @@ def test_redirect_persists_pending_then_private_event_delivers_original_attribut
     log, fee = access.log.rows[access.access_id], access.fee.rows[access.access_id]
     assert log["ip"] == IP and log["resolution"] == "720p" and log["clientId"] == "client"
     assert log["createTime"] == fee["billTime"] == NOW
+    assert fee["updateTime"] == fee["createTime"] == NOW
     assert log["size"] == fee["fileSize"] == 2**30
     for field in ("_id", "accessId", "videoId", "fileId", "userId"):
         assert fee[field] == log[field]
@@ -191,14 +192,16 @@ def test_recovery_after_interruption(access, stage):
     assert access.outbox.rows[access.access_id]["status"] == "pending"
     assert bool(access.fee.rows) == (stage == "after-fee")
     if stage == "after-fee":
-        access.fee.rows[access.access_id]["feeStatus"] = "CHARGED"
+        charged_at = NOW + timedelta(days=1)
+        access.fee.rows[access.access_id].update(feeStatus="CHARGED", billId="existing-bill", updateTime=charged_at)
     setattr(collection, hook, None)
     assert access.app.handle_event(EVENT)["done"] == 1
     assert set(access.log.rows) == set(access.fee.rows) == {access.access_id}
     assert access.log.writes["insert"] == (2 if stage == "before-log" else 1)
     assert access.fee.writes["insert"] == (2 if stage == "before-fee" else 1)
     if stage == "after-fee":
-        assert access.fee.rows[access.access_id]["feeStatus"] == "CHARGED"
+        fee = access.fee.rows[access.access_id]
+        assert (fee["feeStatus"], fee["billId"], fee["updateTime"]) == ("CHARGED", "existing-bill", charged_at)
 
 
 def test_fee_acknowledgement_lost_after_insert(access):
@@ -208,6 +211,36 @@ def test_fee_acknowledgement_lost_after_insert(access):
     access.fee.after_insert = None
     assert access.app.handle_event(EVENT)["done"] == 1
     assert access.fee.writes == {"insert": 1}
+
+
+@pytest.mark.parametrize("confirmation_available", [True, False])
+def test_last_attempt_confirms_committed_fee_despite_lost_acknowledgement(access, confirmation_available):
+    assert access.request().status == 302
+    access.fee.before_insert = fail_write
+    for _ in range(2):
+        assert access.app.handle_event(EVENT)["pending"] == 1
+
+    find_fee = access.fee.find_one
+
+    def lose_acknowledgement(row):
+        if not confirmation_available:
+            access.fee.find_one = lambda *args: fail_write(row)
+        fail_write(row)
+
+    access.fee.before_insert = None
+    access.fee.after_insert = lose_acknowledgement
+    row = access.outbox.rows[access.access_id]
+    if not confirmation_available:
+        with pytest.raises(OSError, match="fee store unavailable"):
+            access.app.handle_event(EVENT)
+        assert (row["status"], row["attempts"]) == ("pending", 2)
+        access.fee.find_one = find_fee
+    assert access.app.handle_event(EVENT) == {"done": 1, "pending": 0, "failed": 0}
+    assert (row["status"], row["attempts"], row["lastError"]) == ("done", 3, "OSError: fee store unavailable")
+    assert set(access.log.rows) == set(access.fee.rows) == {access.access_id}
+    assert access.app.handle_event(EVENT) == {"done": 0, "pending": 0, "failed": 0}
+    assert access.log.writes == {"insert": 1}
+    assert access.fee.writes == {"insert": 3}
 
 
 def test_last_failure_stops_automatic_recovery(access):

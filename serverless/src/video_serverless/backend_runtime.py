@@ -3,7 +3,7 @@
 import logging
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from threading import Lock
 from urllib.parse import urlsplit
@@ -15,6 +15,7 @@ from video_serverless.adapters.cloud_submit import FcHttpClient
 from video_serverless.adapters.mongo import MongoPublicVideoProbe
 from video_serverless.adapters.mongo_cloud_task_callback import MongoCloudTaskCallbacks
 from video_serverless.adapters.mongo_cloud_tasks import MongoCloudMedia, MongoCloudTaskInbox
+from video_serverless.adapters.mongo_rate_limit import MongoRateLimitStore
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
 from video_serverless.adapters.mongo_task_inbox import MongoRawDelivery, MongoTaskInbox
 from video_serverless.adapters.oss_raw_objects import OssRawObjects
@@ -73,7 +74,7 @@ class BackendRuntime:
         counts = {}
         errors = []
         scans = [("cloudScanned", self.submissions.recover),
-                 ("callbacksScanned", self.application.cloud_callback.recover)]
+                 ("callbacksScanned", self.application.cloud_callback.callbacks.recover)]
         scan_limit = limit
         if self.application.task_events is None:
             scans[:0] = [("rawRecovered", self.raw.recover), ("rawConsumed", self.consume_pending)]
@@ -101,10 +102,12 @@ class BackendRuntime:
 
 
 _FLAGS = ("public_comment_reads", "comment_writes", "video_reactions", "subscription_reads",
-          "subscription_writes", "notification_reads", "notification_writes", "task_events", "task_deadlines")
+          "subscription_writes", "notification_reads", "notification_writes", "task_events", "task_deadlines",
+          "openapi_rate_limit", "openapi_docs", "paid_task_guard", "cloud_task_timeout_retry", "oauth_exchange",
+          "youtube_raw_handoff")
 
 
-def build_from_env(environ):
+def build_from_env(environ, *, paid_task_lookup=None):
     required = ("MONGODB_URI", "MONGODB_DATABASE", "OSS_BUCKET", "OSS_ENDPOINT", "OSS_ACCESS_KEY_ID",
                 "OSS_ACCESS_KEY_SECRET", "CALLBACK_SECRET", "PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL",
                 "FC_CPU_URL", "FC_GPU_URL", "FC_INVOKE_SECRET")
@@ -141,7 +144,9 @@ def build_from_env(environ):
     ids = build_upload_identifiers(db, local_clock, worker, datacenter)
     scan = build_local_scan_application(db, bucket, _playlist, ids, clock, _on_ready)
     objects = OssCloudObjects(bucket)
-    media = MongoCloudMedia(db, ids, clock, zone, environ["COVER_ACCESS_BASE_URL"].rstrip("/") + "/")
+    media = MongoCloudMedia(database_provider=db, ids=ids, clock=clock, timezone=zone,
+                            access_base_url=environ["COVER_ACCESS_BASE_URL"].rstrip("/") + "/",
+                            registration=scan.registration)
     client = FcHttpClient({CPU: environ["FC_CPU_URL"], GPU: environ["FC_GPU_URL"]}, environ["FC_INVOKE_SECRET"])
     submissions = CloudTaskSubmission(MongoCloudTaskInbox(db), media, client, objects, clock, _on_ready,
                                       environ["OSS_BUCKET"], environ["OSS_ENDPOINT"], base + CALLBACK_PATH,
@@ -153,14 +158,18 @@ def build_from_env(environ):
     inbox = MongoTaskInbox(db)
     delivery = MongoRawDelivery(inbox)
     queue = RawTaskQueue(inbox, delivery, clock)
-    raw = RecoveryApplication(queue, RawFileCompletion(MongoRawFileCompletion(db), OssRawObjects(bucket),
-                                                      submissions, clock))
+    raw_worker = RawFileCompletion(store=MongoRawFileCompletion(db), objects=OssRawObjects(bucket),
+                                   tasks=submissions, clock=clock,
+                                   youtube_raw_handoff=flags.pop("youtube_raw_handoff"))
+    rate_limits = MongoRateLimitStore(database_provider=db) if flags.pop("openapi_rate_limit") else None
     app = build_backend_application(db, SignedUrls(bucket), profile="prod", local_clock=local_clock,
                                     display_timezone=zone, worker=worker, datacenter=datacenter,
                                     raw_completion_queue=queue, cloud_callback=callback,
-                                    task_event_worker=raw.worker, **flags)
-    if app.task_deadlines is not None:
-        raw = RecoveryApplication(app.raw_completion.requests.queue, raw.worker)
+                                    task_event_worker=raw_worker, rate_limits=rate_limits,
+                                    paid_task_lookup=paid_task_lookup, **flags)
+    submissions = app.cloud_callback.submissions
+    raw = RecoveryApplication(queue=app.raw_completion.requests.queue,
+                              worker=replace(raw_worker, tasks=submissions))
     return BackendRuntime(app, raw, submissions, scan, delivery, base)
 
 

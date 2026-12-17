@@ -165,8 +165,31 @@ def test_http_controller_has_no_configuration_or_infrastructure_imports():
         } | (
             {"hmac", "json"} if name in {"cloud_task_callback_application.py", "app_version_application.py"}
             else {"json"} if name in {"openapi_user_application.py", "oss_access_backfill_routes.py"} else set()
+        ) | (
+            {"video_serverless.openapi_doc_routes", "video_serverless.oauth_routes"}
+            if name == "backend_application.py" else set()
         ))
     source = (ROOT / "request_cycle.py").read_text(encoding="utf-8")
     assert not forbidden_imports(source, "video_serverless", PURE_STDLIB | {
         "video_serverless.http", "video_serverless.ports", "video_serverless.business"
+    })
+
+
+@pytest.mark.parametrize(("name", "allowed"), [
+    ("openapi_doc_routes", {"html", "json", "urllib.parse", "video_serverless.business.oauth",
+                            "video_serverless.http", "video_serverless.openapi_doc_spec",
+                            "video_serverless.request_cycle"}),
+    ("openapi_doc_spec", {"re", "video_serverless.openapi_doc_schemas"}),
+    ("openapi_doc_schemas", set()),
+])
+def test_openapi_docs_have_no_infrastructure_imports(name, allowed):
+    source = (ROOT / f"{name}.py").read_text(encoding="utf-8")
+    assert not forbidden_imports(source, "video_serverless", allowed)
+
+
+def test_oauth_routes_have_no_infrastructure_imports():
+    source = (ROOT / "oauth_routes.py").read_text(encoding="utf-8")
+    assert not forbidden_imports(source, "video_serverless", PURE_STDLIB | {
+        "base64", "urllib.parse", "video_serverless.business.oauth",
+        "video_serverless.http", "video_serverless.request_cycle",
     })

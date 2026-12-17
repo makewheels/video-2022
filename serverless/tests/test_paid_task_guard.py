@@ -205,6 +205,104 @@ def test_claimed_send_survives_process_exit_before_state_update(tasks):
     tasks.client.submit.assert_called_once()
 
 
+def test_accepted_task_recovers_after_lost_response_and_interrupted_lookup(tasks):
+    accepted = set()
+
+    def send(provider, payload):
+        accepted.add((provider, payload["taskId"], payload["attemptId"]))
+        raise TimeoutError("acceptance response lost")
+
+    def lookup(provider, task_id, attempt_id):
+        return (provider, task_id, attempt_id) in accepted
+
+    tasks.client.submit.side_effect = send
+    row = prepare(tasks)
+    assert tasks.dispatch(row) == PaidState.UNKNOWN
+    unknown = tasks.inbox.get(KEY)
+    assert unknown["fcRequestId"] is None
+    assert accepted == {(CPU, KEY, row["attemptId"])}
+    interrupted = Mock(side_effect=SystemExit)
+    worker = replace(tasks, guard=replace(tasks.guard, lookup=interrupted))
+    tasks.clock.return_value = unknown["deadline"] - timedelta(milliseconds=1)
+    assert worker.recover() == 0
+    interrupted.assert_not_called()
+
+    tasks.clock.return_value = unknown["deadline"]
+    with pytest.raises(SystemExit):
+        worker.recover()
+    interrupted.assert_called_once_with(CPU, KEY, row["attemptId"])
+    leased = tasks.inbox.get(KEY)
+    assert leased["paidState"] == PaidState.UNKNOWN and leased["paidChecks"] == 0
+    assert leased["deadline"] == unknown["deadline"] + INTERVAL
+
+    restarted_lookup = Mock(side_effect=lookup)
+    restarted = replace(tasks, guard=replace(tasks.guard, lookup=restarted_lookup))
+    tasks.clock.return_value = leased["deadline"] - timedelta(milliseconds=1)
+    assert restarted.recover() == 0
+    assert restarted.inbox.get(KEY) == leased
+    restarted_lookup.assert_not_called()
+    tasks.clock.return_value = leased["deadline"]
+    assert restarted.recover() == 1
+    restarted_lookup.assert_called_once_with(CPU, KEY, row["attemptId"])
+
+    recovered = tasks.inbox.get(KEY)
+    assert (recovered["status"], recovered["paidState"], recovered["paidChecks"]) == (
+        "SUBMITTED", PaidState.ACCEPTED, 1,
+    )
+    assert recovered["attemptId"] == row["attemptId"] and recovered["attemptCount"] == row["attemptCount"]
+    assert recovered["deadline"] == unknown["paidExecutionDeadline"]
+    assert restarted.recover() == 0
+    tasks.client.submit.assert_called_once()
+    tasks.media.failed.assert_not_called()
+
+
+def test_callback_replay_after_confirmation_write_is_interrupted(tasks, monkeypatch):
+    change = tasks.inbox.change
+
+    def interrupt_confirmation(row, fields):
+        if fields.get("fcRequestId") == "request":
+            assert fields["paidState"] == PaidState.ACCEPTED
+            tasks.client.submit.assert_called_once_with(CPU, row["payloadSnapshot"])
+            raise SystemExit
+        return change(row, fields)
+
+    prepared = prepare(tasks)
+    with monkeypatch.context() as patch:
+        patch.setattr(tasks.inbox, "change", interrupt_confirmation)
+        with pytest.raises(SystemExit):
+            tasks.dispatch(row=prepared)
+
+    sending = tasks.inbox.get(KEY)
+    assert (sending["status"], sending["paidState"], sending["fcRequestId"]) == (
+        "SUBMITTED", PaidState.SENDING, None,
+    )
+    attempt_id = sending["attemptId"]
+    key = sending["payloadSnapshot"]["outputDir"] + "/result.json"
+    manifest = dict(schemaVersion=1, taskId=KEY, attemptId=attempt_id, operation="TRANSCODE")
+    tasks.objects.manifest.return_value = manifest
+    restarted = replace(tasks, guard=replace(tasks.guard))
+    app = CloudTaskCallbackApplication(callbacks=Mock(), submissions=restarted)
+    assert restarted.dispatch(row=sending) == DispatchResult.IN_PROGRESS
+    body = dict(taskId=KEY, attemptId=attempt_id, status="SUCCEEDED", outputManifestKey=key)
+    assert app.callback(body) == 200
+    completed = tasks.inbox.get(KEY)
+    assert (completed["status"], completed["paidState"], completed["attemptCount"]) == (
+        "SUCCEEDED", PaidState.ACCEPTED, prepared["attemptCount"],
+    )
+    assert completed["attemptId"] == prepared["attemptId"]
+    assert completed["resultManifestKey"] == key and completed["finishTime"] == NOW
+
+    tasks.clock.return_value = completed["deadline"]
+    assert app.callback(body) == 200
+    assert restarted.recover() == 0
+    assert tasks.inbox.get(KEY) == completed
+    tasks.objects.manifest.assert_called_once_with(key)
+    tasks.media.finish.assert_called_once()
+    tasks.media.failed.assert_not_called()
+    tasks.guard.lookup.assert_not_called()
+    tasks.client.submit.assert_called_once_with(CPU, sending["payloadSnapshot"])
+
+
 def test_callback_wins_during_final_lookup_and_stale_callback_is_ignored(tasks):
     tasks.guard = replace(tasks.guard, max_checks=1)
     tasks.client.submit.side_effect = TimeoutError
@@ -250,6 +348,46 @@ def test_legacy_rows_can_be_adopted_without_replaying_unknown_send(tasks):
     assert "paidState" not in tasks.inbox.get(KEY)
     assert expire(tasks)["paidState"] == PaidState.UNKNOWN
     assert expire(tasks)["paidState"] == PaidState.ACCEPTED
+    tasks.client.submit.assert_called_once()
+
+
+def test_execution_timeout_retry_leaves_unknown_acceptance_in_reconciliation(tasks):
+    tasks.client.submit.side_effect = TimeoutError
+    tasks.guard.lookup.return_value = None
+    tasks.dispatch(row=prepare(tasks))
+    unknown = tasks.inbox.get(KEY)
+    restarted = replace(tasks, retry_accepted_timeouts=True)
+
+    waiting = expire(restarted)
+    assert (waiting["status"], waiting["paidState"]) == ("SUBMITTED", PaidState.UNKNOWN)
+    assert waiting["deadline"] > unknown["deadline"]
+    assert waiting["attemptId"] == unknown["attemptId"] and waiting["attemptCount"] == 1
+    tasks.guard.lookup.assert_called_once_with(CPU, KEY, unknown["attemptId"])
+    tasks.media.failed.assert_not_called()
+    tasks.client.submit.assert_called_once()
+
+
+def test_stale_execution_timeout_scan_preserves_completed_attempt(tasks, monkeypatch):
+    tasks.dispatch(row=prepare(tasks))
+    observed = tasks.inbox.get(KEY)
+    tasks.clock.return_value = observed["deadline"]
+    tasks.objects.manifest.return_value = {
+        "schemaVersion": 1, "taskId": KEY, "attemptId": observed["attemptId"], "operation": "TRANSCODE",
+    }
+    assert tasks.callback(row=observed, body={
+        "status": "SUCCEEDED", "attemptId": observed["attemptId"],
+        "outputManifestKey": observed["payloadSnapshot"]["outputDir"] + "/result.json",
+    }) == 200
+    completed = tasks.inbox.get(KEY)
+    restarted = replace(tasks, retry_accepted_timeouts=True)
+
+    with monkeypatch.context() as scan:
+        scan.setattr(tasks.inbox, "due", Mock(return_value=[observed]))
+        restarted.recover()
+    assert completed["status"] == "SUCCEEDED" and completed["finishTime"] == observed["deadline"]
+    assert tasks.inbox.get(KEY) == completed and restarted.recover() == 0
+    tasks.media.finish.assert_called_once()
+    tasks.media.failed.assert_not_called()
     tasks.client.submit.assert_called_once()
 
 

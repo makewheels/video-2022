@@ -6,6 +6,7 @@ from video_serverless.business.watch_log import WatchLogs
 from video_serverless.http import Response
 from video_serverless.ports.request_identity import RequestMetadata
 from video_serverless.ports.watch_log import WatchVisit
+from video_serverless.public_video_application import _string
 from video_serverless.request_cycle import CycleResult, RequestCycle
 from video_serverless.user_application import UserBindingError, UserRequestError
 
@@ -22,7 +23,7 @@ class WatchLogApplication:
             return CycleResult(Response.json({"message": "Watch log route not found"}, 404), "not_started")
 
         def handle(metadata, identity):
-            status = metadata.first_parameter("videoStatus")
+            status = _string(request=metadata, name="videoStatus")
             if metadata.method not in {"GET", "HEAD"} or status is None:
                 raise UserBindingError("Watch log request binding failed")
             # RequestUtil context reads query parameters; headers are not fallbacks.

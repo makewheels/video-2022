@@ -15,8 +15,9 @@ class Heartbeat:
     viewer_id: str | None = None
     video_status: str | None = None
     player_provider: str | None = None
-    client_time: datetime | None = None
-    created_at: datetime | None = None
+    # Dates beyond datetime's range retain their signed epoch milliseconds.
+    client_time: datetime | int | None = None
+    created_at: datetime | int | None = None
     type: str | None = None
     event: str | None = None
     player_time: int | None = None

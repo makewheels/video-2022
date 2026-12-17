@@ -8,6 +8,7 @@ from video_serverless.adapters.developer_tokens import AccountTokens
 from video_serverless.adapters.mongo_developer_accounts import MongoDeveloperAccounts
 from video_serverless.business.developer_accounts import DeveloperAccounts
 from video_serverless.http import Request, Response
+from video_serverless.oauth_routes import OAUTH_EXCHANGE_PATHS, exchange_response
 
 
 def _result(data=None, error=None):
@@ -23,14 +24,13 @@ class DeveloperApplication:
 
     def dispatch(self, request: Request):
         try:
-            oauth_paths = {"/oauth/token", "/oauth/revoke"}
-            if self.oauth is not None and request.method == "POST" and request.path in oauth_paths:
-                from video_serverless.business.oauth import OAuthError
-                from video_serverless.oauth_routes import exchange
-                try:
-                    return _result(exchange(request, self.oauth))
-                except OAuthError as error:
-                    return _result(error=str(error))
+            if self.oauth is not None and request.method == "POST" and request.path in OAUTH_EXCHANGE_PATHS:
+                headers = {key.lower(): value for key, value in request.headers.items()}
+                return exchange_response(
+                    path=request.path, authorization=headers.get("authorization"),
+                    content_type=headers.get("content-type"), query=request.query.items(),
+                    body=request.body, tokens=self.oauth,
+                )
             if self.app_tokens is not None and request.method == "POST" and request.path in {
                 "/developer/token/create", "/developer/token/verify"
             }:
@@ -99,5 +99,8 @@ def build_developer_application(*, enabled=False, database_provider=None, jwt_se
 
         from video_serverless.adapters.mongo_oauth import MongoOAuthStore
         from video_serverless.business.oauth import OAuthTokens
-        oauth = OAuthTokens(MongoOAuthStore(database_provider()), accounts.clock, lambda: uuid4().hex, bcrypt.checkpw)
+        database = database_provider()
+        oauth = OAuthTokens(store=MongoOAuthStore(database_provider=lambda: database, ensure_indexes=True),
+                            clock=accounts.clock,
+                            new_token=lambda: uuid4().hex, check_password=bcrypt.checkpw)
     return DeveloperApplication(accounts, app_routes, app_tokens, oauth)

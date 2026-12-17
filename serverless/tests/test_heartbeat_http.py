@@ -2,8 +2,12 @@
 
 import json
 from datetime import UTC, datetime
+from unittest.mock import Mock
 
 import pytest
+from bson import BSON
+from bson.codec_options import CodecOptions, DatetimeConversion
+from bson.datetime_ms import DatetimeMS
 from bson.decimal128 import Decimal128
 from starlette.testclient import TestClient
 from test_user_mongo_reads import isolated_database as isolated_database
@@ -14,7 +18,9 @@ from video_serverless.adapters.mongo_progress import MongoProgressStore
 from video_serverless.adapters.user_asgi import create_user_asgi
 from video_serverless.business.heartbeat import Heartbeats
 from video_serverless.business.progress import ProgressUpdates
+from video_serverless.business.request_identity import IdentityResolver
 from video_serverless.heartbeat_application import HEARTBEAT_ROUTE, HeartbeatApplication
+from video_serverless.request_cycle import RequestCycle
 from video_serverless.user_bootstrap import build_user_application
 
 NOW = datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC)
@@ -110,3 +116,39 @@ def test_explicit_id_replaces_heartbeat_and_null_omits_old_fields(composed):
     assert database.heartbeat.count_documents({}) == 1
     document = database.heartbeat.find_one()
     assert document["_id"] == "fixed" and "event" not in document and "playerVolume" not in document
+
+
+@pytest.fixture
+def offline_heartbeat():
+    database, journal, progress = Mock(), Mock(), Mock()
+    heartbeats = Heartbeats(store=MongoHeartbeatStore(database_provider=lambda: database),
+                            progress=progress, clock=lambda: NOW)
+    cycle = RequestCycle(identities=IdentityResolver(users=Mock()), journal=journal, clock_ms=lambda: 0)
+    application = HeartbeatApplication(heartbeats=heartbeats, cycle=cycle)
+    with TestClient(create_user_asgi(application)) as client:
+        yield client, database
+    journal.save.assert_not_called()
+
+
+@pytest.mark.parametrize("epoch_ms", [-(2**63), 2**63 - 1, str(-(2**63)), str(2**63 - 1)])
+def test_java_date_range_in_heartbeat_fields_reaches_bson(offline_heartbeat, epoch_ms):
+    client, database = offline_heartbeat
+    response = client.post(HEARTBEAT_ROUTE, json={"clientTime": epoch_ms, "createTime": epoch_ms})
+    assert response.status_code == 200
+    assert response.json() == {"code": 0, "message": "success", "data": None}
+    database.get_collection.assert_called_once_with("heartbeat")
+    document, = database.get_collection.return_value.insert_one.call_args.args
+    stored = BSON.encode(document).decode(
+        codec_options=CodecOptions(tz_aware=True, datetime_conversion=DatetimeConversion.DATETIME_AUTO)
+    )
+    assert stored["clientTime"] == DatetimeMS(int(epoch_ms))
+    assert stored["createTime"] == NOW
+
+
+@pytest.mark.parametrize(("field", "epoch_ms"), [("clientTime", -(2**63) - 1), ("createTime", str(2**63))])
+def test_date_outside_java_long_is_rejected_before_save(offline_heartbeat, field, epoch_ms):
+    client, database = offline_heartbeat
+    response = client.post(HEARTBEAT_ROUTE, json={field: epoch_ms})
+    assert response.status_code == 200
+    assert response.json() == {"code": 1, "message": "未知错误", "data": None}
+    database.get_collection.assert_not_called()

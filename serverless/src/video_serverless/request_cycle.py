@@ -1,6 +1,6 @@
 """Portable, uninstalled request lifecycle; concrete routing and journal storage remain separate."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Literal
 
 from video_serverless.business.rate_limit import check_limit
@@ -28,6 +28,39 @@ class CycleResult:
     journal_status: Literal["saved", "skipped", "failed", "not_started"]
 
 
+def with_rate_limit(
+    request: RequestMetadata,
+    dispatch: Callable[[], CycleResult],
+    *,
+    store: RateLimitStore | None,
+    error_response: Callable[[Exception], Response] = unknown_error_response,
+    client_id: str | None = None,
+) -> CycleResult:
+    if store is None or not (request.path == "/api/v1" or request.path.startswith("/api/v1/")):
+        return dispatch()
+    try:
+        decision = check_limit(store, request, client_id)
+    except Exception as error:
+        return CycleResult(error_response(error), "not_started")
+
+    headers = {
+        "X-RateLimit-Limit": str(decision.minute_limit),
+        "X-RateLimit-Remaining": str(decision.minute_remaining),
+        "X-RateLimit-Reset": str(decision.reset),
+        "X-RateLimit-Daily-Limit": str(decision.day_limit),
+        "X-RateLimit-Daily-Remaining": str(decision.day_remaining),
+    }
+    if decision.retry_after:
+        denied = Response.json({"error": "rate_limit_exceeded", "message": "请求频率超限",
+                                "retryAfter": decision.retry_after}, 429)
+        headers.update({"Content-Type": "application/json;charset=UTF-8", "Retry-After": str(decision.retry_after)})
+        body = b"" if request.method == "HEAD" else denied.body
+        return CycleResult(Response(denied.status, body, headers), "not_started")
+
+    result = dispatch()
+    return replace(result, response=result.response.with_headers(headers))
+
+
 @dataclass(frozen=True)
 class RequestCycle:
     identities: IdentityResolver
@@ -39,36 +72,26 @@ class RequestCycle:
 
     def run(self, request: RequestMetadata, handler: Callable[[RequestMetadata, ResolvedIdentity], Response],
             *, protected: bool = False, client_id: str | None = None) -> CycleResult:
-        headers = {}
+        return with_rate_limit(
+            request, lambda: self._run(request, handler, protected=protected),
+            store=self.rate_limits, error_response=self.error_response, client_id=client_id,
+        )
+
+    def _run(self, request: RequestMetadata, handler: Callable[[RequestMetadata, ResolvedIdentity], Response],
+             *, protected: bool) -> CycleResult:
         try:
-            if self.rate_limits is not None and (request.path == "/api/v1" or request.path.startswith("/api/v1/")):
-                decision = check_limit(self.rate_limits, request, client_id)
-                headers = {
-                    "X-RateLimit-Limit": str(decision.minute_limit),
-                    "X-RateLimit-Remaining": str(decision.minute_remaining),
-                    "X-RateLimit-Reset": str(decision.reset),
-                    "X-RateLimit-Daily-Limit": str(decision.day_limit),
-                    "X-RateLimit-Daily-Remaining": str(decision.day_remaining),
-                }
-                if decision.retry_after:
-                    denied = Response.json({"error": "rate_limit_exceeded", "message": "请求频率超限",
-                                            "retryAfter": decision.retry_after}, 429)
-                    headers.update({"Content-Type": "application/json;charset=UTF-8",
-                                    "Retry-After": str(decision.retry_after)})
-                    return CycleResult(Response(429, denied.body, headers), "not_started")
             identity = self.identities.resolve(request)
             # Legacy CheckToken performs a second lookup, without replacing PutToken's identity.
             if protected and self.identities.resolve(request).user is None:
-                return CycleResult(_unauthorized().with_headers(headers), "not_started")
+                return CycleResult(_unauthorized(), "not_started")
         except Exception as error:
-            return CycleResult(self.error_response(error).with_headers(headers), "not_started")
+            return CycleResult(self.error_response(error), "not_started")
 
         started = self.clock_ms()
         try:
             response = handler(request, identity)
         except Exception as error:
             response = self.error_response(error)
-        response = response.with_headers(headers)
         ended = self.clock_ms()
         if request.path in {"/file/access", "/heartbeat/add"}:
             return CycleResult(response, "skipped")

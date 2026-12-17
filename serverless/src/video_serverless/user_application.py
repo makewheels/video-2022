@@ -49,8 +49,13 @@ class UserRequestError(RuntimeError):
         self.detail = detail
 
 
-def _parameter(request: RequestMetadata, name: str) -> str:
-    value = request.first_parameter(name)
+def _parameter(request: RequestMetadata, name: str, *, join_repeated: bool = False) -> str:
+    if join_repeated:
+        # Spring binds repeated String request parameters as one comma-separated value.
+        values = [value for key, value in request.parameters if key == name]
+        value = ",".join(values) if values else None
+    else:
+        value = request.first_parameter(name)
     if value is None:
         raise UserBindingError("Required request parameter is missing")
     return value
@@ -77,21 +82,26 @@ class UserApplication:
                 raise UserBindingError("Request method is not supported")
             path = metadata.path
             if path == "/user/requestVerificationCode":
-                self.codes.request(_parameter(metadata, "phone"))
+                self.codes.request(phone=_parameter(metadata, "phone", join_repeated=True))
                 return profile_update_response(ProfileUpdateResult())
             if path == "/user/submitVerificationCode":
-                result = self.login.submit(_parameter(metadata, "phone"), _parameter(metadata, "code"))
+                result = self.login.submit(
+                    phone=_parameter(metadata, "phone", join_repeated=True),
+                    code=_parameter(metadata, "code", join_repeated=True),
+                )
                 if result.error_code is not None:
                     raise UserRequestError(result.error_code, {11: "验证码错误", 12: "验证码已过期"}[result.error_code])
                 return login_response(result)
             if path == "/user/getUserByToken":
-                return token_user_response(self.users.by_token(_parameter(metadata, "token")))
+                token = _parameter(metadata, "token", join_repeated=True)
+                return token_user_response(self.users.by_token(token=token))
             if path == "/user/getUserById":
                 return public_user_response(self.users.public_by_id(_parameter(metadata, "userId")))
             if path == "/user/getMyProfile":
                 return public_user_response(self.profiles.mine(identity.user_id))
             if path == "/user/getChannel":
-                return channel_response(self.profiles.channel(_parameter(metadata, "userId")))
+                user_id = _parameter(metadata, "userId", join_repeated=True)
+                return channel_response(self.profiles.channel(user_id=user_id))
             if path == "/user/updateProfile":
                 mime = (metadata.first_header("Content-Type") or "").split(";", 1)[0].strip().lower()
                 if mime != "application/json" and not (mime.startswith("application/") and mime.endswith("+json")):
@@ -104,10 +114,12 @@ class UserApplication:
             if path in _AVATAR_PATHS:
                 if path == "/user/createAvatarFile":
                     result = self.avatars.create(identity.user_id)
-                elif path == "/user/getAvatarUploadCredentials":
-                    result = self.avatars.credentials(identity.user_id, _parameter(metadata, "fileId"))
                 else:
-                    result = self.avatars.finish(identity.user_id, _parameter(metadata, "fileId"))
+                    file_id = _parameter(metadata, "fileId", join_repeated=True)
+                    if path == "/user/getAvatarUploadCredentials":
+                        result = self.avatars.credentials(user_id=identity.user_id, file_id=file_id)
+                    else:
+                        result = self.avatars.finish(user_id=identity.user_id, file_id=file_id)
                 if result.error_code is not None:
                     messages = {31: "文件不存在", 33: "文件和用户不匹配", 34: "生成对象存储上传凭证失败"}
                     raise UserRequestError(result.error_code, messages[result.error_code])

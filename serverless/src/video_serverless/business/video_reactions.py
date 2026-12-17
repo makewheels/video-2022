@@ -11,6 +11,10 @@ class ReactionVideoMissing(RuntimeError):
     pass
 
 
+class ReactionConflict(RuntimeError):
+    """The record changed after this request read it."""
+
+
 @dataclass(frozen=True)
 class VideoReactions:
     store: VideoReactionStore
@@ -24,18 +28,23 @@ class VideoReactions:
         self._require_video(video_id)
         existing = self.store.find_reaction(video_id, user_id)
         if existing is None:
-            self.store.save_reaction(VideoReaction(None, video_id, user_id, reaction_type,
-                                                   self.clock(), self.clock()))
+            self.store.insert_reaction(reaction=VideoReaction(
+                id=None, video_id=video_id, user_id=user_id, reaction_type=reaction_type,
+                create_time=self.clock(), update_time=self.clock(),
+            ))
             self.store.increment_count(video_id, reaction_type, 1)
         elif existing.reaction_type is None:
             raise RuntimeError("Legacy video reaction type is null")
+        elif existing.id is None:
+            raise RuntimeError("Legacy video reaction ID is null")
         elif existing.reaction_type == reaction_type:
-            if existing.id is None:
-                raise RuntimeError("Legacy video reaction ID is null")
-            self.store.remove_reaction(existing.id)
+            if not self.store.remove_reaction(previous=existing):
+                raise ReactionConflict("Video reaction changed during toggle")
             self.store.increment_count(video_id, reaction_type, -1)
         else:
-            self.store.save_reaction(replace(existing, reaction_type=reaction_type, update_time=self.clock()))
+            replacement = replace(existing, reaction_type=reaction_type, update_time=self.clock())
+            if not self.store.replace_reaction(previous=existing, reaction=replacement):
+                raise ReactionConflict("Video reaction changed during toggle")
             self.store.increment_count(video_id, existing.reaction_type, -1)
             self.store.increment_count(video_id, reaction_type, 1)
 

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from video_serverless.business.comment_reads import CommentPage, CommentReadError, Comments
 from video_serverless.http import Response
 from video_serverless.ports.request_identity import RequestMetadata
-from video_serverless.public_video_application import _integer
+from video_serverless.public_video_application import _integer, _string
 from video_serverless.request_cycle import CycleResult, RequestCycle
 from video_serverless.user_application import UserBindingError, UserRequestError, _parameter
 
@@ -27,6 +27,11 @@ def comment_page(result: CommentPage) -> dict:
             "totalPages": result.total_pages, "currentPage": result.current_page, "pageSize": result.page_size}
 
 
+def _request_param_name(request: RequestMetadata, name: str) -> str:
+    # Spring MVC tries the bracketed name only if the plain name is absent.
+    return name if request.first_parameter(name) is not None else name + "[]"
+
+
 @dataclass(frozen=True)
 class CommentReadApplication:
     comments: Comments
@@ -42,17 +47,21 @@ class CommentReadApplication:
         def handle(metadata, identity):
             try:
                 if metadata.path == "/comment/getByVideoId":
-                    video_id = _parameter(metadata, "videoId")
-                    page = _integer(metadata, "page", 0)
-                    size = _integer(metadata, "pageSize", 20)
-                    sort_by = metadata.first_parameter("sortBy") or "createTime"
-                    data = comment_page(self.comments.page(video_id, page, size, sort_by))
+                    video_id = _parameter(metadata, _request_param_name(metadata, "videoId"), join_repeated=True)
+                    page = _integer(metadata, _request_param_name(metadata, "page"), default=0)
+                    size = _integer(metadata, _request_param_name(metadata, "pageSize"), default=20)
+                    sort_by = _string(metadata, _request_param_name(metadata, "sortBy")) or "createTime"
+                    result = self.comments.page(video_id=video_id, page=page, page_size=size, sort_by=sort_by)
+                    data = comment_page(result)
                 elif metadata.path == "/comment/getReplies":
-                    result = self.comments.replies(_parameter(metadata, "parentId"),
-                                                   _integer(metadata, "skip", 0), _integer(metadata, "limit", 20))
+                    parent_id = _parameter(metadata, _request_param_name(metadata, "parentId"), join_repeated=True)
+                    skip = _integer(metadata, _request_param_name(metadata, "skip"), default=0)
+                    limit = _integer(metadata, _request_param_name(metadata, "limit"), default=20)
+                    result = self.comments.replies(parent_id=parent_id, skip=skip, limit=limit)
                     data = [_row(row) for row in result]
                 else:
-                    data = {"count": self.comments.count(_parameter(metadata, "videoId"))}
+                    video_id = _parameter(metadata, _request_param_name(metadata, "videoId"), join_repeated=True)
+                    data = {"count": self.comments.count(video_id=video_id)}
             except CommentReadError as error:
                 raise UserRequestError(22, "视频不存在", str(error)) from None
             response = Response.json({"code": 0, "message": "success", "data": data})
