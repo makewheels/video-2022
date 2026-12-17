@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type FullscreenToggle from 'video.js/dist/types/control-bar/fullscreen-toggle';
+import { setupMobileFullscreen } from './mobileFullscreen';
 import videojs from 'video.js';
 import 'video.js/dist/video-js.css';
 import api from '../utils/api';
@@ -82,32 +82,19 @@ function initializePlayer(
   return player;
 }
 
-// Android WeChat can retain native fullscreen zoom after returning to the page.
-// Keep the toggle and keyboard shortcut inside the current WebView.
-function setupFullscreen(player: ReturnType<typeof videojs>) {
-  if (!/Android/i.test(navigator.userAgent) || !/MicroMessenger/i.test(navigator.userAgent)) {
-    return guardFullscreenZoom(player);
+function setupFullscreen(player: ReturnType<typeof videojs>, box: HTMLElement) {
+  const ua = navigator.userAgent;
+  const touchPhone = navigator.maxTouchPoints > 0 && Math.min(innerWidth, innerHeight) <= 768
+    && !window.matchMedia?.('(pointer: fine)').matches;
+  if (!touchPhone && !/Android|iPhone|iPod|Mobile|MicroMessenger/i.test(ua)) {
+    return guardFullscreenZoom(player)?.cleanup;
   }
-
-  const toggle = player.getChild('controlBar')?.getChild('fullscreenToggle') as FullscreenToggle | undefined;
-  toggle?.enable();
-  const syncToggle = () => toggle?.handleFullscreenChange();
-  player.on('enterFullWindow', syncToggle);
-  player.on('exitFullWindow', syncToggle);
-
-  const { requestFullscreen, exitFullscreen } = player;
-  player.requestFullscreen = async () => {
-    if (!player.isFullWindow) player.enterFullWindow();
-  };
-  player.exitFullscreen = async () => {
-    if (player.isFullWindow) player.exitFullWindow();
-  };
+  const wechat = /MicroMessenger/i.test(ua);
+  const zoom = guardFullscreenZoom(player);
+  const cleanup = setupMobileFullscreen(player, box, wechat, zoom?.onFullscreenChange);
   return () => {
-    if (player.isFullWindow) player.exitFullWindow();
-    player.off('enterFullWindow', syncToggle);
-    player.off('exitFullWindow', syncToggle);
-    player.requestFullscreen = requestFullscreen;
-    player.exitFullscreen = exitFullscreen;
+    cleanup();
+    zoom?.cleanup();
   };
 }
 
@@ -140,10 +127,11 @@ function guardFullscreenZoom(player: ReturnType<typeof videojs>) {
   }
 
   player.on('fullscreenchange', onFullscreenChange);
-  return () => {
+  function cleanup() {
     player.off('fullscreenchange', onFullscreenChange);
     restore();
-  };
+  }
+  return { cleanup, onFullscreenChange };
 }
 
 function togglePlayback(player: ReturnType<typeof videojs>) {
@@ -319,7 +307,7 @@ export default function VideoPlayer({ src, poster, seekTime, videoId, watchId }:
 
     const player = initializePlayer(videoRef.current, src, seekTime, poster);
     playerRef.current = player;
-    const cleanupFullscreen = setupFullscreen(player);
+    const cleanupFullscreen = setupFullscreen(player, videoRef.current);
 
     const clientId = getClientId();
     const sessionId = getSessionId();
@@ -345,5 +333,5 @@ export default function VideoPlayer({ src, poster, seekTime, videoId, watchId }:
     };
   }, [src, poster, seekTime, videoId, watchId]);
 
-  return <div ref={videoRef} data-vjs-player />;
+  return <div key={src} ref={videoRef} data-vjs-player />;
 }

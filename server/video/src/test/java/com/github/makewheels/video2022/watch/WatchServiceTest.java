@@ -15,6 +15,7 @@ import com.github.makewheels.video2022.video.bean.entity.Video;
 import com.github.makewheels.video2022.video.bean.entity.Watch;
 import com.github.makewheels.video2022.video.constants.VideoStatus;
 import com.github.makewheels.video2022.watch.play.WatchLog;
+import com.github.makewheels.video2022.watch.play.FeishuWatchNotifier;
 import com.github.makewheels.video2022.watch.play.WatchService;
 import com.github.makewheels.video2022.watch.watchinfo.WatchInfoVO;
 import org.bson.types.ObjectId;
@@ -35,8 +36,15 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 
 class WatchServiceTest extends BaseIntegrationTest {
+    @MockitoBean
+    private FeishuWatchNotifier notifier;
 
     @Autowired
     private WatchService watchService;
@@ -111,6 +119,15 @@ class WatchServiceTest extends BaseIntegrationTest {
     // ---- addWatchLog tests ----
 
     @Test
+    void notificationFailureDoesNotFailWatch() {
+        createAndSaveVideo("v_failure", VideoStatus.READY);
+        doThrow(new IllegalStateException()).when(notifier).notifyWatch(any(), eq(1), any());
+        Result<Void> result = watchService.addWatchLog(buildContext("v_failure", "c", "s"), VideoStatus.READY);
+        assertEquals(0, result.getCode());
+        assertEquals(1, mongoTemplate.findAll(WatchLog.class).size());
+    }
+
+    @Test
     void addWatchLog_firstCall_savesWatchLog() {
         String videoId = "v_add_watch_001";
         createAndSaveVideo(videoId, VideoStatus.READY);
@@ -139,11 +156,12 @@ class WatchServiceTest extends BaseIntegrationTest {
 
         watchService.addWatchLog(ctx, VideoStatus.READY);
 
-        // watchCount should be incremented (both via addWatchCount and mongoTemplate.save)
+        watchService.addWatchLog(ctx, VideoStatus.READY);
+        verify(notifier).notifyWatch(eq("Test Video"), eq(1), any(WatchLog.class));
+        verify(ipService, org.mockito.Mockito.times(2)).getIpInfo("192.168.1.100");
         Video updated = mongoTemplate.findById(videoId, Video.class);
         assertNotNull(updated);
-        // addWatchCount does inc(1) and then save sets watchCount+1, so total is 2
-        assertTrue(updated.getWatch().getWatchCount() >= 1);
+        assertEquals(1, updated.getWatch().getWatchCount());
     }
 
     @Test
@@ -156,6 +174,7 @@ class WatchServiceTest extends BaseIntegrationTest {
 
         Video updated = mongoTemplate.findById(videoId, Video.class);
         assertNotNull(updated);
+        verifyNoInteractions(notifier);
         assertEquals(0, updated.getWatch().getWatchCount());
     }
 

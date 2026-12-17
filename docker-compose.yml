@@ -6,6 +6,9 @@ services:
     # 与 speakup 等服务同机共存：显式限内存，堆上限约 1G（与下线前 4G 独占机上的实际水位一致）
     mem_limit: 2g
     environment:
+      - VIDEO_FEISHU_APP_ID=${VIDEO_FEISHU_APP_ID:-}
+      - VIDEO_FEISHU_APP_SECRET=${VIDEO_FEISHU_APP_SECRET:-}
+      - VIDEO_FEISHU_CHAT_ID=${VIDEO_FEISHU_CHAT_ID:-}
       - JAVA_TOOL_OPTIONS=${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50}
       - APP_VERSION=${APP_VERSION:-dev}
       # 生产长期运行的是 dev profile：application-prod.properties 会把 OSS bucket 切到

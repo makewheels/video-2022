@@ -44,6 +44,8 @@ public class WatchService {
     @Resource
     private IpService ipService;
     @Resource
+    private FeishuWatchNotifier notifier;
+    @Resource
     private PlaybackAuthorization playbackAuthorization;
     @Resource
     private MongoTemplate mongoTemplate;
@@ -69,7 +71,7 @@ public class WatchService {
     /**
      * 保存观看记录到数据库
      */
-    private void saveWatchLog(Context context, Video video) {
+    private WatchLog saveWatchLog(Context context, Video video) {
         //保存观看记录
         WatchLog watchLog = new WatchLog();
         watchLog.setCreateTime(new Date());
@@ -87,7 +89,7 @@ public class WatchService {
         watchLog.setSessionId(context.getSessionId());
         watchLog.setViewerId(UserHolder.getUserId());
 
-        mongoTemplate.save(watchLog);
+        return mongoTemplate.save(watchLog);
     }
 
     /**
@@ -107,21 +109,19 @@ public class WatchService {
             log.warn("addWatchLog: 视频不存在, videoId = {}", videoId);
             return Result.error(ErrorCode.VIDEO_NOT_EXIST);
         }
-        //增加video观看次数
-        if (videoStatus.equals(VideoStatus.READY)) {
-            videoRepository.addWatchCount(videoId);
+        boolean ready = VideoStatus.READY.equals(videoStatus) && VideoStatus.READY.equals(video.getStatus());
+        Integer count = VideoStatus.READY.equals(videoStatus) ? videoRepository.addWatchCount(videoId) : null;
+        WatchLog event = saveWatchLog(context, video);
+        // 保持旧接口落库后的 IP 查询和错误语义；通知只使用已入库的信息。
+        JSONObject location = ipService.getIpInfo(RequestUtil.getIp());
+        log.info("观看记录：videoId = {}, region = {}", videoId, location == null ? null : location.getString("province"));
+        if (ready && count != null) {
+            try {
+                notifier.notifyWatch(video.getTitle(), count, event);
+            } catch (RuntimeException e) {
+                log.warn("飞书观看通知未入队");
+            }
         }
-
-        //保存观看记录到数据库
-        saveWatchLog(context, video);
-
-        String ip = RequestUtil.getIp();
-        JSONObject ipResult = ipService.getIpInfo(ip);
-        String province = ipResult.getString("province");
-        String city = ipResult.getString("city");
-        String district = ipResult.getString("district");
-        log.info("观看记录：videoId = {}, title = {}, {} {} {} {}",
-                videoId, video.getTitle(), ip, province, city, district);
 
         return Result.ok();
     }
