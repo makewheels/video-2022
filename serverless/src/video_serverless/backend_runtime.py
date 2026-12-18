@@ -107,6 +107,19 @@ _FLAGS = ("public_comment_reads", "comment_writes", "video_reactions", "subscrip
           "youtube_raw_handoff")
 
 
+def _playback_env(environ):
+    secret = (environ.get("PLAYBACK_SIGNATURE_SECRET") or "").strip()
+    base = (environ.get("INTERNAL_BASE_URL") or "").strip()
+    if bool(secret) != bool(base):
+        raise ValueError("PLAYBACK_SIGNATURE_SECRET and INTERNAL_BASE_URL must be configured together")
+    if secret:
+        parsed = urlsplit(base)
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+                or parsed.password is not None or parsed.fragment or parsed.query):
+            raise ValueError("Expected HTTPS URL without credentials, fragment or query for INTERNAL_BASE_URL")
+    return secret, base
+
+
 def build_from_env(environ, *, paid_task_lookup=None):
     required = ("MONGODB_URI", "MONGODB_DATABASE", "OSS_BUCKET", "OSS_ENDPOINT", "OSS_ACCESS_KEY_ID",
                 "OSS_ACCESS_KEY_SECRET", "CALLBACK_SECRET", "PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL",
@@ -137,6 +150,20 @@ def build_from_env(environ, *, paid_task_lookup=None):
     db = MongoPublicVideoProbe(environ["MONGODB_URI"], environ["MONGODB_DATABASE"]).database
     bucket = _bucket(environ)
     base = environ["PUBLIC_BASE_URL"].rstrip("/")
+    playback_secret, internal_base = _playback_env(environ)
+    file_redirects = None
+    if playback_secret:
+        from video_serverless.adapters.hmac_access_signatures import HmacAccessSignatures
+        from video_serverless.adapters.mongo_file_redirects import MongoFileRedirectKeys
+        from video_serverless.business.file_access import FileRedirects
+
+        def playback_clock_ms():
+            return int(datetime.now(UTC).timestamp() * 1000)
+
+        file_redirects = FileRedirects(
+            keys=MongoFileRedirectKeys(db), urls=SignedUrls(bucket),
+            signatures=HmacAccessSignatures(playback_secret, playback_clock_ms),
+        )
     worker = int(environ.get("SNOWFLAKE_WORKER", "0"))
     datacenter = int(environ.get("SNOWFLAKE_DATACENTER", "0"))
     if not (0 <= worker <= 31 and 0 <= datacenter <= 31):
@@ -164,6 +191,8 @@ def build_from_env(environ, *, paid_task_lookup=None):
     rate_limits = MongoRateLimitStore(database_provider=db) if flags.pop("openapi_rate_limit") else None
     app = build_backend_application(db, SignedUrls(bucket), profile="prod", local_clock=local_clock,
                                     display_timezone=zone, worker=worker, datacenter=datacenter,
+                                    playback_signature_secret=playback_secret or None,
+                                    internal_base_url=internal_base or None, file_redirects=file_redirects,
                                     raw_completion_queue=queue, cloud_callback=callback,
                                     task_event_worker=raw_worker, rate_limits=rate_limits,
                                     paid_task_lookup=paid_task_lookup, **flags)

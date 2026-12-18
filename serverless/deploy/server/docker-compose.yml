@@ -1,0 +1,27 @@
+# 新域名演示服务：与 video-2022 老容器同机、同 edge 网络、同 Mongo/OSS，互不替换。
+services:
+  video-2022-py:
+    image: video-2022-py:local
+    container_name: video-2022-py
+    restart: unless-stopped
+    mem_limit: 1g
+    env_file: .env
+    expose:
+      - "5023"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5023/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    networks: [edge]
+
+networks:
+  edge:
+    external: true
+    name: edge
