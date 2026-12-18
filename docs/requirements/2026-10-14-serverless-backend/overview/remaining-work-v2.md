@@ -14,10 +14,10 @@ v1 的问题不是数量不够，是**粒度不均**：多数项是「一个接�
 
 ```
 任务总数       127（v1 90 - 父项 11 + 子项 48）
-已落地         103   ← 有代码/契约且隔离测试通过（2026-12-18 逐项核销）
-真实验收通过      0   ← 全被 M001（发布身份与 OSS 前缀权限）挡着
-阻塞             1   ← M001
-待做            23
+已落地         105   ← 有代码/契约且隔离测试通过（2026-12-18 逐项核销）
+真实验收通过      2   ← M001/M002 已对真实 OSS/FC 执行
+阻塞             0
+待做            22
 ```
 
 2026-12-17 核销说明：12-12 顶部 49 漏记上传域 1 项（M024–M028 实际 5/6，按 50 起算）；其后 master 又合并 6 项（M019/M060/M021/M022/M013/M061），另发现 M047 已于 2026-12-02 落地未记，再加 PR #292 合并的 35 项，合计 92。
@@ -201,7 +201,7 @@ PR #292 另含 M013/M021/M022 三个补验提交，不重复计数。
 | M118 | `serverless/contracts/interactions/notification-read.json` getMyNotifications/getUnreadCount；`test_notifications.py` |
 | M107 | `serverless/tests/test_cloud_task_callback.py` `test_partial_then_ready_and_late_failure`（READY 后晚回调不改状态）与 `test_attempt_and_path_before_registration`（old attempt 忽略） |
 
-**剩余 24 项（1 阻塞 + 23 待做）**：M002–M006、M008、M011、M017、M029、M074、M082–M086、M088–M090、M102、M135–M138。均依赖 M001、真实端验收或生产切换授权。
+**剩余 22 项（22 待做）**：M003–M006、M008、M011、M017、M029、M074、M082–M086、M088–M090、M102、M135–M138。
 
 ## 状态变更（2026-12-18）
 
@@ -211,6 +211,8 @@ PR #292 另含 M013/M021/M022 三个补验提交，不重复计数。
 | M070 | 待做 | 已落地 | `business/wallet_charges.py` + `adapters/mongo_wallet_charges.py` 单次扣款；每张账单关联自己的流水 |
 | M071 | 待做 | 已落地 | `WalletCharges.recover()` 覆盖 claim/debit/transaction/bill/marker 崩溃点；合成用例与隔离 Mongo 用例 |
 | M072 | 待做 | 已落地 | 每日账单 Mongo 适配器 + 端到端用例：固定整期访问费 → 账单 → 钱包实际扣款，每笔关联金额与重放不重复 |
+| M001 | 阻塞 | 已落地 | 隔离发布工作流真实上传 `release-artifacts/serverless/<commit>/` 并发布 FC；前缀外拒绝写入未单独打点 |
+| M002 | 待做 | 已落地 | [run 50234936508](https://github.com/makewheels/video-2022/actions/runs/50234936508)：commit `3a00f5e2`、version 1、candidate/dev 别名、trigger 与 smoke 通过；函数环境只有 `PROTOTYPE_TOKEN`/`TZ` |
 
 ## 估算口径
 
@@ -222,4 +224,4 @@ PR #292 另含 M013/M021/M022 三个补验提交，不重复计数。
 真实验收类                 无法估，取决于 M001 与云资源授权
 ```
 
-23 项待做里，已没有可离线推进的项；其余均依赖 M001、真实端或生产切换授权。
+22 项待做里，M003 回退可直接用现有发布工具执行，其余依赖真实端或生产切换授权。

@@ -1,5 +1,12 @@
 # 接续记录
 
+## 2026-12-18 隔离发布真实跑通（M001/M002）与 M003 回退尝试
+
+- `deploy-serverless.yml` 真实执行成功 [run 50234936508](https://github.com/makewheels/video-2022/actions/runs/50234936508)：commit `3a00f5e2`，OSS `release-artifacts/serverless/<commit>/` 上传与回读、FC 更新、version 1、candidate/dev 别名、trigger 创建，两轮 smoke 通过；函数环境只有 `PROTOTYPE_TOKEN`/`TZ`。M001/M002 记为已落地（M001 的“前缀外拒绝写入”未单独打点）。
+- 期间修复发布工具三处误判：GetFunction 不含 `instanceConcurrency`、空 VPC/NAS/OSS 挂载默认值、配置差异诊断信息。回执改为写入并上传 artifact（日志中的 receiptKey 会被 GitHub 掩码）。
+- 第二次发布 [run 50237032019](https://github.com/makewheels/video-2022/actions/runs/50237032019) 成功：version 2，previousVersion 1。
+- 受控回退 [run 50237378729](https://github.com/makewheels/video-2022/actions/runs/50237378729) 失败：按 receipt 把 dev 别名指回 version 1 后，smoke 报 "Remote diagnostic smoke failed"；因此 M003 不记落地。疑似版本级 `PROTOTYPE_TOKEN` 与函数级环境读取不一致，待修工具后重验。当前 dev 别名可能已指向 version 1，下次发布会自动覆盖。
+
 ## 2026-12-18 M069–M071 钱包可恢复扣款
 
 - 用户确认新增最小幂等字段/索引后，新增[钱包交易可恢复协议](tasks/wallet-transaction-protocol.md)：PENDING 意图 → 钱包单文档原子扣款标记（`pendingCharges`）→ 幂等收尾，不假定 Mongo 副本集。
