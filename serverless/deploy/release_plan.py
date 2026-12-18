@@ -58,6 +58,20 @@ def function_body(commit, sha256, token, archive_base64):
     }
 
 
+def _blank(value):
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value
+    if isinstance(value, list):
+        return not any(not _blank(item) for item in value)
+    if isinstance(value, dict):
+        return not any(not _blank(item) for item in value.values())
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value == 0
+    return False
+
+
 def verify_configuration(body, commit, sha256):
     # GetFunction omits instanceConcurrency; it is applied on create/update and the
     # function-level concurrency cap is verified separately after publish.
@@ -72,6 +86,12 @@ def verify_configuration(body, commit, sha256):
     env = body.get("environmentVariables") or {}
     if set(env) != {"PROTOTYPE_TOKEN", "TZ"} or len(env.get("PROTOTYPE_TOKEN", "")) < 32:
         raise DeploymentError("Unexpected runtime credentials or Mongo configuration")
-    unexpected = [key for key in ["vpcConfig", "nasConfig", "ossMountConfig", "layers", "role"] if body.get(key)]
+    unexpected = [key for key in ["vpcConfig", "nasConfig", "ossMountConfig", "layers", "role"]
+                  if not _blank(body.get(key))]
     if unexpected:
-        raise DeploymentError("Unexpected network, layer, mount, or runtime role: " + ", ".join(unexpected))
+        detail = []
+        for key in unexpected:
+            value = body.get(key)
+            shape = sorted(value) if isinstance(value, dict) else type(value).__name__
+            detail.append(f"{key}({shape})")
+        raise DeploymentError("Unexpected network, layer, mount, or runtime role: " + ", ".join(detail))
