@@ -143,7 +143,17 @@ def execute():
     document = function_body(settings, commit, sha256, archive, PLACEHOLDER)
     existing = optional(functions, "get_function", FUNCTION, query={})
     if existing is None:
-        functions.call("create_function", body=document)
+        try:
+            functions.call("create_function", body=document)
+        except Exception:
+            from alibabacloud_fc20230330 import models
+            request = models.CreateFunctionRequest().from_map({"body": document})
+            try:
+                functions.client.create_function(request)
+            except Exception as raw:
+                data = getattr(raw, "data", None) or {}
+                detail = data.get("Message") or data.get("message") or getattr(raw, "message", "")
+                raise DeploymentError("create_function rejected: " + str(detail)[:400]) from None
     else:
         functions.call("update_function", FUNCTION, body={key: value for key, value in document.items()
                                                           if key != "functionName"})
