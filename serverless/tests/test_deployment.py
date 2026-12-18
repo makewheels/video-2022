@@ -270,6 +270,14 @@ def test_get_function_response_without_instance_concurrency_is_accepted():
     verify_configuration(body, COMMIT, SHA)
 
 
+def test_empty_network_mount_defaults_are_not_treated_as_configured():
+    body = function_body(COMMIT, SHA, "t" * 32, "base64")
+    body["vpcConfig"] = {"vpcId": "", "vSwitchIds": [], "securityGroupId": ""}
+    body["nasConfig"] = {"mountPoints": [], "userId": 0, "groupId": 0}
+    body["ossMountConfig"] = {"mountPoints": []}
+    verify_configuration(body, COMMIT, SHA)
+
+
 def test_keys_bind_both_git_and_zip_identity():
     keys = artifact_keys(COMMIT, SHA, b"manifest")
     assert all(key.startswith(PREFIX + COMMIT + "/handler/" + SHA) for key in keys.values())
