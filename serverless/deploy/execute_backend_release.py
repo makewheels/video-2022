@@ -1,0 +1,173 @@
+"""Actions-only release of the integrated backend to the isolated dev FC function."""
+
+import base64
+import json
+import os
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from urllib.parse import quote_plus
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "release"))
+
+from build_release import build  # noqa: E402
+from cloud_transport import Functions  # noqa: E402
+from deployment_service import optional  # noqa: E402
+from execute_release import actions_commit, required_ci  # noqa: E402
+from release_plan import DeploymentError  # noqa: E402
+from release_support import file_hash  # noqa: E402
+from verify_release import verify  # noqa: E402
+
+FUNCTION = "video-2022-dev-backend"
+HANDLER = "video_serverless.backend_fc.handler"
+TRIGGER = "backend-http"
+PLACEHOLDER = "https://backend.invalid"
+
+
+def required_env(*names):
+    missing = [name for name in names if not os.environ.get(name, "").strip()]
+    if missing:
+        raise DeploymentError("Missing backend release configuration: " + ", ".join(missing))
+    return {name: os.environ[name] for name in names}
+
+
+def mongo_uri(settings):
+    database = settings["SPRING_MONGODB_DATABASE"]
+    return "mongodb://{}:{}@{}:{}/?authSource={}".format(
+        quote_plus(settings["SPRING_MONGODB_USERNAME"]), quote_plus(settings["SPRING_MONGODB_PASSWORD"]),
+        settings["SPRING_MONGODB_HOST"], settings.get("SPRING_MONGODB_PORT", "27017"), quote_plus(database))
+
+
+def runtime_env(settings, base):
+    return {
+        "MONGODB_URI": mongo_uri(settings), "MONGODB_DATABASE": settings["SPRING_MONGODB_DATABASE"],
+        "OSS_BUCKET": "video-2022-dev", "OSS_ENDPOINT": "oss-cn-beijing.aliyuncs.com",
+        "OSS_ACCESS_KEY_ID": settings["ALIYUN_OSS_VIDEO_ACCESS_KEY_ID"],
+        "OSS_ACCESS_KEY_SECRET": settings["ALIYUN_OSS_VIDEO_SECRET_KEY"],
+        "CALLBACK_SECRET": settings["CALLBACK_SECRET"],
+        "PUBLIC_BASE_URL": base, "COVER_ACCESS_BASE_URL": base, "INTERNAL_BASE_URL": base,
+        "PLAYBACK_SIGNATURE_SECRET": settings["PLAYBACK_SIGNATURE_SECRET"],
+        "FC_CPU_URL": settings["ALIYUN_CF_TRANSCODE_CPU_URL"],
+        "FC_GPU_URL": settings["ALIYUN_CF_TRANSCODE_GPU_URL"],
+        "FC_INVOKE_SECRET": settings["ALIYUN_CF_TRANSCODE_INVOKE_SECRET"],
+        "BACKEND_TIMEZONE": "Asia/Shanghai",
+    }
+
+
+def function_body(settings, commit, sha256, archive, base):
+    return {
+        "functionName": FUNCTION, "runtime": "python3.12", "handler": HANDLER,
+        "description": f"git={commit};sha256={sha256}", "code": {"zipFile": base64.b64encode(archive).decode()},
+        "cpu": 1, "memorySize": 1024, "diskSize": 512, "timeout": 60,
+        "instanceConcurrency": 1, "internetAccess": True,
+        "environmentVariables": runtime_env(settings, base),
+    }
+
+
+def trigger_url(functions):
+    existing = optional(functions, "get_trigger", FUNCTION, TRIGGER)
+    if existing is None:
+        config = {"authType": "anonymous", "methods": ["GET", "POST"]}
+        functions.call("create_trigger", FUNCTION, body={
+            "triggerName": TRIGGER, "triggerType": "http", "qualifier": "LATEST",
+            "description": "Integrated backend; anonymous HTTP for the isolated dev demo",
+            "triggerConfig": json.dumps(config)})
+        existing = functions.call("get_trigger", FUNCTION, TRIGGER)
+    remote = json.loads(existing.get("triggerConfig", "null") or "null")
+    if not isinstance(remote, dict) or remote.get("authType") != "anonymous":
+        raise DeploymentError("Existing trigger is not the anonymous backend declaration")
+    url = (existing.get("httpTrigger") or {}).get("urlInternet")
+    if not url or not url.startswith("https://"):
+        raise DeploymentError("FC trigger has no HTTPS internet URL")
+    return url
+
+
+def wait_active(functions, commit, sha256):
+    expected = f"git={commit};sha256={sha256}"
+    for _ in range(60):
+        config = functions.call("get_function", FUNCTION, query={})
+        if config.get("description") != expected:
+            raise DeploymentError("FC function description differs from the released identity")
+        if config.get("state") == "Failed" or config.get("lastUpdateStatus") == "Failed":
+            raise DeploymentError("FC function update failed")
+        if config.get("state") in {None, "Active"} and config.get("lastUpdateStatus") in {None, "Successful"}:
+            return
+        time.sleep(2)
+    raise DeploymentError("FC function update did not become ready")
+
+
+def smoke(url):
+    target = url.rstrip("/") + "/video/getPublicVideoList?skip=0&limit=1"
+    try:
+        with urllib.request.urlopen(target, timeout=60) as response:
+            data = response.read()
+            status = response.status
+    except urllib.error.HTTPError as error:
+        detail = error.read(300).decode("utf-8", "replace")
+        raise DeploymentError(f"Backend smoke HTTP {error.code}: {detail}") from None
+    if status != 200 or b'"code":0' not in data:
+        raise DeploymentError("Backend smoke failed: " + data[:300].decode("utf-8", "replace"))
+    return status
+
+
+def execute():
+    repo = Path(__file__).resolve().parents[2]
+    commit = actions_commit(repo)
+    required_ci(commit)
+    settings = required_env(
+        "FC_DEPLOY_AK_ID", "FC_DEPLOY_AK_SECRET", "SPRING_MONGODB_HOST", "SPRING_MONGODB_DATABASE",
+        "SPRING_MONGODB_USERNAME", "SPRING_MONGODB_PASSWORD", "ALIYUN_OSS_VIDEO_ACCESS_KEY_ID",
+        "ALIYUN_OSS_VIDEO_SECRET_KEY", "CALLBACK_SECRET", "ALIYUN_CF_TRANSCODE_CPU_URL",
+        "ALIYUN_CF_TRANSCODE_GPU_URL", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
+    )
+    settings["PLAYBACK_SIGNATURE_SECRET"] = secrets.token_hex(32)
+    functions = Functions(settings["FC_DEPLOY_AK_ID"], settings["FC_DEPLOY_AK_SECRET"])
+    root = Path(tempfile.gettempdir()).resolve()
+    with tempfile.TemporaryDirectory(prefix="video-backend-release-", dir=root) as name:
+        task = Path(name).resolve()
+        directory = task / "release"
+        build(repo, directory, "backend")
+        sha256 = file_hash(directory / "payload.zip")
+        verify(repo, directory, commit, sha256)
+        subprocess.run([sys.executable, "-I", "-S", str(repo / "serverless/release/smoke_release.py"),
+                        "--directory", str(directory), "--flavor", "backend"], check=True, cwd=task)
+        archive = (directory / "payload.zip").read_bytes()
+
+    document = function_body(settings, commit, sha256, archive, PLACEHOLDER)
+    existing = optional(functions, "get_function", FUNCTION, query={})
+    if existing is None:
+        functions.call("create_function", body=document)
+    else:
+        functions.call("update_function", FUNCTION, body={key: value for key, value in document.items()
+                                                          if key != "functionName"})
+    wait_active(functions, commit, sha256)
+    url = trigger_url(functions)
+    document = function_body(settings, commit, sha256, archive, url)
+    functions.call("update_function", FUNCTION, body={key: value for key, value in document.items()
+                                                      if key != "functionName"})
+    wait_active(functions, commit, sha256)
+    version = functions.call("publish_function_version", FUNCTION, body={"description": document["description"]})
+    status = smoke(url)
+    receipt = {"component": "video-serverless-backend", "environment": "dev", "function": FUNCTION,
+               "commit": commit, "sha256": sha256, "version": version.get("versionId"),
+               "triggerUrl": url, "smoke": status}
+    data = json.dumps(receipt, indent=2, sort_keys=True) + "\n"
+    output = os.environ.get("RECEIPT_OUTPUT")
+    if output:
+        Path(output).write_text(data)
+    print(data)
+
+
+if __name__ == "__main__":
+    try:
+        execute()
+    except Exception as error:
+        message = str(error) if isinstance(error, DeploymentError) else type(error).__name__
+        sys.exit("Backend deployment rejected: " + message + "\n")
