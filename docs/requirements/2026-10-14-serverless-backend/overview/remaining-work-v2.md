@@ -14,10 +14,10 @@ v1 的问题不是数量不够，是**粒度不均**：多数项是「一个接�
 
 ```
 任务总数       127（v1 90 - 父项 11 + 子项 48）
-已落地          98   ← 有代码/契约且隔离测试通过（2026-12-17 逐项核销）
+已落地          99   ← 有代码/契约且隔离测试通过（2026-12-17 逐项核销）
 真实验收通过      0   ← 全被 M001（发布身份与 OSS 前缀权限）挡着
 阻塞             1   ← M001
-待做            28
+待做            27
 ```
 
 2026-12-17 核销说明：12-12 顶部 49 漏记上传域 1 项（M024–M028 实际 5/6，按 50 起算）；其后 master 又合并 6 项（M019/M060/M021/M022/M013/M061），另发现 M047 已于 2026-12-02 落地未记，再加 PR #292 合并的 35 项，合计 92。
@@ -199,8 +199,9 @@ PR #292 另含 M013/M021/M022 三个补验提交，不重复计数。
 | M100 | `serverless/tests/test_playback_http.py` 退出/心跳；`test_http.py` sendBeacon 解码 |
 | M112/M113 | `serverless/contracts/comment-write/cases.json` 25 组 add（含 parentId 回复）；`test_comment_writes.py` |
 | M118 | `serverless/contracts/interactions/notification-read.json` getMyNotifications/getUnreadCount；`test_notifications.py` |
+| M107 | `serverless/tests/test_cloud_task_callback.py` `test_partial_then_ready_and_late_failure`（READY 后晚回调不改状态）与 `test_attempt_and_path_before_registration`（old attempt 忽略） |
 
-**剩余 29 项（1 阻塞 + 28 待做）**：M002–M006、M008、M011、M017、M029、M069–M072、M074、M082–M086、M088–M090、M102、M107、M135–M138。其中 M069 钱包协议设计须先确认字段/索引，M070–M072 依赖 M069；其余均依赖 M001、真实端验收或生产切换授权。
+**剩余 28 项（1 阻塞 + 27 待做）**：M002–M006、M008、M011、M017、M029、M069–M072、M074、M082–M086、M088–M090、M102、M135–M138。其中 M069 钱包协议设计须先确认字段/索引，M070–M072 依赖 M069；其余均依赖 M001、真实端验收或生产切换授权。
 
 ## 估算口径
 
@@ -212,4 +213,4 @@ PR #292 另含 M013/M021/M022 三个补验提交，不重复计数。
 真实验收类                 无法估，取决于 M001 与云资源授权
 ```
 
-28 项待做里，可离线继续推进的主要是 M069 钱包协议设计（须先确认字段/索引）与 M107 旧 attempt 晚回调契约；其余均依赖 M001、真实端或生产切换授权。
+27 项待做里，可离线继续推进的主要是 M069 钱包协议设计（须先确认字段/索引）；其余均依赖 M001、真实端或生产切换授权。
