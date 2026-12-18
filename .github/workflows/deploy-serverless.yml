@@ -74,6 +74,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_MODE: ${{ inputs.mode }}
           RECEIPT_KEY: ${{ inputs.receipt_key }}
+          RECEIPT_OUTPUT: ${{ github.workspace }}/serverless-receipt.json
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
           uv run --no-project --python 3.12.12 python -B - <<'PY'
@@ -90,3 +91,12 @@ jobs:
                   'serverless/deploy/execute_release.py', '--mode', env['RELEASE_MODE'],
                   '--receipt-key', env.get('RECEIPT_KEY', '')], env=env, check=True)
           PY
+
+      - name: 保存发布回执
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: serverless-receipt
+          path: serverless-receipt.json
+          if-no-files-found: ignore
+          retention-days: 7

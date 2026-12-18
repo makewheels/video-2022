@@ -80,6 +80,9 @@ def execute(mode, receipt_key=""):
                             "--directory", str(directory), "--flavor", "handler"], check=True, cwd=task)
             result = publish(functions, objects, directory, manifest, commit, expected_hash)
     print(json.dumps(result, indent=2))
+    output = os.environ.get("RECEIPT_OUTPUT")
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2) + "\n")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with Path(summary).open("a") as stream:
