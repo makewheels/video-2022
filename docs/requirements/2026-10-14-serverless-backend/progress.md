@@ -5,7 +5,8 @@
 - 用户确认新增最小幂等字段/索引后，新增[钱包交易可恢复协议](tasks/wallet-transaction-protocol.md)：PENDING 意图 → 钱包单文档原子扣款标记（`pendingCharges`）→ 幂等收尾，不假定 Mongo 副本集。
 - 实现 `business/wallet_charges.py`、`ports/wallet_charges.py`、`adapters/mongo_wallet_charges.py`；每张账单关联自己的流水，修正旧实现“整批指向最后一条流水”的行为。
 - 本地 Python 3.12：新增 12 项合成用例全部通过；隔离 Mongo 4 项在无 `MONGODB_URI` 的 Windows 跳过，由 CI 的 mongo:7 服务执行。全量 1137 passed / 1438 skipped（无 Mongo）/ 2 failed 均为既有 Windows 符号链接权限用例；ruff 通过。
-- 未装配生产入口、未修改历史数据；真实账期样本与生产拓扑仍归 M072/M001。台账核销为 **102/127**，剩余 25 项（1 阻塞 + 24 待做）。
+- M072 端到端：新增 `MongoDailyBills`（每用户每期一账单、费用认领失败整单回滚）与隔离 Mongo 用例（整期样本 → 账单 → 钱包实际扣款、重放不重复、陈旧费用认领回滚）。本机 mongod 实测 18 项通过，财务相关 83 项通过。
+- 未装配生产入口、未修改历史数据；真实账期样本与生产拓扑仍归 M001。台账核销为 **103/127**，剩余 24 项（1 阻塞 + 23 待做）。
 
 ## 2026-12-17 12-16 夜间批次合并与台账核销
 
