@@ -62,10 +62,14 @@ def verify_configuration(body, commit, sha256):
     expected = {"functionName": FUNCTION, "runtime": RUNTIME, "handler": HANDLER,
                 "description": identity(commit, sha256), "cpu": 0.25, "memorySize": 512,
                 "diskSize": 512, "timeout": 30, "instanceConcurrency": 1, "internetAccess": False}
-    if any(body.get(key) != value for key, value in expected.items()):
-        raise DeploymentError("Remote function configuration differs from the isolated declaration")
+    differences = [f"{key}: remote={body.get(key)!r} expected={value!r}"
+                   for key, value in expected.items() if body.get(key) != value]
+    if differences:
+        raise DeploymentError("Remote function configuration differs from the isolated declaration: "
+                              + ", ".join(differences))
     env = body.get("environmentVariables") or {}
     if set(env) != {"PROTOTYPE_TOKEN", "TZ"} or len(env.get("PROTOTYPE_TOKEN", "")) < 32:
         raise DeploymentError("Unexpected runtime credentials or Mongo configuration")
-    if any(body.get(key) for key in ["vpcConfig", "nasConfig", "ossMountConfig", "layers", "role"]):
-        raise DeploymentError("Unexpected network, layer, mount, or runtime role")
+    unexpected = [key for key in ["vpcConfig", "nasConfig", "ossMountConfig", "layers", "role"] if body.get(key)]
+    if unexpected:
+        raise DeploymentError("Unexpected network, layer, mount, or runtime role: " + ", ".join(unexpected))
