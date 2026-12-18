@@ -1,5 +1,12 @@
 # 接续记录
 
+## 2026-12-18 M069–M071 钱包可恢复扣款
+
+- 用户确认新增最小幂等字段/索引后，新增[钱包交易可恢复协议](tasks/wallet-transaction-protocol.md)：PENDING 意图 → 钱包单文档原子扣款标记（`pendingCharges`）→ 幂等收尾，不假定 Mongo 副本集。
+- 实现 `business/wallet_charges.py`、`ports/wallet_charges.py`、`adapters/mongo_wallet_charges.py`；每张账单关联自己的流水，修正旧实现“整批指向最后一条流水”的行为。
+- 本地 Python 3.12：新增 12 项合成用例全部通过；隔离 Mongo 4 项在无 `MONGODB_URI` 的 Windows 跳过，由 CI 的 mongo:7 服务执行。全量 1137 passed / 1438 skipped（无 Mongo）/ 2 failed 均为既有 Windows 符号链接权限用例；ruff 通过。
+- 未装配生产入口、未修改历史数据；真实账期样本与生产拓扑仍归 M072/M001。台账核销为 **102/127**，剩余 25 项（1 阻塞 + 24 待做）。
+
 ## 2026-12-17 12-16 夜间批次合并与台账核销
 
 - 拉取 master 至 `2eb497e8`，并入 [PR #291](https://github.com/makewheels/video-2022/pull/291) 飞书观看通知（iOS 单测首轮被 runner 取消，重跑后通过）。该 PR 属观看通知功能，不计入迁移台账。
