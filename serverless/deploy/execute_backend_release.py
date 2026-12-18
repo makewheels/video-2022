@@ -54,9 +54,9 @@ def runtime_env(settings, base):
         "CALLBACK_SECRET": settings["CALLBACK_SECRET"],
         "PUBLIC_BASE_URL": base, "COVER_ACCESS_BASE_URL": base, "INTERNAL_BASE_URL": base,
         "PLAYBACK_SIGNATURE_SECRET": settings["PLAYBACK_SIGNATURE_SECRET"],
-        "FC_CPU_URL": settings["ALIYUN_CF_TRANSCODE_CPU_URL"],
-        "FC_GPU_URL": settings["ALIYUN_CF_TRANSCODE_GPU_URL"],
-        "FC_INVOKE_SECRET": settings["ALIYUN_CF_TRANSCODE_INVOKE_SECRET"],
+        "TRANSCODE_CPU_URL": settings["ALIYUN_CF_TRANSCODE_CPU_URL"],
+        "TRANSCODE_GPU_URL": settings["ALIYUN_CF_TRANSCODE_GPU_URL"],
+        "TRANSCODE_INVOKE_SECRET": settings["ALIYUN_CF_TRANSCODE_INVOKE_SECRET"],
         "BACKEND_TIMEZONE": "Asia/Shanghai",
     }
 

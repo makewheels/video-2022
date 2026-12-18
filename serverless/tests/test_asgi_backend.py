@@ -85,8 +85,8 @@ def runtime_env():
         "OSS_ACCESS_KEY_ID": "fixture", "OSS_ACCESS_KEY_SECRET": "fixture",
         "CALLBACK_SECRET": "fixture", "PUBLIC_BASE_URL": "https://v2.oneclick.video",
         "COVER_ACCESS_BASE_URL": "https://v2.oneclick.video",
-        "FC_CPU_URL": "https://cpu.example.invalid", "FC_GPU_URL": "https://gpu.example.invalid",
-        "FC_INVOKE_SECRET": "fixture",
+        "TRANSCODE_CPU_URL": "https://cpu.example.invalid", "TRANSCODE_GPU_URL": "https://gpu.example.invalid",
+        "TRANSCODE_INVOKE_SECRET": "fixture",
         "PLAYBACK_SIGNATURE_SECRET": "fixture", "INTERNAL_BASE_URL": "https://v2.oneclick.video",
     }
 

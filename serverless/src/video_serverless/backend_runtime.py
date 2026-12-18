@@ -126,11 +126,11 @@ def _playback_env(environ):
 def build_from_env(environ, *, paid_task_lookup=None):
     required = ("MONGODB_URI", "MONGODB_DATABASE", "OSS_BUCKET", "OSS_ENDPOINT", "OSS_ACCESS_KEY_ID",
                 "OSS_ACCESS_KEY_SECRET", "CALLBACK_SECRET", "PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL",
-                "FC_CPU_URL", "FC_GPU_URL", "FC_INVOKE_SECRET")
+                "TRANSCODE_CPU_URL", "TRANSCODE_GPU_URL", "TRANSCODE_INVOKE_SECRET")
     missing = [key for key in required if not environ.get(key, "").strip()]
     if missing:
         raise ValueError("Missing backend configuration: " + ", ".join(missing))
-    for key in ("PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL", "FC_CPU_URL", "FC_GPU_URL"):
+    for key in ("PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL", "TRANSCODE_CPU_URL", "TRANSCODE_GPU_URL"):
         parsed = urlsplit(environ[key])
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
                 or parsed.password is not None or parsed.fragment or parsed.query):
@@ -177,7 +177,8 @@ def build_from_env(environ, *, paid_task_lookup=None):
     media = MongoCloudMedia(database_provider=db, ids=ids, clock=clock, timezone=zone,
                             access_base_url=environ["COVER_ACCESS_BASE_URL"].rstrip("/") + "/",
                             registration=scan.registration)
-    client = FcHttpClient({CPU: environ["FC_CPU_URL"], GPU: environ["FC_GPU_URL"]}, environ["FC_INVOKE_SECRET"])
+    client = FcHttpClient(
+        {CPU: environ["TRANSCODE_CPU_URL"], GPU: environ["TRANSCODE_GPU_URL"]}, environ["TRANSCODE_INVOKE_SECRET"])
     submissions = CloudTaskSubmission(MongoCloudTaskInbox(db), media, client, objects, clock, _on_ready,
                                       environ["OSS_BUCKET"], environ["OSS_ENDPOINT"], base + CALLBACK_PATH,
                                       secrets.token_hex, lambda: secrets.randbelow(10000))

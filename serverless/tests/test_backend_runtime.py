@@ -24,8 +24,8 @@ def config():
     return dict(MONGODB_URI="mongodb://localhost", MONGODB_DATABASE="fixture", OSS_BUCKET="fixture",
                 OSS_ENDPOINT="https://objects.invalid", OSS_ACCESS_KEY_ID="fixture", OSS_ACCESS_KEY_SECRET="fixture",
                 CALLBACK_SECRET="fixture", PUBLIC_BASE_URL="https://backend.invalid",
-                COVER_ACCESS_BASE_URL="https://covers.invalid", FC_CPU_URL="https://cpu.invalid",
-                FC_GPU_URL="https://gpu.invalid", FC_INVOKE_SECRET="fixture")
+                COVER_ACCESS_BASE_URL="https://covers.invalid", TRANSCODE_CPU_URL="https://cpu.invalid",
+                TRANSCODE_GPU_URL="https://gpu.invalid", TRANSCODE_INVOKE_SECRET="fixture")
 
 
 @pytest.fixture
