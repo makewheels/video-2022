@@ -62,6 +62,17 @@ def test_playback_env_rejects_partial_or_insecure(env, message):
         _playback_env(env)
 
 
+def test_signed_urls_keep_literal_slashes_and_https():
+    from video_serverless.backend_runtime import SignedUrls
+
+    class Bucket:
+        def sign_url(self, method, key, seconds, slash_safe=False):
+            assert (method, seconds, slash_safe) == ("GET", 60, True)
+            return "http://bucket.example/" + key
+
+    assert SignedUrls(Bucket()).sign("videos/a/b.ts", 60) == "https://bucket.example/videos/a/b.ts"
+
+
 def test_playback_env_accepts_complete_pair():
     assert _playback_env({"PLAYBACK_SIGNATURE_SECRET": " s ", "INTERNAL_BASE_URL": " https://v2.oneclick.video "}) == (
         "s", "https://v2.oneclick.video")

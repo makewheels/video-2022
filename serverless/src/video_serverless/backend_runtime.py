@@ -44,7 +44,10 @@ class SignedUrls:
         self.bucket = bucket
 
     def sign(self, key, validity_seconds):
-        return self.bucket.sign_url("GET", key, validity_seconds)
+        # Java signs object keys with literal slashes and HTTPS; oss2 must match or
+        # OSS returns NoSuchKey for the percent-encoded key.
+        url = self.bucket.sign_url("GET", key, validity_seconds, slash_safe=True)
+        return "https://" + url[len("http://"):] if url.startswith("http://") else url
 
 
 def _playlist(url):
