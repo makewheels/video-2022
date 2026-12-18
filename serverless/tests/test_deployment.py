@@ -264,6 +264,12 @@ def test_remote_configuration_cannot_expand_scope(mutation):
         verify_configuration(body, COMMIT, SHA)
 
 
+def test_get_function_response_without_instance_concurrency_is_accepted():
+    body = function_body(COMMIT, SHA, "t" * 32, "base64")
+    body.pop("instanceConcurrency")
+    verify_configuration(body, COMMIT, SHA)
+
+
 def test_keys_bind_both_git_and_zip_identity():
     keys = artifact_keys(COMMIT, SHA, b"manifest")
     assert all(key.startswith(PREFIX + COMMIT + "/handler/" + SHA) for key in keys.values())

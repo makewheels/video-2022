@@ -59,9 +59,11 @@ def function_body(commit, sha256, token, archive_base64):
 
 
 def verify_configuration(body, commit, sha256):
+    # GetFunction omits instanceConcurrency; it is applied on create/update and the
+    # function-level concurrency cap is verified separately after publish.
     expected = {"functionName": FUNCTION, "runtime": RUNTIME, "handler": HANDLER,
                 "description": identity(commit, sha256), "cpu": 0.25, "memorySize": 512,
-                "diskSize": 512, "timeout": 30, "instanceConcurrency": 1, "internetAccess": False}
+                "diskSize": 512, "timeout": 30, "internetAccess": False}
     differences = [f"{key}: remote={body.get(key)!r} expected={value!r}"
                    for key, value in expected.items() if body.get(key) != value]
     if differences:
