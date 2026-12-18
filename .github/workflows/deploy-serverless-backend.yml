@@ -46,7 +46,7 @@ jobs:
           project-slug: video-2022-secrets
           env-slug: prod
           secret-path: /
-          recursive: false
+          recursive: true
       - name: 从 Infisical 读取 dev 视频桶身份
         uses: Infisical/secrets-action@v1.0.16
         with:
