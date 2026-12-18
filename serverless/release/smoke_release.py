@@ -38,6 +38,10 @@ def smoke(directory: Path, flavor: str):
             reply = handler({"rawPath": "/_prototype/empty",
                              "headers": {"X-Prototype-Token": "isolated-build-probe"}}, None)
             assert json.loads(reply["body"]) == {"ok": True}
+        elif flavor == "backend":
+            module = importlib.import_module("video_serverless.backend_fc")
+            assert callable(module.handler)
+            assert "fastapi" not in sys.modules
         else:
             web_smoke(task)
         # Import native modules so pure-Python fallbacks cannot hide bad wheels.
@@ -84,6 +88,6 @@ def web_smoke(task: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
-    parser.add_argument("--flavor", choices=["handler", "web"], required=True)
+    parser.add_argument("--flavor", choices=["handler", "web", "backend"], required=True)
     args = parser.parse_args()
     smoke(args.directory, args.flavor)

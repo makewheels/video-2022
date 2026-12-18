@@ -19,10 +19,12 @@ COMPONENT = "video-serverless-api"
 REPOSITORY = "makewheels/video-2022"
 PREFIX = "serverless/src/video_serverless/"
 TOOLS = ("release_support.py", "build_release.py", "verify_release.py", "smoke_release.py", "check_reproducible.py")
-ENTRYPOINTS = {"handler": "video_serverless.fc_handler.handler", "web": "video_serverless.web:app"}
+ENTRYPOINTS = {"handler": "video_serverless.fc_handler.handler", "web": "video_serverless.web:app",
+               "backend": "video_serverless.backend_fc.handler"}
 EXCLUDED = {
     "handler": {"web.py", "adapters/asgi.py", "benchmark.py", "startup.py"},
     "web": {"fc_handler.py", "adapters/fc.py", "benchmark.py", "startup.py"},
+    "backend": {"web.py", "adapters/asgi.py", "benchmark.py", "startup.py"},
 }
 MAX_SIZE = 256 * 1024 * 1024
 
