@@ -1,8 +1,11 @@
 """Actual isolated HTTP/Mongo writes and lifecycle; IP outcomes are synthetic."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
+from queue import SimpleQueue
+from threading import Barrier, Event
 
 import pytest
 from starlette.testclient import TestClient
@@ -137,3 +140,45 @@ def test_wrong_method_is_journaled_unknown_route_does_not_start_cycle(composed):
     assert client.get("/unknown").status_code == 404
     assert count(database) == 0 and not locations.calls
     assert database.requestLog.count_documents({}) == 1
+
+
+@pytest.mark.parametrize("sessions", [("a", "a"), ("a", "b")], ids=["same-session", "distinct-sessions"])
+def test_concurrent_ready_watch_requests(composed, sessions):
+    database, _, application, _ = composed
+    notifications = SimpleQueue()
+    overlap = Event()
+    writers = Barrier(len(sessions), action=overlap.set, timeout=5)
+
+    class RacingStore(MongoWatchLogStore):
+        def save_once(self, event):
+            # Both requests must miss the initial lookup before either can claim the visit.
+            writers.wait()
+            return super().save_once(event)
+
+    def notify(title, watch_count, event):
+        notifications.put((event.visit.session_id, watch_count))
+
+    logs = replace(application.logs, store=RacingStore(lambda: database), fc_watch=True, notify=notify)
+    app = replace(application, logs=logs)
+
+    def dispatch(session):
+        request = RequestMetadata("GET", WATCH_LOG_ROUTE, "http://example.invalid" + WATCH_LOG_ROUTE, "127.0.0.2",
+                                  parameters=(("videoId", "fixture-video"), ("videoStatus", "READY"),
+                                              ("sessionId", session)))
+        return app.dispatch(request).response
+
+    with ThreadPoolExecutor(max_workers=len(sessions)) as pool:
+        responses = list(pool.map(dispatch, sessions))
+    for response in responses:
+        assert response.status == 200
+        assert json.loads(response.body)["code"] == 0
+
+    assert overlap.is_set()
+    expected = sorted(set(sessions))
+    assert count(database) == len(expected)
+    assert sorted((row["videoId"], row["sessionId"], row["videoStatus"]) for row in database.watchLog.find()) == [
+        ("fixture-video", session, "READY") for session in expected
+    ]
+    sent = [notifications.get_nowait() for _ in range(notifications.qsize())]
+    assert sorted(session for session, _ in sent) == expected
+    assert sorted(value for _, value in sent) == list(range(1, len(expected) + 1))
