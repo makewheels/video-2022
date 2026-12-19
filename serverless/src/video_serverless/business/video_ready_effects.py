@@ -36,8 +36,9 @@ class VideoReadyEffects:
                     or raw.get("hasLink") or raw.get("fileType", "RAW_VIDEO") != "RAW_VIDEO"):
                 raise ValueError("Expected a matching original file")
             key = _required(raw.get("key"), "key")
-            self.change_object_storage_class(key, "IA")
-            if not self.store.save_file({**raw, "storageClass": "IA"}):
-                raise RuntimeError("Failed to save raw file storage class")
+            if raw.get("storageClass") != "IA":
+                self.change_object_storage_class(key, "IA")
+                if not self.store.save_file({**raw, "storageClass": "IA"}):
+                    raise RuntimeError("Failed to save raw file storage class")
 
         self.publisher.publish_video_upload_completed(video_id, uploader_id)
