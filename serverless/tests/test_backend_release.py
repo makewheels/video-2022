@@ -86,8 +86,9 @@ def test_mapped_fc_environment_builds_runtime(monkeypatch):
     settings = dict.fromkeys((
         "SPRING_MONGODB_DATABASE", "SPRING_MONGODB_USERNAME", "SPRING_MONGODB_PASSWORD",
         "ALIYUN_OSS_VIDEO_ACCESS_KEY_ID", "ALIYUN_OSS_VIDEO_SECRET_KEY", "CALLBACK_SECRET",
-        "PLAYBACK_SIGNATURE_SECRET", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
+        "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
     ), "fixture")
+    settings[V2_KEY] = KEY
     settings.update(SPRING_MONGODB_HOST="localhost", ALIYUN_CF_TRANSCODE_CPU_URL=release.PLACEHOLDER,
                     ALIYUN_CF_TRANSCODE_GPU_URL=release.PLACEHOLDER)
     monkeypatch.setattr(pymongo, "MongoClient", partial(pymongo.MongoClient, connect=False))
@@ -95,3 +96,70 @@ def test_mapped_fc_environment_builds_runtime(monkeypatch):
     assert document["handler"] == "video_serverless.backend_fc.handler"
     assert document["runtime"] == "python3.12"
     assert build_from_env(document["environmentVariables"]).base_url == release.PLACEHOLDER
+
+
+V2_KEY = "V2_PLAYBACK_SIGNATURE_SECRET"
+KEY = "0123456789abcdef" * 4
+
+
+@pytest.fixture
+def backend_release(monkeypatch):
+    env = dict.fromkeys((
+        "FC_DEPLOY_AK_ID", "FC_DEPLOY_AK_SECRET", "SPRING_MONGODB_HOST", "SPRING_MONGODB_DATABASE",
+        "SPRING_MONGODB_USERNAME", "SPRING_MONGODB_PASSWORD", "ALIYUN_OSS_VIDEO_ACCESS_KEY_ID",
+        "ALIYUN_OSS_VIDEO_SECRET_KEY", "CALLBACK_SECRET", "ALIYUN_CF_TRANSCODE_CPU_URL",
+        "ALIYUN_CF_TRANSCODE_GPU_URL", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
+    ), "fixture")
+    env["PLAYBACK_SIGNATURE_SECRET"] = "cd" * 32
+
+    def build_fixture(repo, directory, flavor):
+        directory.mkdir()
+        (directory / "payload.zip").write_bytes(b"archive")
+
+    monkeypatch.setattr(release.os, "environ", env)
+    monkeypatch.setattr(release, "actions_commit", lambda repo: "a" * 40)
+    monkeypatch.setattr(release, "build", build_fixture)
+    for name in ("required_ci", "verify", "Functions", "wait_active"):
+        monkeypatch.setattr(release, name, MagicMock())
+    monkeypatch.setattr(release.subprocess, "run", MagicMock())
+    monkeypatch.setattr(release, "optional", MagicMock(side_effect=[None, {}, {}]))
+    monkeypatch.setattr(release, "trigger_url", lambda functions: "https://fc.invalid")
+    monkeypatch.setattr(release, "smoke", lambda url: 200)
+    release.Functions.return_value.call.return_value = {"versionId": "1"}
+    return env
+
+
+@pytest.mark.parametrize("value", [None, "", " ", KEY[:-1], KEY + "0", "g" * 64, KEY + "\n", " " + KEY])
+def test_invalid_v2_key_stops_before_fc(backend_release, capsys, value):
+    if value is not None:
+        backend_release[V2_KEY] = value
+    with pytest.raises(release.DeploymentError, match=V2_KEY) as error:
+        release.execute()
+    release.Functions.assert_not_called()
+    captured = capsys.readouterr()
+    if value and value.strip():
+        assert value not in str(error.value) + captured.out + captured.err
+
+
+def test_v2_releases_preserve_playback_until_rotation(backend_release, capsys):
+    from video_serverless.adapters.hmac_access_signatures import HmacAccessSignatures
+    from video_serverless.ports.playback_signatures import AccessClaim
+
+    rotated = "ab" * 32
+    for secret in (KEY, KEY, rotated):
+        backend_release[V2_KEY] = secret
+        release.execute()
+    calls = release.Functions.return_value.call.call_args_list
+    bodies = [call.kwargs["body"] for call in calls if call.args[0] in {"create_function", "update_function"}]
+    environments = [body["environmentVariables"] for body in bodies]
+    keys = [env["PLAYBACK_SIGNATURE_SECRET"] for env in environments]
+    assert keys == [KEY] * 4 + [rotated] * 2
+    assert all(V2_KEY not in env for env in environments)
+    claim = AccessClaim("video", "client", "session", "720", "file", "1000", "nonce")
+    first, second, third = [HmacAccessSignatures(key, lambda: 1000) for key in keys[1::2]]
+    signature = first.sign(claim)
+    assert second.verify(claim, signature)
+    assert not third.verify(claim, signature)
+    captured = capsys.readouterr()
+    for secret in (KEY, rotated, backend_release["PLAYBACK_SIGNATURE_SECRET"]):
+        assert secret not in captured.out + captured.err

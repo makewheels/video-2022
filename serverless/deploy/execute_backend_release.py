@@ -3,7 +3,7 @@
 import base64
 import json
 import os
-import secrets
+import re
 import subprocess
 import sys
 import tempfile
@@ -76,6 +76,13 @@ def checked_origin(base):
     return base.rstrip("/")
 
 
+def playback_secret(settings):
+    secret = settings.get("V2_PLAYBACK_SIGNATURE_SECRET", "")
+    if not re.fullmatch(r"[0-9a-f]{64}", secret):
+        raise DeploymentError("V2_PLAYBACK_SIGNATURE_SECRET requires 64 lowercase hex characters")
+    return secret
+
+
 def runtime_env(settings, base):
     options = watch_options(settings)
     base = checked_origin(options.pop("PUBLIC_BASE_URL", base))
@@ -86,7 +93,7 @@ def runtime_env(settings, base):
         "OSS_ACCESS_KEY_SECRET": settings["ALIYUN_OSS_VIDEO_SECRET_KEY"],
         "CALLBACK_SECRET": settings["CALLBACK_SECRET"],
         "PUBLIC_BASE_URL": base, "COVER_ACCESS_BASE_URL": base, "INTERNAL_BASE_URL": base,
-        "PLAYBACK_SIGNATURE_SECRET": settings["PLAYBACK_SIGNATURE_SECRET"],
+        "PLAYBACK_SIGNATURE_SECRET": playback_secret(settings),
         "TRANSCODE_CPU_URL": settings["ALIYUN_CF_TRANSCODE_CPU_URL"],
         "TRANSCODE_GPU_URL": settings["ALIYUN_CF_TRANSCODE_GPU_URL"],
         "TRANSCODE_INVOKE_SECRET": settings["ALIYUN_CF_TRANSCODE_INVOKE_SECRET"],
@@ -159,6 +166,7 @@ def smoke(url):
 
 
 def execute():
+    secret = playback_secret(os.environ)
     repo = Path(__file__).resolve().parents[2]
     commit = actions_commit(repo)
     required_ci(commit)
@@ -168,8 +176,8 @@ def execute():
         "ALIYUN_OSS_VIDEO_SECRET_KEY", "CALLBACK_SECRET", "ALIYUN_CF_TRANSCODE_CPU_URL",
         "ALIYUN_CF_TRANSCODE_GPU_URL", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
     )
+    settings["V2_PLAYBACK_SIGNATURE_SECRET"] = secret
     settings.update(watch_options(os.environ))
-    settings["PLAYBACK_SIGNATURE_SECRET"] = secrets.token_hex(32)
     functions = Functions(settings["FC_DEPLOY_AK_ID"], settings["FC_DEPLOY_AK_SECRET"])
     root = Path(tempfile.gettempdir()).resolve()
     with tempfile.TemporaryDirectory(prefix="video-backend-release-", dir=root) as name:

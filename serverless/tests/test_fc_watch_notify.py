@@ -142,9 +142,9 @@ def test_v2_release_mapping():
     env = release.runtime_env(OPTIONS | dict.fromkeys((
         "SPRING_MONGODB_DATABASE", "SPRING_MONGODB_USERNAME", "SPRING_MONGODB_PASSWORD",
         "SPRING_MONGODB_HOST", "ALIYUN_OSS_VIDEO_ACCESS_KEY_ID", "ALIYUN_OSS_VIDEO_SECRET_KEY",
-        "CALLBACK_SECRET", "PLAYBACK_SIGNATURE_SECRET", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
+        "CALLBACK_SECRET", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
         "ALIYUN_CF_TRANSCODE_CPU_URL", "ALIYUN_CF_TRANSCODE_GPU_URL",
-    ), "fixture"), release.PLACEHOLDER)
+    ), "fixture") | {"V2_PLAYBACK_SIGNATURE_SECRET": "ab" * 32}, release.PLACEHOLDER)
     assert env["BACKEND_HTTP_ONLY"] == "true"
     assert env.items() >= OPTIONS.items()
     assert env["COVER_ACCESS_BASE_URL"] == env["INTERNAL_BASE_URL"] == BASE
