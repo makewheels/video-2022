@@ -19,7 +19,7 @@ from video_serverless.viewing_application import ViewingApplication
 from video_serverless.watch_log_application import WatchLogApplication
 
 
-def build_viewing_application(database_provider, urls, cycle, *, ip_locations=None):
+def build_viewing_application(database_provider, urls, cycle, *, ip_locations=None, notify=None, fc_watch=False):
     clock = lambda: datetime.now(UTC)  # noqa: E731
     progress = MongoProgressStore(database_provider, clock=clock)
     history = WatchHistory(MongoHistoryStore(database_provider), MongoHistoryCoverUrls(database_provider, urls))
@@ -27,6 +27,6 @@ def build_viewing_application(database_provider, urls, cycle, *, ip_locations=No
     playback = PlaybackSessions(MongoPlaybackSessionStore(database_provider), clock)
     # Never infer paid API credentials or call a supplier without an explicitly supplied capability.
     logs = None if ip_locations is None else WatchLogApplication(
-        WatchLogs(MongoWatchLogStore(database_provider), ip_locations, clock), cycle)
+        WatchLogs(MongoWatchLogStore(database_provider), ip_locations, clock, notify, fc_watch), cycle)
     return ViewingApplication(HistoryProgressApplication(progress, history, cycle),
                               HeartbeatApplication(heartbeats, cycle), PlaybackApplication(playback, cycle), logs)

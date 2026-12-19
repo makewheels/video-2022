@@ -1,10 +1,14 @@
 """Legacy watchLog insert and Int64 video count increment, sharing the lazy provider."""
 
+import hashlib
+import json
 from decimal import Decimal
 
 from bson import ObjectId
 from bson.decimal128 import Decimal128
 from bson.int64 import Int64
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from video_serverless.adapters.mongo_users import _text
 from video_serverless.ports.watch_log import WatchVideo
@@ -49,16 +53,33 @@ class MongoWatchLogStore:
             _text(record["_id"]), _text(record.get("title")), _text(record.get("status", "CREATED")))
 
     def increment(self, video_id):
-        self._database_provider().get_collection("video").update_one(
-            {"_id": _id(video_id)}, {"$inc": {"watch.watchCount": Int64(1)}}, upsert=False
+        row = self._database_provider().get_collection("video").find_one_and_update(
+            {"_id": _id(video_id)}, {"$inc": {"watch.watchCount": Int64(1)}},
+            projection={"watch.watchCount": 1}, return_document=ReturnDocument.AFTER, upsert=False
         )
+        return None if row is None else row["watch"]["watchCount"]
 
-    def save(self, event):
+    def save_once(self, event):
+        visit = event.visit
+        key = json.dumps([visit.video_id, visit.session_id, event.video_status]).encode()
+        # Reuse Mongo's existing unique _id index without changing shared indexes.
+        identity = ObjectId(hashlib.sha256(key).digest()[:12])
+        try:
+            self.save(event, identity)
+        except DuplicateKeyError:
+            if self.duplicate(visit.video_id, visit.session_id, event.video_status):
+                return False
+            raise
+        return True
+
+    def save(self, event, identity=None):
         visit = event.visit
         fields = {"videoId": visit.video_id, "clientId": visit.client_id, "sessionId": visit.session_id,
                   "viewerId": visit.viewer_id, "ip": visit.ip, "userAgent": visit.user_agent,
                   "videoStatus": event.video_status, "createTime": event.created_at}
         document = {key: value for key, value in fields.items() if value is not None}
+        if identity is not None:
+            document["_id"] = identity
         if event.ip_info is not None:
             document["ipInfo"] = _ip_document(event.ip_info)
         self._database_provider().get_collection("watchLog").insert_one(document)

@@ -110,6 +110,7 @@ from video_serverless.watch_bootstrap import build_watch_application
 def build_backend_application(database_provider, urls, *, profile, local_clock, display_timezone,
                               worker, datacenter, avatar_objects=None,
                               playback_signature_secret=None, internal_base_url=None, ip_locations=None,
+                              watch_notify=None, fc_watch=False,
                               creation_base_url=None, upload_objects=None, local_cover_access_base_url=None,
                               local_transcode_registration=False, public_comment_reads=False, comment_writes=False,
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
@@ -236,7 +237,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         database_provider, urls, users.cycle, signature_secret=playback_signature_secret,
         internal_base_url=internal_base_url,
     )
-    viewing = build_viewing_application(database_provider, urls, users.cycle, ip_locations=ip_locations)
+    viewing = build_viewing_application(database_provider, urls, users.cycle, ip_locations=ip_locations,
+                                        notify=watch_notify, fc_watch=fc_watch)
     methods = {**_METHODS, "/video/getPublicVideoList": "GET", "/search": "GET", "/category/list": "GET",
                "/progress/getProgress": "GET", "/watchHistory/getMyHistory": "GET", "/watchHistory/clear": "DELETE",
                "/heartbeat/add": None, "/playback/start": "POST", "/playback/heartbeat": "POST",

@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -45,7 +45,40 @@ def mongo_uri(settings):
         settings["SPRING_MONGODB_HOST"], settings.get("SPRING_MONGODB_PORT", "27017"), quote_plus(database))
 
 
+def watch_options(settings):
+    options = {}
+    base = settings.get("PUBLIC_BASE_URL", "").strip()
+    if base:
+        if base not in {"https://v2.oneclick.video", "https://v2.oneclick.video/"}:
+            raise DeploymentError("Only the v2 public origin may override the FC URL")
+        options["PUBLIC_BASE_URL"] = base.rstrip("/")
+    for key in ("ENABLE_WATCH_LOG", "ENABLE_FEISHU_WATCH_NOTIFY"):
+        value = settings.get(key, "false").strip().lower()
+        if value not in {"true", "false"}:
+            raise DeploymentError("Expected true or false for " + key)
+        if value != "true":
+            return options
+        if key == "ENABLE_FEISHU_WATCH_NOTIFY":
+            names = ("VIDEO_FEISHU_APP_ID", "VIDEO_FEISHU_APP_SECRET", "VIDEO_FEISHU_CHAT_ID")
+            if not all(settings.get(name, "").strip() for name in names):
+                return options
+            options.update({name: settings[name].strip() for name in names})
+        options[key] = value
+    return options
+
+
+def checked_origin(base):
+    parsed = urlsplit(base)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.path not in {"", "/"} or parsed.query or parsed.fragment
+            or parsed.hostname.rstrip(".") in {"oneclick.video", "www.oneclick.video"}):
+        raise DeploymentError("Invalid backend origin")
+    return base.rstrip("/")
+
+
 def runtime_env(settings, base):
+    options = watch_options(settings)
+    base = checked_origin(options.pop("PUBLIC_BASE_URL", base))
     return {
         "MONGODB_URI": mongo_uri(settings), "MONGODB_DATABASE": settings["SPRING_MONGODB_DATABASE"],
         "OSS_BUCKET": "video-2022-dev", "OSS_ENDPOINT": "oss-cn-beijing.aliyuncs.com",
@@ -57,6 +90,8 @@ def runtime_env(settings, base):
         "TRANSCODE_CPU_URL": settings["ALIYUN_CF_TRANSCODE_CPU_URL"],
         "TRANSCODE_GPU_URL": settings["ALIYUN_CF_TRANSCODE_GPU_URL"],
         "TRANSCODE_INVOKE_SECRET": settings["ALIYUN_CF_TRANSCODE_INVOKE_SECRET"],
+        **options,
+        "BACKEND_HTTP_ONLY": "true",
         "BACKEND_TIMEZONE": "Asia/Shanghai",
     }
 
@@ -86,7 +121,7 @@ def trigger_url(functions):
     url = (existing.get("httpTrigger") or {}).get("urlInternet")
     if not url or not url.startswith("https://"):
         raise DeploymentError("FC trigger has no HTTPS internet URL")
-    return url
+    return checked_origin(url)
 
 
 def wait_active(functions, commit, sha256):
@@ -133,6 +168,7 @@ def execute():
         "ALIYUN_OSS_VIDEO_SECRET_KEY", "CALLBACK_SECRET", "ALIYUN_CF_TRANSCODE_CPU_URL",
         "ALIYUN_CF_TRANSCODE_GPU_URL", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
     )
+    settings.update(watch_options(os.environ))
     settings["PLAYBACK_SIGNATURE_SECRET"] = secrets.token_hex(32)
     functions = Functions(settings["FC_DEPLOY_AK_ID"], settings["FC_DEPLOY_AK_SECRET"])
     root = Path(tempfile.gettempdir()).resolve()

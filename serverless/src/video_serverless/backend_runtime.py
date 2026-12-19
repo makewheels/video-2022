@@ -12,9 +12,11 @@ from zoneinfo import ZoneInfo
 
 from video_serverless.adapters.cloud_objects import OssCloudObjects
 from video_serverless.adapters.cloud_submit import FcHttpClient
+from video_serverless.adapters.feishu_watch import configured_notifier
 from video_serverless.adapters.mongo import MongoPublicVideoProbe
 from video_serverless.adapters.mongo_cloud_task_callback import MongoCloudTaskCallbacks
 from video_serverless.adapters.mongo_cloud_tasks import MongoCloudMedia, MongoCloudTaskInbox
+from video_serverless.adapters.mongo_ip_cache import ReadOnlyLocations
 from video_serverless.adapters.mongo_rate_limit import MongoRateLimitStore
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
 from video_serverless.adapters.mongo_task_inbox import MongoRawDelivery, MongoTaskInbox
@@ -107,7 +109,7 @@ class BackendRuntime:
 _FLAGS = ("public_comment_reads", "comment_writes", "video_reactions", "subscription_reads",
           "subscription_writes", "notification_reads", "notification_writes", "task_events", "task_deadlines",
           "openapi_rate_limit", "openapi_docs", "paid_task_guard", "cloud_task_timeout_retry", "oauth_exchange",
-          "youtube_raw_handoff")
+          "youtube_raw_handoff", "watch_log", "feishu_watch_notify")
 
 
 def _playback_env(environ):
@@ -135,6 +137,10 @@ def build_from_env(environ, *, paid_task_lookup=None):
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
                 or parsed.password is not None or parsed.fragment or parsed.query):
             raise ValueError("Expected HTTPS URL without credentials, fragment or query for " + key)
+    for key in ("PUBLIC_BASE_URL", "INTERNAL_BASE_URL", "COVER_ACCESS_BASE_URL"):
+        host = urlsplit(environ.get(key, "")).hostname or ""
+        if host.rstrip(".") in {"oneclick.video", "www.oneclick.video"}:
+            raise ValueError("Legacy site is not a backend target: " + key)
     flags = {}
     for flag in _FLAGS:
         key = "ENABLE_" + flag.upper()
@@ -193,8 +199,13 @@ def build_from_env(environ, *, paid_task_lookup=None):
                                    tasks=submissions, clock=clock,
                                    youtube_raw_handoff=flags.pop("youtube_raw_handoff"))
     rate_limits = MongoRateLimitStore(database_provider=db) if flags.pop("openapi_rate_limit") else None
+    watch_enabled = flags.pop("watch_log")
+    notify_enabled = flags.pop("feishu_watch_notify")
+    notifier = configured_notifier(environ, base) if watch_enabled and notify_enabled else None
     app = build_backend_application(db, SignedUrls(bucket), profile="prod", local_clock=local_clock,
                                     display_timezone=zone, worker=worker, datacenter=datacenter,
+                                    ip_locations=ReadOnlyLocations(db) if watch_enabled else None,
+                                    watch_notify=notifier, fc_watch=watch_enabled,
                                     playback_signature_secret=playback_secret or None,
                                     internal_base_url=internal_base or None, file_redirects=file_redirects,
                                     raw_completion_queue=queue, cloud_callback=callback,

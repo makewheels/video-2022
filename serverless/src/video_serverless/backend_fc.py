@@ -3,6 +3,7 @@
 import base64
 import binascii
 import json
+import os
 from urllib.parse import parse_qsl, urlencode
 
 from video_serverless.adapters.fc import to_fc
@@ -36,11 +37,20 @@ def _http(event, runtime):
 
 def handler(event, context):
     event = json.loads(event) if isinstance(event, (bytes, str)) else event
+    http_event = isinstance(event, dict) and any(
+        key in event for key in ("requestContext", "httpMethod", "method", "path", "rawPath", "headers", "body"))
+    if os.environ.get("BACKEND_HTTP_ONLY", "").lower() == "true" and not http_event:
+        raise ValueError("Backend accepts HTTP only")
+    if http_event:
+        for key, value in (event.get("headers") or {}).items():
+            if key.lower() in {"host", "x-forwarded-host"}:
+                hosts = {host.strip().split(":")[0].lower().rstrip(".") for host in str(value).split(",")}
+                if hosts & {"oneclick.video", "www.oneclick.video"}:
+                    return to_fc(Response.text("Misdirected request", 421))
+        return _http(event, get_runtime())
     runtime = get_runtime()
     if event is None and runtime.application.task_events is not None:
         return runtime.application.handle_event(event)
-    if any(key in event for key in ("requestContext", "httpMethod", "method", "path", "rawPath", "headers", "body")):
-        return _http(event, runtime)
     # Replayed private events can retain timer metadata. Never discard their action or task scope.
     if ("triggerName" in event or "triggerTime" in event) and not event.keys() & {"action", "taskId", "taskIds"}:
         trigger_time = event.get("triggerTime")

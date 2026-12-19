@@ -108,8 +108,8 @@ HTTP 触发器限定 GET/POST、RAM `function` 鉴权、dev alias；应用诊断
 ## 集成后端 FC 入口（2026-12-02）
 
 集成包的处理函数为 `video_serverless.backend_fc.handler`，装配根为
-`backend_runtime.build_from_env(environ)`。现有部署脚本仍发布 P1 原型。
-集成包需包含 deployment 依赖组的 oss2。回调事务要求支持事务的 MongoDB。
+`backend_runtime.build_from_env(environ)`。集成发布使用 `deploy/execute_backend_release.py`，详见 [v2 并存交接](V2_HANDOFF.md)。
+集成包从 backend 依赖组打包 oss2。回调事务要求支持事务的 MongoDB。
 
 | 配置 | 用途 |
 | --- | --- |
