@@ -90,13 +90,18 @@ def build(repo: Path, output: Path, flavor: str) -> dict:
         command = ["uv", "export", "--project", str(project), "--python", sys.executable, "--locked",
                    "--no-dev", "--no-default-groups", "--no-emit-project", "--no-header", "--no-annotate",
                    "--format", "requirements.txt", "--output-file", str(requirements)]
+        source_options = []
+        if flavor == "backend":
+            command += ["--group", "backend"]
+            # Only these two locked distributions lack Linux wheels. Keep hash checks for both.
+            source_options = ["--no-binary", "oss2", "--no-binary", "crcmod"]
         if flavor == "web":
             command += ["--extra", "web"]
         subprocess.run(command, env=env, check=True)
         stage = task / "dependencies"
         subprocess.run([
             "uv", "pip", "install", "--python", sys.executable, "--python-platform", WHEEL_PLATFORM,
-            "--target", str(stage), "--require-hashes", "--only-binary", ":all:", "--no-deps",
+            "--target", str(stage), "--require-hashes", "--only-binary", ":all:", *source_options, "--no-deps",
             "--link-mode", "hardlink", "--requirements", str(requirements),
         ], env=env, check=True)
         payload = dependency_payload(stage)

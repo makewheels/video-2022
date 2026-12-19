@@ -10,7 +10,10 @@ import sys
 import tempfile
 import time
 import urllib.request
+import warnings
+from functools import partial
 from pathlib import Path
+from unittest.mock import patch
 
 # -I ignores the script directory; add only the committed tool directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -39,8 +42,12 @@ def smoke(directory: Path, flavor: str):
                              "headers": {"X-Prototype-Token": "isolated-build-probe"}}, None)
             assert json.loads(reply["body"]) == {"ok": True}
         elif flavor == "backend":
-            module = importlib.import_module("video_serverless.backend_fc")
-            assert callable(module.handler)
+            try:
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", category=SyntaxWarning, module=r"oss2\.")
+                    backend_smoke()
+            except RuntimeError as error:
+                sys.exit(str(error))
             assert "fastapi" not in sys.modules
         else:
             web_smoke(task)
@@ -49,6 +56,49 @@ def smoke(directory: Path, flavor: str):
         if flavor == "web":
             importlib.import_module("pydantic_core._pydantic_core")
     print("Linux ZIP smoke passed: " + flavor)
+
+
+def backend_smoke():
+    """Exercise cold start and the public route offline. Replace only Mongo I/O."""
+    stage = "imports"
+    try:
+        import pymongo
+        from pymongo.collection import Collection
+
+        client = pymongo.MongoClient
+        module = importlib.import_module("video_serverless.backend_fc")
+        base = "https://example.invalid"
+        config = dict.fromkeys(("OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET", "CALLBACK_SECRET",
+                                "TRANSCODE_INVOKE_SECRET", "PLAYBACK_SIGNATURE_SECRET"), "fixture")
+        config.update(dict.fromkeys(("PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL", "INTERNAL_BASE_URL",
+                                     "TRANSCODE_CPU_URL", "TRANSCODE_GPU_URL"), base))
+        config.update(MONGODB_URI="mongodb://localhost:27017", MONGODB_DATABASE="fixture",
+                      OSS_BUCKET="fixture", OSS_ENDPOINT="oss-cn-beijing.aliyuncs.com")
+        event = {"requestContext": {"http": {"method": "GET", "path": "/video/getPublicVideoList"}},
+                 "rawQueryString": "skip=0&limit=1"}
+        with (patch.dict(os.environ, config, clear=True),
+              patch.object(pymongo, "MongoClient", new=partial(client, connect=False)),
+              patch.object(Collection, "find") as find,
+              patch.object(Collection, "count_documents", return_value=0) as count,
+              patch.object(Collection, "insert_one")):
+            stage = "OSS dependency"
+            importlib.import_module("oss2")
+            stage = "runtime"
+            module.get_runtime()
+            stage = "dispatch"
+            reply = module.handler(json.dumps(event).encode(), None)
+            stage = "public query"
+            find.assert_any_call({"visibility": "PUBLIC"})
+            cursor = find.return_value.sort.return_value
+            cursor.skip.assert_called_once_with(0)
+            cursor.skip.return_value.limit.assert_called_once_with(1)
+            count.assert_called_once_with({"visibility": "PUBLIC"})
+            stage = "response"
+            result = json.loads(reply["body"])
+            if reply["statusCode"] != 200 or result["code"] != 0 or result["data"] != {"list": [], "total": 0}:
+                raise ValueError
+    except Exception:
+        raise RuntimeError("Backend ZIP smoke failed at " + stage) from None
 
 
 def web_smoke(task: Path):

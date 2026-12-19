@@ -110,10 +110,16 @@ def smoke(url):
             data = response.read()
             status = response.status
     except urllib.error.HTTPError as error:
-        detail = error.read(300).decode("utf-8", "replace")
-        raise DeploymentError(f"Backend smoke HTTP {error.code}: {detail}") from None
-    if status != 200 or b'"code":0' not in data:
-        raise DeploymentError("Backend smoke failed: " + data[:300].decode("utf-8", "replace"))
+        raise DeploymentError(f"Backend smoke HTTP {error.code}") from None
+    except OSError:
+        raise DeploymentError("Backend smoke transport failed") from None
+    try:
+        result = json.loads(data)
+    except ValueError:
+        raise DeploymentError("Backend smoke invalid JSON") from None
+    code = result.get("code") if isinstance(result, dict) else None
+    if status != 200 or type(code) is not int or code != 0:
+        raise DeploymentError("Backend smoke response rejected")
     return status
 
 
@@ -150,10 +156,8 @@ def execute():
             request = models.CreateFunctionRequest().from_map({"body": document})
             try:
                 functions.client.create_function(request)
-            except Exception as raw:
-                data = getattr(raw, "data", None) or {}
-                detail = data.get("Message") or data.get("message") or getattr(raw, "message", "")
-                raise DeploymentError("create_function rejected: " + str(detail)[:400]) from None
+            except Exception:
+                raise DeploymentError("create_function rejected") from None
     else:
         functions.call("update_function", FUNCTION, body={key: value for key, value in document.items()
                                                           if key != "functionName"})
