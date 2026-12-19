@@ -49,8 +49,8 @@ def watch_options(settings):
     options = {}
     base = settings.get("PUBLIC_BASE_URL", "").strip()
     if base:
-        if base not in {"https://v2.oneclick.video", "https://v2.oneclick.video/"}:
-            raise DeploymentError("Only the v2 public origin may override the FC URL")
+        if base not in {"https://fc.oneclick.video", "https://fc.oneclick.video/"}:
+            raise DeploymentError("Only the fc.oneclick.video public origin may override the FC URL")
         options["PUBLIC_BASE_URL"] = base.rstrip("/")
     for key in ("ENABLE_WATCH_LOG", "ENABLE_FEISHU_WATCH_NOTIFY"):
         value = settings.get(key, "false").strip().lower()

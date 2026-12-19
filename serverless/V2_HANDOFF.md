@@ -32,7 +32,7 @@
 ## 非预览入口与开关
 
 - 集成发布脚本 `deploy/execute_backend_release.py` 仍指向 dev 函数和 dev OSS 桶。backend 包走 `video_serverless.backend_fc.handler` → `backend_runtime.get_runtime` → `build_from_env` → `build_backend_application` → `viewing.watch_logs`。P1 的 `fc_handler.handler` 没有这条链路。
-- 发布可显式设 `PUBLIC_BASE_URL=https://v2.oneclick.video`，同时用于播放、封面前缀和回调。未指定时沿用 FC 触发器地址。拒绝旧站基址和旧站 Host。发布固定 `BACKEND_HTTP_ONLY=true`，阻断直接恢复、扫描和计时事件。集成运行时另有下述就绪保护。
+- 发布可显式设 `PUBLIC_BASE_URL=https://fc.oneclick.video`，同时用于播放、封面前缀和回调。未指定时沿用 FC 触发器地址。拒绝旧站基址和旧站 Host。发布固定 `BACKEND_HTTP_ONLY=true`，阻断直接恢复、扫描和计时事件。集成运行时另有下述就绪保护。
 - 默认不注册观看日志。先确认 v2 客户端每次访问仅向一个后端发一次 GET `/watchController/addWatchLog`，再选择 `ENABLE_WATCH_LOG=true`。另需 `ENABLE_FEISHU_WATCH_NOTIFY=true` 和完整的 `VIDEO_FEISHU_APP_ID`、`VIDEO_FEISHU_APP_SECRET`、`VIDEO_FEISHU_CHAT_ID` 才发送。关闭通知开关可保留观看记录。不要输出环境、正文或响应。
 
 ## v2 播放密钥

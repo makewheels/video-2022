@@ -1,6 +1,6 @@
 # 追加到 /opt/caddy/Caddyfile 的站点块（先备份，caddy validate 后 reload）。
 # 只有播放相关路径走 Python；其余仍由老 Java 服务处理，老域名/老容器不动。
-v2.oneclick.video {
+fc.oneclick.video {
 	encode zstd gzip
 
 	@shortlink path /w

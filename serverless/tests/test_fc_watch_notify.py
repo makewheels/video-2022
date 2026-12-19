@@ -8,7 +8,7 @@ from test_backend_runtime import config as config
 from video_serverless import backend_fc, backend_runtime
 from video_serverless.watch_log_application import WATCH_LOG_ROUTE
 
-BASE = "https://v2.oneclick.video"
+BASE = "https://fc.oneclick.video"
 KEYS = ("VIDEO_FEISHU_APP_ID", "VIDEO_FEISHU_APP_SECRET", "VIDEO_FEISHU_CHAT_ID")
 OPTIONS = dict(zip(KEYS, ("app-fixture", "private-fixture", "chat-fixture"), strict=True),
                ENABLE_WATCH_LOG="true", ENABLE_FEISHU_WATCH_NOTIFY="true", PUBLIC_BASE_URL=BASE)
@@ -19,7 +19,7 @@ def test_release_options():
     assert release.watch_options(OPTIONS) == OPTIONS
     for key in KEYS:
         assert not set(KEYS).intersection(release.watch_options(OPTIONS | {key: " "}))
-    for base in ("https://oneclick.video", "https://v2.oneclick.video@oneclick.video"):
+    for base in ("https://oneclick.video", "https://fc.oneclick.video@oneclick.video"):
         with pytest.raises(release.DeploymentError):
             release.watch_options(OPTIONS | {"PUBLIC_BASE_URL": base})
 
@@ -61,7 +61,7 @@ def test_fc_success_and_replay(database, config, monkeypatch):
     assert json.loads(invoke()["body"])["code"] == 0
     assert post.call_count == 2
     card = post.call_args.args[1]["content"]
-    assert "fixture-title" in card and "观看次数：7" in card and "v2.oneclick.video" in card
+    assert "fixture-title" in card and "观看次数：7" in card and "fc.oneclick.video" in card
     database.watchLog.find_one.return_value = {"_id": "existing"}
     assert json.loads(invoke()["body"])["code"] == 0
     assert post.call_count == 2
