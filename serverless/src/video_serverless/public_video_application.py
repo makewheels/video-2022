@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from video_serverless.business.public_videos import PublicVideos
 from video_serverless.http import Response
 from video_serverless.ports.request_identity import RequestMetadata
-from video_serverless.request_cycle import CycleResult, RequestCycle
+from video_serverless.request_cycle import CycleResult, RequestCycle, unknown_error_response
 from video_serverless.video_responses import video_result, video_rows
 
 
@@ -41,14 +41,30 @@ def _integer(request, name, default=None, *, bits=32):
 
 
 @dataclass(frozen=True)
-class PublicVideoApplication:
+class PublicVideoList:
     videos: PublicVideos
-    cycle: RequestCycle
 
     def list_response(self, metadata: RequestMetadata) -> Response:
         page = self.videos.page(_integer(metadata, "skip"), _integer(metadata, "limit"),
                                 _string(metadata, "keyword"))
         return video_result({"list": video_rows(page.videos), "total": page.total})
+
+
+class PreviewApplication(PublicVideoList):
+    def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
+        # The ordinary cycle persists both request and exception journals.
+        if request.method != "GET" or request.path != "/video/getPublicVideoList":
+            return CycleResult(Response.text("Read-only preview", 403), "not_started")
+        try:
+            response = self.list_response(request)
+        except Exception as error:
+            response = unknown_error_response(error)
+        return CycleResult(response, "not_started")
+
+
+@dataclass(frozen=True)
+class PublicVideoApplication(PublicVideoList):
+    cycle: RequestCycle
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
         if request.path != "/video/getPublicVideoList":

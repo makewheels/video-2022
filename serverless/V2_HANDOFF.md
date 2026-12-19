@@ -2,14 +2,21 @@
 
 ## FC 首次只读联调
 
-集成 backend 发布默认向 FC 写入 `BACKEND_READ_ONLY_PREVIEW=true`。占位地址和触发器地址两次配置都生效，使用 v2 自定义域名或直接访问 FC 均受限。仅接受 true / false，非法值中止。未经过发布脚本且未设置此变量的运行时保持原行为。P1 原型、Java 和旧域名不变。
+集成 backend 发布默认向 FC 写入 `BACKEND_READ_ONLY_PREVIEW=true`。占位地址和触发器地址两次配置都生效，使用 v2 自定义域名或直接访问 FC 均受限。仅接受 true / false，非法值中止。直接启动集成运行时也默认预览，私有任务和完整后端需要显式关闭预览。P1 原型、Java 和旧域名不变。
 
 | 预览允许的显式 GET | 行为 |
 | --- | --- |
 | `/healthCheck`、`/healthz` | 返回毫秒时间戳文本或 JSON 存活状态，不初始化运行时，不能证明数据库可用 |
-| `/video/getPublicVideoList?skip=0&limit=1` | 沿用 PUBLIC 过滤、分页和计数，只读 video、cover、user，本地签封面 URL。跳过身份解析、限流、请求日志和异常日志，失败沿用通用错误响应，冒烟需检查业务 code |
+| `/video/getPublicVideoList?skip=0&limit=1` | 沿用 PUBLIC 过滤、分页和计数，只读 video、cover、user，用公开封面源和编码后的对象键生成 URL。跳过身份解析、限流、请求日志和异常日志，失败沿用通用错误响应，冒烟需检查业务 code |
 
-旧站 Host 仍返回 421。其他路径、HEAD、OPTIONS、缺失或冲突的方法和路径、混入任务或定时字段的 HTTP 事件在构建运行时前返回 403。直接事件即使未设 HTTP_ONLY 也拒绝。预览未装配 YouTube 封面回调和观看日志，发布时剔除观看开关及通知配置。建议联调使用仅有读取权限的共享库账号，应用边界不替代数据库权限。
+旧站 Host 仍返回 421。其他路径、HEAD、OPTIONS、缺失或冲突的方法和路径、混入任务或定时字段的 HTTP 事件在构建运行时前返回 403。直接事件即使未设 HTTP_ONLY 也拒绝。预览从 `backend_fc.handler` 经 `get_runtime` 进入 `PreviewApplication`，复用 `PublicVideoList.list_response`、`PublicVideos.page` 和原有响应。无需新增数据库写入、索引或迁移。
+
+两次函数配置仅下发两个固定开关（预览和 HTTP_ONLY 均为 true）及以下三项，缺少任一项会在访问 FC 前中止。
+
+- `V2_PREVIEW_MONGODB_URI` 和 `V2_PREVIEW_MONGODB_DATABASE` 必须使用独立账号，仅授权目标库 video、cover、user 查询。禁止复用旧站账号，不回退到 SPRING 或通用 Mongo 配置。程序不能从 URI 证明授权范围，上线前需核验实际权限。
+- `V2_PREVIEW_COVER_BASE_URL` 指向已有的公开 HTTPS 封面源，仅允许源地址。须确认对象键可直接访问，不要为联调开放私有桶。ZIP 只验证地址组装，不验证资源可达性。
+
+部署身份仅用于 FC 控制面。预览不装配 OSS 客户端、播放、转码、回调或飞书，也不需要相应密钥。发布环境需另行接入上述配置，本次未改工作流或云资源。ZIP 冒烟使用模拟 Mongo 验证两条健康路径、拒写、非空分页和查询错误，另以测试配置保留完整后端冒烟。线上列表冒烟要求 HTTP 200、业务码 0、数组 list 和非负整数 total。
 
 ### 关闭预览后的共享库风险
 
@@ -22,7 +29,7 @@
 
 **写入切换**须单独明确设 `BACKEND_READ_ONLY_PREVIEW=false` 后重新发布。这会恢复上述整组行为，包括封面回调。仅设置观看开关不会解除预览。确认共享库写入归属后再按下节开启观看记录和通知。当前仅做本地模拟验证，未核验线上环境变量或数据库权限。
 
-## 入口与开关
+## 非预览入口与开关
 
 - 集成发布脚本 `deploy/execute_backend_release.py` 仍指向 dev 函数和 dev OSS 桶。backend 包走 `video_serverless.backend_fc.handler` → `backend_runtime.get_runtime` → `build_from_env` → `build_backend_application` → `viewing.watch_logs`。P1 的 `fc_handler.handler` 没有这条链路。
 - 发布可显式设 `PUBLIC_BASE_URL=https://v2.oneclick.video`，同时用于播放、封面前缀和回调。未指定时沿用 FC 触发器地址。拒绝旧站基址和旧站 Host。发布固定 `BACKEND_HTTP_ONLY=true`，阻断直接恢复、扫描和计时事件。集成运行时另有下述就绪保护。
@@ -30,7 +37,7 @@
 
 ## v2 播放密钥
 
-- 仅集成 backend 发布需要 `V2_PLAYBACK_SIGNATURE_SECRET`。在受信密钥管理环境中一次性生成 32 个安全随机字节，保存为 64 位小写十六进制文本。每次发布和代码回滚都从同一条 v2 专用记录注入，禁止复用旧站或其他业务密钥。不要打印环境、函数请求体或密钥，也不要把值写入仓库或发布产物。
+- 仅非预览的集成 backend 发布需要 `V2_PLAYBACK_SIGNATURE_SECRET`。在受信密钥管理环境中一次性生成 32 个安全随机字节，保存为 64 位小写十六进制文本。每次发布和代码回滚都从同一条 v2 专用记录注入，禁止复用旧站或其他业务密钥。不要打印环境、函数请求体或密钥，也不要把值写入仓库或发布产物。
 - 发布入口在访问 FC 前校验格式，缺失、含空白或格式错误会中止。发布端不回退读取 `PLAYBACK_SIGNATURE_SECRET`。仅将专用值原样映射到 backend FC 的这个运行时变量，两次函数配置写入使用同一个值。默认隔离原型无需配置。启用前需单独确认受信发布环境已接入注入。
 - 首次接入若要保留未过期链接，由受信环境安全迁移当前独立的 v2 密钥。若无法迁移，切换新值与主动轮换一样会使旧签名失效。计划轮换时先暂停签发，等最后一批链接超过 5 分钟有效窗口，再更新密钥记录并发布，验证新链接后恢复。疑似泄露时立即更换并重新签发。当前只验单把密钥，常规发布不会延长链接有效期。
 

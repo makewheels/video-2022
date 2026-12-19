@@ -13,7 +13,7 @@ import urllib.request
 import warnings
 from functools import partial
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 # -I ignores the script directory; add only the committed tool directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -58,6 +58,53 @@ def smoke(directory: Path, flavor: str):
     print("Linux ZIP smoke passed: " + flavor)
 
 
+def preview_smoke(module):
+    config = {"V2_PREVIEW_MONGODB_URI": "mongodb://reader:fixture@localhost",
+              "V2_PREVIEW_MONGODB_DATABASE": "fixture", "V2_PREVIEW_COVER_BASE_URL": "https://covers.invalid",
+              "BACKEND_READ_ONLY_PREVIEW": "true", "BACKEND_HTTP_ONLY": "true"}
+    video = MagicMock(spec_set=["find", "count_documents"])
+    cursor = video.find.return_value.sort.return_value
+    cursor.skip.return_value.limit.return_value.__iter__.return_value = [
+        {"_id": "item", "visibility": "PUBLIC", "coverId": "cover", "uploaderId": "user"}]
+    video.count_documents.return_value = 1
+    cover = MagicMock(spec_set=["find"])
+    cover.find.return_value = [{"_id": "cover", "key": "a/b c.jpg"}]
+    user = MagicMock(spec_set=["find_one"])
+    user.find_one.return_value = None
+    db = MagicMock(spec_set=["get_collection"])
+    db.get_collection.side_effect = lambda name, **kw: {"video": video, "cover": cover, "user": user}[name]
+    runtime = importlib.import_module("video_serverless.backend_runtime")
+    with (patch.dict(os.environ, config, clear=True), patch.object(runtime, "_runtime", None),
+          patch("pymongo.MongoClient") as client):
+        client.return_value.__getitem__.return_value = db
+
+        def get(path):
+            event = {"requestContext": {"http": {"method": "GET", "path": path}},
+                     "rawQueryString": "skip=0&limit=1"}
+            return module.handler(json.dumps(event).encode(), None)
+
+        assert get("/healthCheck")["body"].startswith("ok ")
+        assert json.loads(get("/healthz")["body"]) == {"status": "ok"}
+        assert get("/heartbeat/add")["statusCode"] == 403
+        client.assert_not_called()
+        path = "/video/getPublicVideoList"
+        reply = get(path)
+        assert reply["statusCode"] == 200
+        result = json.loads(reply["body"])
+        assert result["code"] == 0 and result["data"]["total"] == 1
+        row, = result["data"]["list"]
+        assert row["id"] == "item" and row["coverUrl"] == "https://covers.invalid/a/b%20c.jpg"
+        assert client.call_args.args == (config["V2_PREVIEW_MONGODB_URI"],)
+        client.return_value.__getitem__.assert_called_once_with("fixture")
+        video.find.assert_called_once_with({"visibility": "PUBLIC"})
+        cursor.skip.assert_called_once_with(0)
+        cursor.skip.return_value.limit.assert_called_once_with(1)
+        video.count_documents.assert_called_once_with({"visibility": "PUBLIC"})
+        user.find_one.assert_called_once()
+        video.find.side_effect = RuntimeError("offline")
+        assert json.loads(get(path)["body"])["code"] == 1
+
+
 def backend_smoke():
     """Exercise cold start and the public route offline. Replace only Mongo I/O."""
     stage = "imports"
@@ -67,12 +114,15 @@ def backend_smoke():
 
         client = pymongo.MongoClient
         module = importlib.import_module("video_serverless.backend_fc")
+        stage = "read-only preview"
+        preview_smoke(module)
         base = "https://example.invalid"
         config = dict.fromkeys(("OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET", "CALLBACK_SECRET",
                                 "TRANSCODE_INVOKE_SECRET", "PLAYBACK_SIGNATURE_SECRET"), "fixture")
         config.update(dict.fromkeys(("PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL", "INTERNAL_BASE_URL",
                                      "TRANSCODE_CPU_URL", "TRANSCODE_GPU_URL"), base))
-        config.update(MONGODB_URI="mongodb://localhost:27017", MONGODB_DATABASE="fixture",
+        config.update(BACKEND_READ_ONLY_PREVIEW="false",
+                      MONGODB_URI="mongodb://localhost:27017", MONGODB_DATABASE="fixture",
                       OSS_BUCKET="fixture", OSS_ENDPOINT="oss-cn-beijing.aliyuncs.com")
         event = {"requestContext": {"http": {"method": "GET", "path": "/video/getPublicVideoList"}},
                  "rawQueryString": "skip=0&limit=1"}

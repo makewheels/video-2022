@@ -20,8 +20,10 @@ from video_serverless.raw_completion_application import RAW_COMPLETION_PATH
 
 
 @pytest.fixture
-def config():
-    return dict(MONGODB_URI="mongodb://localhost", MONGODB_DATABASE="fixture", OSS_BUCKET="fixture",
+def config(monkeypatch):
+    monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "false")
+    return dict(BACKEND_READ_ONLY_PREVIEW="false",
+                MONGODB_URI="mongodb://localhost", MONGODB_DATABASE="fixture", OSS_BUCKET="fixture",
                 OSS_ENDPOINT="https://objects.invalid", OSS_ACCESS_KEY_ID="fixture", OSS_ACCESS_KEY_SECRET="fixture",
                 CALLBACK_SECRET="fixture", PUBLIC_BASE_URL="https://backend.invalid",
                 COVER_ACCESS_BASE_URL="https://covers.invalid", TRANSCODE_CPU_URL="https://cpu.invalid",

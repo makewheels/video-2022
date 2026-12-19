@@ -80,6 +80,7 @@ def test_playback_env_accepts_complete_pair():
 
 def runtime_env():
     return {
+        "BACKEND_READ_ONLY_PREVIEW": "false",
         "MONGODB_URI": "mongodb://127.0.0.1:27017", "MONGODB_DATABASE": "video-asgi-test",
         "OSS_BUCKET": "video-2022-dev", "OSS_ENDPOINT": "oss-cn-beijing.aliyuncs.com",
         "OSS_ACCESS_KEY_ID": "fixture", "OSS_ACCESS_KEY_SECRET": "fixture",

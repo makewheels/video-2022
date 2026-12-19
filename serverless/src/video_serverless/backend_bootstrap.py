@@ -107,6 +107,15 @@ from video_serverless.viewing_bootstrap import build_viewing_application
 from video_serverless.watch_bootstrap import build_watch_application
 
 
+def build_public_videos(database_provider, urls, display_timezone):
+    def display_date(value):
+        return None if value is None else value.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S")
+
+    covers = MongoCoverUrls(database_provider, urls)
+    return PublicVideos(MongoPublicVideos(database_provider, lambda: datetime.now(UTC)),
+                        covers, MongoUserReads(database_provider), display_date)
+
+
 def build_backend_application(database_provider, urls, *, profile, local_clock, display_timezone,
                               worker, datacenter, avatar_objects=None,
                               playback_signature_secret=None, internal_base_url=None, ip_locations=None,
@@ -226,12 +235,9 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     users = build_user_application(database_provider, urls, profile=profile, local_clock=local_clock,
                                    worker=worker, datacenter=datacenter, avatar_objects=avatar_objects)
 
-    def display_date(value):
-        return None if value is None else value.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S")
-
-    covers = MongoCoverUrls(database_provider, urls)
-    videos = PublicVideos(MongoPublicVideos(database_provider, lambda: datetime.now(UTC)),
-                          covers, MongoUserReads(database_provider), display_date)
+    videos = build_public_videos(database_provider, urls, display_timezone)
+    covers = videos.covers
+    display_date = videos.display_date
     search = VideoSearch(MongoVideoSearch(database_provider, lambda: datetime.now(UTC)), videos)
     watch = None if playback_signature_secret is None else build_watch_application(
         database_provider, urls, users.cycle, signature_secret=playback_signature_secret,

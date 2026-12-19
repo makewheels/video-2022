@@ -1,7 +1,9 @@
 """Integrated backend packaging and safe rejection checks."""
 
 import io
+import subprocess
 import sys
+import tempfile
 import urllib.error
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -88,6 +90,7 @@ def test_mapped_fc_environment_builds_runtime(monkeypatch):
         "ALIYUN_OSS_VIDEO_ACCESS_KEY_ID", "ALIYUN_OSS_VIDEO_SECRET_KEY", "CALLBACK_SECRET",
         "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
     ), "fixture")
+    settings["BACKEND_READ_ONLY_PREVIEW"] = "false"
     settings[V2_KEY] = KEY
     settings.update(SPRING_MONGODB_HOST="localhost", ALIYUN_CF_TRANSCODE_CPU_URL=release.PLACEHOLDER,
                     ALIYUN_CF_TRANSCODE_GPU_URL=release.PLACEHOLDER)
@@ -110,6 +113,7 @@ def backend_release(monkeypatch):
         "ALIYUN_OSS_VIDEO_SECRET_KEY", "CALLBACK_SECRET", "ALIYUN_CF_TRANSCODE_CPU_URL",
         "ALIYUN_CF_TRANSCODE_GPU_URL", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
     ), "fixture")
+    env["BACKEND_READ_ONLY_PREVIEW"] = "false"
     env["PLAYBACK_SIGNATURE_SECRET"] = "cd" * 32
 
     def build_fixture(repo, directory, flavor):
@@ -152,7 +156,7 @@ def test_v2_releases_preserve_playback_until_rotation(backend_release, capsys):
     calls = release.Functions.return_value.call.call_args_list
     bodies = [call.kwargs["body"] for call in calls if call.args[0] in {"create_function", "update_function"}]
     environments = [body["environmentVariables"] for body in bodies]
-    assert all(env["BACKEND_READ_ONLY_PREVIEW"] == "true" for env in environments)
+    assert all(env["BACKEND_READ_ONLY_PREVIEW"] == "false" for env in environments)
     keys = [env["PLAYBACK_SIGNATURE_SECRET"] for env in environments]
     assert keys == [KEY] * 4 + [rotated] * 2
     assert all(V2_KEY not in env for env in environments)
@@ -164,3 +168,57 @@ def test_v2_releases_preserve_playback_until_rotation(backend_release, capsys):
     captured = capsys.readouterr()
     for secret in (KEY, rotated, backend_release["PLAYBACK_SIGNATURE_SECRET"]):
         assert secret not in captured.out + captured.err
+
+
+def test_preview_execute_only_needs_reader_and_deployer(backend_release):
+    backend_release.clear()
+    backend_release.update(FC_DEPLOY_AK_ID="id", FC_DEPLOY_AK_SECRET="fixture",
+                           V2_PREVIEW_MONGODB_URI="mongodb://reader:fixture@localhost",
+                           V2_PREVIEW_MONGODB_DATABASE="fixture", V2_PREVIEW_COVER_BASE_URL="https://covers.invalid")
+    release.execute()
+    environments = [call.kwargs["body"]["environmentVariables"]
+                    for call in release.Functions.return_value.call.call_args_list
+                    if call.args[0] in {"create_function", "update_function"}]
+    assert environments == [release.runtime_env(backend_release, release.PLACEHOLDER)] * 2
+
+
+def test_preview_zip_cold_start():
+    from release_support import canonical_zip
+
+    source = ROOT / "src"
+    payload = {str(path.relative_to(source)): path.read_bytes()
+               for path in (source / "video_serverless").rglob("*.py")}
+    # Load the working tree package from the archive, using installed host dependencies.
+    script = """
+import sys
+sys.path[:0] = sys.argv[1:]
+from video_serverless import backend_fc
+from smoke_release import preview_smoke
+assert backend_fc.__file__.startswith(sys.argv[1] + "/")
+preview_smoke(backend_fc)
+"""
+    root = Path(tempfile.gettempdir()).resolve()
+    with tempfile.TemporaryDirectory(dir=root, prefix="preview-zip-") as task:
+        directory = Path(task).resolve()
+        assert directory.parent == root and directory.name.startswith("preview-zip-")
+        archive = directory / "payload.zip"
+        canonical_zip(payload, archive)
+        subprocess.run([sys.executable, "-I", "-B", "-c", script, str(archive), str(ROOT / "release")],
+                       check=True, cwd=directory, env={"TMPDIR": str(root)})
+
+
+def test_preview_missing_reader_never_uses_legacy(backend_release):
+    backend_release.pop("BACKEND_READ_ONLY_PREVIEW")
+    backend_release[V2_KEY] = KEY
+    with pytest.raises(release.DeploymentError, match="V2_PREVIEW_MONGODB_URI"):
+        release.execute()
+    release.Functions.assert_not_called()
+
+
+def test_smoke_rejects_code_without_page(monkeypatch):
+    response = MagicMock(status=200)
+    response.read.return_value = b'{"code":0}'
+    monkeypatch.setattr(release.urllib.request, "urlopen", MagicMock(return_value=response))
+    response.__enter__.return_value = response
+    with pytest.raises(release.DeploymentError):
+        release.smoke("https://example.invalid")

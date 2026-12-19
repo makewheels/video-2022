@@ -6,7 +6,7 @@ import secrets
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from threading import Lock
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 
@@ -24,7 +24,7 @@ from video_serverless.adapters.mongo_task_inbox import MongoRawDelivery, MongoTa
 from video_serverless.adapters.oss_output_registration import OssOutputRegistration
 from video_serverless.adapters.oss_raw_objects import OssRawObjects
 from video_serverless.backend_application import BackendApplication
-from video_serverless.backend_bootstrap import build_backend_application
+from video_serverless.backend_bootstrap import build_backend_application, build_public_videos
 from video_serverless.business.cloud_task_callback import CloudTaskCallback
 from video_serverless.business.cloud_task_submission import CPU, GPU, CloudTaskSubmission
 from video_serverless.business.raw_file_completion import RawFileCompletion
@@ -33,6 +33,7 @@ from video_serverless.business.youtube_covers import YoutubeCoverCompletion
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH, CloudTaskCallbackApplication
 from video_serverless.local_output_bootstrap import build_local_scan_application
 from video_serverless.local_scan_application import LocalScanApplication
+from video_serverless.public_video_application import PreviewApplication
 from video_serverless.recovery_application import RecoveryApplication
 from video_serverless.upload_bootstrap import build_upload_identifiers
 
@@ -65,7 +66,7 @@ def _playlist(url):
 
 @dataclass(frozen=True)
 class BackendRuntime:
-    application: BackendApplication
+    application: BackendApplication | PreviewApplication
     raw: RecoveryApplication | None
     submissions: CloudTaskSubmission | None
     local_scan: LocalScanApplication | None
@@ -129,10 +130,36 @@ def _playback_env(environ):
 
 
 def preview_enabled(environ):
-    value = environ.get("BACKEND_READ_ONLY_PREVIEW", "false").lower()
+    value = environ.get("BACKEND_READ_ONLY_PREVIEW", "true").lower()
     if value not in {"true", "false"}:
         raise ValueError("Expected true or false for BACKEND_READ_ONLY_PREVIEW")
     return value == "true"
+
+
+@dataclass(frozen=True)
+class PublicCoverUrls:
+    origin: str
+
+    def sign(self, key, validity_seconds):
+        if not key or any(part in {".", ".."} for part in key.split("/")):
+            raise ValueError("Invalid cover key")
+        return self.origin + "/" + quote(key, safe="/")
+
+
+def _preview_runtime(environ):
+    keys = ("V2_PREVIEW_MONGODB_URI", "V2_PREVIEW_MONGODB_DATABASE", "V2_PREVIEW_COVER_BASE_URL")
+    missing = [key for key in keys if not environ.get(key, "").strip()]
+    if missing:
+        raise ValueError("Missing preview configuration: " + ", ".join(missing))
+    uri, database, origin = (environ[key] for key in keys)
+    parsed = urlsplit(origin)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.path not in {"", "/"} or parsed.query or parsed.fragment
+            or parsed.hostname.rstrip(".") in {"oneclick.video", "www.oneclick.video"}):
+        raise ValueError("Invalid preview cover origin")
+    db = MongoPublicVideoProbe(uri, database).database
+    videos = build_public_videos(db, PublicCoverUrls(origin.rstrip("/")), ZoneInfo("Asia/Shanghai"))
+    return BackendRuntime(PreviewApplication(videos), None, None, None, None, "")
 
 
 def build_from_env(environ, *, paid_task_lookup=None):
@@ -142,6 +169,10 @@ def build_from_env(environ, *, paid_task_lookup=None):
 def _build_runtime(environ, *, on_ready, paid_task_lookup=None):
     if on_ready is not None and not callable(on_ready):
         raise ValueError("Expected a callable video ready handler")
+    if preview_enabled(environ):
+        if on_ready is not None:
+            raise ValueError("Preview cannot run video tasks")
+        return _preview_runtime(environ)
     required = ("MONGODB_URI", "MONGODB_DATABASE", "OSS_BUCKET", "OSS_ENDPOINT", "OSS_ACCESS_KEY_ID",
                 "OSS_ACCESS_KEY_SECRET", "CALLBACK_SECRET", "PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL",
                 "TRANSCODE_CPU_URL", "TRANSCODE_GPU_URL", "TRANSCODE_INVOKE_SECRET")
@@ -169,9 +200,6 @@ def _build_runtime(environ, *, on_ready, paid_task_lookup=None):
     if on_ready is None and (environ.get("ENABLE_VIDEO_READY", "false").lower() != "false"
                              or any(flags[key] for key in task_flags)):
         raise ValueError("Video tasks require isolated ownership, IA storage and durable ready delivery")
-    preview = preview_enabled(environ)
-    if preview and on_ready is not None:
-        raise ValueError("Preview cannot run video tasks")
     zone = ZoneInfo(environ.get("BACKEND_TIMEZONE", "Asia/Shanghai"))
 
     def clock():
@@ -201,10 +229,7 @@ def _build_runtime(environ, *, on_ready, paid_task_lookup=None):
     datacenter = int(environ.get("SNOWFLAKE_DATACENTER", "0"))
     if not (0 <= worker <= 31 and 0 <= datacenter <= 31):
         raise ValueError("Snowflake worker and datacenter must be between 0 and 31")
-    if preview:
-        callback = queue = raw_worker = None
-        flags.pop("youtube_raw_handoff")
-    elif on_ready is None:
+    if on_ready is None:
         # Keep the independent cover callback without constructing shared task stores.
         objects = OssOutputRegistration(bucket, _playlist, logging.getLogger(__name__).warning)
         covers = YoutubeCoverCompletion(MongoLocalCovers(db), objects, clock)
@@ -234,7 +259,7 @@ def _build_runtime(environ, *, on_ready, paid_task_lookup=None):
                                        tasks=submissions, clock=clock,
                                        youtube_raw_handoff=flags.pop("youtube_raw_handoff"))
     rate_limits = MongoRateLimitStore(database_provider=db) if flags.pop("openapi_rate_limit") else None
-    watch_enabled = flags.pop("watch_log") and not preview
+    watch_enabled = flags.pop("watch_log")
     notify_enabled = flags.pop("feishu_watch_notify")
     notifier = configured_notifier(environ, base) if watch_enabled and notify_enabled else None
     app = build_backend_application(db, SignedUrls(bucket), profile="prod", local_clock=local_clock,
@@ -246,8 +271,6 @@ def _build_runtime(environ, *, on_ready, paid_task_lookup=None):
                                     raw_completion_queue=queue, cloud_callback=callback,
                                     task_event_worker=raw_worker, rate_limits=rate_limits,
                                     paid_task_lookup=paid_task_lookup, **flags)
-    if preview:
-        app = replace(app, read_only_preview=True)
     if on_ready is None:
         return BackendRuntime(app, None, None, None, None, base)
     submissions = app.cloud_callback.submissions

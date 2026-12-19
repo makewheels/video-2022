@@ -37,6 +37,7 @@ def composed(request, monkeypatch):
         return
 
     runtime = SimpleNamespace(application=application, base_url=base_url)
+    monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "false")
     monkeypatch.setattr(backend_fc, "get_runtime", lambda: runtime)
 
     def send(path, *, query="", headers=None, method="GET"):

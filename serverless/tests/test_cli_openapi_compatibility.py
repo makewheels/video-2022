@@ -46,6 +46,7 @@ def build_composed(adapter, monkeypatch, stack, **options):
         client = stack.enter_context(TestClient(create_user_asgi(app), base_url=base_url))
     else:
         runtime = SimpleNamespace(application=app, base_url=base_url)
+        monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "false")
         monkeypatch.setattr(backend_fc, "get_runtime", lambda: runtime)
 
     def send(path, *, method="GET", query=(), form=None, headers=None):

@@ -73,7 +73,7 @@ def release_options(settings):
     if value not in {"true", "false"}:
         raise DeploymentError("Expected true or false for " + key)
     if value == "true":
-        settings = {"PUBLIC_BASE_URL": settings.get("PUBLIC_BASE_URL", "")}
+        return {key: value}
     return {key: value, **watch_options(settings)}
 
 
@@ -93,8 +93,23 @@ def playback_secret(settings):
     return secret
 
 
+PREVIEW_KEYS = ("V2_PREVIEW_MONGODB_URI", "V2_PREVIEW_MONGODB_DATABASE", "V2_PREVIEW_COVER_BASE_URL")
+
+
+def preview_settings(settings):
+    missing = [key for key in PREVIEW_KEYS if not settings.get(key, "").strip()]
+    if missing:
+        raise DeploymentError("Missing preview configuration: " + ", ".join(missing))
+    result = {key: settings[key] for key in PREVIEW_KEYS}
+    result["V2_PREVIEW_COVER_BASE_URL"] = checked_origin(result["V2_PREVIEW_COVER_BASE_URL"])
+    return result
+
+
 def runtime_env(settings, base):
     options = release_options(settings)
+    if options["BACKEND_READ_ONLY_PREVIEW"] == "true":
+        checked_origin(base)
+        return {**preview_settings(settings), **options, "BACKEND_HTTP_ONLY": "true"}
     base = checked_origin(options.pop("PUBLIC_BASE_URL", base))
     return {
         "MONGODB_URI": mongo_uri(settings), "MONGODB_DATABASE": settings["SPRING_MONGODB_DATABASE"],
@@ -170,25 +185,31 @@ def smoke(url):
     except ValueError:
         raise DeploymentError("Backend smoke invalid JSON") from None
     code = result.get("code") if isinstance(result, dict) else None
-    if status != 200 or type(code) is not int or code != 0:
+    page = result.get("data") if isinstance(result, dict) else None
+    if (status != 200 or type(code) is not int or code != 0 or not isinstance(page, dict)
+            or not isinstance(page.get("list"), list) or type(page.get("total")) is not int
+            or page["total"] < 0):
         raise DeploymentError("Backend smoke response rejected")
     return status
 
 
 def execute():
-    secret = playback_secret(os.environ)
+    settings = release_options(os.environ)
+    if settings["BACKEND_READ_ONLY_PREVIEW"] == "true":
+        settings.update(preview_settings(os.environ))
+    else:
+        settings["V2_PLAYBACK_SIGNATURE_SECRET"] = playback_secret(os.environ)
+        settings.update(required_env(
+            "SPRING_MONGODB_HOST", "SPRING_MONGODB_DATABASE", "SPRING_MONGODB_USERNAME",
+            "SPRING_MONGODB_PASSWORD", "ALIYUN_OSS_VIDEO_ACCESS_KEY_ID", "ALIYUN_OSS_VIDEO_SECRET_KEY",
+            "CALLBACK_SECRET", "ALIYUN_CF_TRANSCODE_CPU_URL", "ALIYUN_CF_TRANSCODE_GPU_URL",
+            "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
+        ))
     repo = Path(__file__).resolve().parents[2]
     commit = actions_commit(repo)
     required_ci(commit)
-    settings = required_env(
-        "FC_DEPLOY_AK_ID", "FC_DEPLOY_AK_SECRET", "SPRING_MONGODB_HOST", "SPRING_MONGODB_DATABASE",
-        "SPRING_MONGODB_USERNAME", "SPRING_MONGODB_PASSWORD", "ALIYUN_OSS_VIDEO_ACCESS_KEY_ID",
-        "ALIYUN_OSS_VIDEO_SECRET_KEY", "CALLBACK_SECRET", "ALIYUN_CF_TRANSCODE_CPU_URL",
-        "ALIYUN_CF_TRANSCODE_GPU_URL", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
-    )
-    settings["V2_PLAYBACK_SIGNATURE_SECRET"] = secret
-    settings.update(release_options(os.environ))
-    functions = Functions(settings["FC_DEPLOY_AK_ID"], settings["FC_DEPLOY_AK_SECRET"])
+    deploy = required_env("FC_DEPLOY_AK_ID", "FC_DEPLOY_AK_SECRET")
+    functions = Functions(deploy["FC_DEPLOY_AK_ID"], deploy["FC_DEPLOY_AK_SECRET"])
     root = Path(tempfile.gettempdir()).resolve()
     with tempfile.TemporaryDirectory(prefix="video-backend-release-", dir=root) as name:
         task = Path(name).resolve()

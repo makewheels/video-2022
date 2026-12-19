@@ -245,6 +245,7 @@ def test_opt_in_wires_targeted_recovery_and_private_requeue(deadlines, monkeypat
                    raw_completion_queue=queue, task_event_worker=SimpleNamespace(process=Mock()), task_events=True)
     assert build_backend_application(database, object(), **options).task_deadlines is None
     app = build_backend_application(database, object(), task_deadlines=True, **options)
+    monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "false")
     monkeypatch.setattr(backend_fc, "get_runtime", lambda: SimpleNamespace(application=app))
     deadlines.store.processing(attempts=2)
     result = backend_fc.handler({"action": "recover", "taskId": TASK_ID}, None)

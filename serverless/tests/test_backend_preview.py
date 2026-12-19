@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from test_backend_runtime import config as config
-from test_fc_watch_notify import KEYS, OPTIONS, release
+from test_fc_watch_notify import OPTIONS, release
 
 from video_serverless import backend_fc, backend_runtime
 from video_serverless.business.youtube_covers import YOUTUBE_COVER_CALLBACK_PATH
@@ -11,27 +11,27 @@ from video_serverless.ports.request_identity import RequestMetadata
 
 FLAG = "BACKEND_READ_ONLY_PREVIEW"
 LIST = "/video/getPublicVideoList"
+READ = {"V2_PREVIEW_MONGODB_URI": "mongodb://reader:fixture@localhost",
+        "V2_PREVIEW_MONGODB_DATABASE": "fixture", "V2_PREVIEW_COVER_BASE_URL": "https://covers.invalid"}
 
 
-def test_release_preview_default():
-    settings = dict.fromkeys((
-        "SPRING_MONGODB_DATABASE", "SPRING_MONGODB_USERNAME", "SPRING_MONGODB_PASSWORD",
-        "SPRING_MONGODB_HOST", "ALIYUN_OSS_VIDEO_ACCESS_KEY_ID", "ALIYUN_OSS_VIDEO_SECRET_KEY",
-        "CALLBACK_SECRET", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
-        "ALIYUN_CF_TRANSCODE_CPU_URL", "ALIYUN_CF_TRANSCODE_GPU_URL",
-    ), "fixture") | {"V2_PLAYBACK_SIGNATURE_SECRET": "ab" * 32}
+def test_release_preview_default(config):
     for base in (release.PLACEHOLDER, "https://trigger.invalid"):
-        for options in ({}, OPTIONS):
-            env = release.runtime_env(settings | options, base)
-            assert env[FLAG] == "true"
-            assert not env.keys() & {*KEYS, "ENABLE_WATCH_LOG", "ENABLE_FEISHU_WATCH_NOTIFY"}
+        for options in ({}, OPTIONS | config | {FLAG: "true"}):
+            env = release.runtime_env(READ | options, base)
+            assert env == READ | {FLAG: "true", "BACKEND_HTTP_ONLY": "true"}
+    for key in READ:
+        with pytest.raises(release.DeploymentError):
+            release.runtime_env(config | READ | {FLAG: "true", key: " "}, release.PLACEHOLDER)
+        with pytest.raises(ValueError):
+            backend_runtime.build_from_env(config | READ | {FLAG: "true", key: ""})
     with pytest.raises(release.DeploymentError):
-        release.runtime_env(settings | {FLAG: "no"}, release.PLACEHOLDER)
+        release.runtime_env(READ | {FLAG: "no"}, release.PLACEHOLDER)
 
 
 @pytest.fixture
-def preview(monkeypatch):
-    monkeypatch.setenv(FLAG, "true")
+def preview(monkeypatch, config):
+    monkeypatch.delenv(FLAG, raising=False)
     runtime = MagicMock()
     monkeypatch.setattr(backend_fc, "get_runtime", runtime)
     return runtime
@@ -72,23 +72,18 @@ def test_public_list_without_journals(preview, config, monkeypatch):
     user.find_one.return_value = None
     collections = {"video": video, "cover": cover, "user": user}
     db.get_collection.side_effect = lambda name, **kwargs: collections[name]
-    bucket = MagicMock(spec_set=["sign_url"])
-    bucket.sign_url.return_value = "https://fixture.invalid/key"
     monkeypatch.setattr(backend_runtime.MongoPublicVideoProbe, "database", lambda self: db)
-    monkeypatch.setattr(backend_runtime, "_bucket", lambda env: bucket)
-    runtime = backend_runtime.build_from_env(config | OPTIONS | {FLAG: "true"})
+    monkeypatch.setattr(backend_runtime, "_bucket", lambda env: pytest.fail("OSS"))
+    runtime = backend_runtime.build_from_env(config | OPTIONS | READ | {FLAG: "true"})
     preview.return_value = runtime
     app = runtime.application
-    assert app.viewing.watch_logs is app.cloud_callback is None
-    assert YOUTUBE_COVER_CALLBACK_PATH not in app.routing.methods
     assert app.dispatch(RequestMetadata("GET", "/heartbeat/add", "", "")).response.status == 403
     db.get_collection.assert_not_called()
     event = {"requestContext": {"http": {"method": "GET", "path": LIST}}, "rawQueryString": "skip=0&limit=1"}
     data = json.loads(backend_fc.handler(event, None)["body"])["data"]
-    assert data["total"] == 1 and data["list"][0]["coverUrl"] == bucket.sign_url.return_value
+    assert data["total"] == 1 and data["list"][0]["coverUrl"] == "https://covers.invalid/key"
     video.find.assert_called_once_with({"visibility": "PUBLIC"})
     video.count_documents.assert_called_once_with({"visibility": "PUBLIC"})
-    bucket.sign_url.assert_called_once_with("GET", "key", 7200, slash_safe=True)
     video.find.side_effect = RuntimeError("fixture")
     assert json.loads(backend_fc.handler(event, None)["body"])["code"] == 1
     assert {call.args[0] for call in db.get_collection.call_args_list} == collections.keys()
@@ -107,3 +102,13 @@ def test_invalid_runtime_flag_fails_closed(preview, monkeypatch):
     with pytest.raises(ValueError, match=FLAG):
         backend_fc.handler({"method": "GET", "path": LIST}, None)
     preview.assert_not_called()
+
+
+@pytest.mark.parametrize("origin", ["http://covers.invalid", "https://oneclick.video",
+                                    "https://user@covers.invalid", "https://covers.invalid/?token=fixture"])
+def test_preview_rejects_unsafe_cover_origin(origin):
+    settings = READ | {"V2_PREVIEW_COVER_BASE_URL": origin}
+    with pytest.raises(release.DeploymentError):
+        release.runtime_env(settings, release.PLACEHOLDER)
+    with pytest.raises(ValueError):
+        backend_runtime.build_from_env(settings)

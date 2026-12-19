@@ -188,6 +188,7 @@ def test_overlapping_reaction_requests_only_count_the_applied_change(monkeypatch
     db.video.update_one.side_effect = increment
     request = {"params": {"videoId": video["_id"]}, "headers": HEADERS}
     contender = SimpleNamespace(application=backend(lambda: db), base_url="https://fixture.example")
+    monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "false")
     monkeypatch.setattr(backend_fc, "get_runtime", lambda: contender)
     with TestClient(create_user_asgi(backend(lambda: db))) as first_client:
         def read_then_interleave(query):
