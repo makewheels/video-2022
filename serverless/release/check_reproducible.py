@@ -1,5 +1,6 @@
-"""Build both flavors twice and smoke only the extracted release bytes."""
+"""Build selected flavors twice and smoke only the extracted release bytes."""
 
+import argparse
 import json
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from release_support import ENTRYPOINTS, ReleaseError, clean_head
 from verify_release import verify
 
 
-def check(repo: Path):
+def check(repo: Path, flavors=ENTRYPOINTS):
     repo = repo.resolve()
     commit = clean_head(repo)
     root = Path(tempfile.gettempdir()).resolve()
@@ -19,7 +20,7 @@ def check(repo: Path):
         task = Path(name).resolve()
         assert task.parent == root and task.name.startswith("video-release-ci-")
         results = []
-        for flavor in ENTRYPOINTS:
+        for flavor in flavors:
             first, second = task / (flavor + "-first"), task / (flavor + "-second")
             manifests = [build(repo, directory, flavor) for directory in [first, second]]
             if manifests[0]["archive"]["sha256"] != manifests[1]["archive"]["sha256"]:
@@ -37,4 +38,7 @@ def check(repo: Path):
 
 
 if __name__ == "__main__":
-    check(Path(__file__).resolve().parents[2])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--flavor", choices=ENTRYPOINTS)
+    selected = parser.parse_args().flavor
+    check(Path(__file__).resolve().parents[2], [selected] if selected else ENTRYPOINTS)

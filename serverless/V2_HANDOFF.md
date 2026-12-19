@@ -9,6 +9,15 @@
 - 列表复用 PreviewApplication，仅使用 `V2_PREVIEW_MONGODB_URI`、`V2_PREVIEW_MONGODB_DATABASE`、`V2_PREVIEW_COVER_BASE_URL`。缺项即失败，无通用库回退。独立账号仅需目标库 video、cover、user 查询权限，封面使用公开 HTTPS 源。代码无法验证实际账号权限。
 - 本次仅本地模拟事件和数据库。在 serverless 目录运行 `uv run --offline --no-sync python -m pytest tests/test_scf_preview.py tests/test_backend_scf.py`。未验证云端触发器、数据库权限或域名，未部署或切流。
 
+### SCF Event ZIP 与离线验收（2026-12-20）
+
+以下命令均在 `serverless/` 执行。只选择 `scf`，不运行旧发布脚本。
+
+- 正式双构建用 `python -B release/check_reproducible.py --flavor scf`。要求包含本次修改的干净 Git 提交、Linux x86_64、CPython 3.12.12、uv 0.12.2。取 Git 白名单中的 `src/index.py` 放到 ZIP 根目录，同级放 `video_serverless/`，入口为 `index.main_handler`。复用 uv.lock 和 backend 依赖组，不含 deployment 组。构建需要获取锁定依赖。两次构建比较 SHA-256，分别核对清单、依赖和 Git 源码，解包冒烟后清理。
+- 对已有可信候选目录（含 `payload.zip`）可单独离线执行 `python -I -S -B release/smoke_release.py --directory "$candidate" --flavor scf`。先用 `verify_release.py` 核对外部可信提交和摘要。冒烟检查解包路径、PyMongo、DNS、BSON 和 PyMongo 原生扩展、OSS SDK 和 AES。进程阻断网络连接，显式开启只读预览，仅模拟 Mongo。以目标 Host 验证两条健康路径和拒写不建库连接，验证非空 PUBLIC 分页、封面编码与查询失败业务码。预览开关仅在测试进程生效，正式运行仍须显式配置。
+- 本机回归用 `python -B -m pytest -p no:cacheprovider tests/test_scf_release.py tests/test_release.py tests/test_backend_release.py tests/test_scf_preview.py tests/test_backend_scf.py`，需已有 dev、web 和 backend 依赖。macOS arm64 / Python 3.14.4 使用工作树源码和本机依赖，两次按相反输入顺序生成的 ZIP 摘要一致，隔离解包通过，移除入口或 DNS 模块时失败。离线回归 1304 通过、1440 跳过，另排除 12 个需监听本地端口的用例（沙箱禁止绑定，临时 mongod 也不可用）。Ruff 通过。
+- **未实测 Linux Python 3.12 双构建和原生依赖兼容性**，没有可部署产物。未访问真实库、云函数、触发器或域名，未部署。
+
 ## 历史记录（以下全部为旧方案）
 
 ### FC 首次只读联调

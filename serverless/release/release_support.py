@@ -18,14 +18,18 @@ WHEEL_PLATFORM = "x86_64-manylinux_2_28"
 COMPONENT = "video-serverless-api"
 REPOSITORY = "makewheels/video-2022"
 PREFIX = "serverless/src/video_serverless/"
-TOOLS = ("release_support.py", "build_release.py", "verify_release.py", "smoke_release.py", "check_reproducible.py")
-ENTRYPOINTS = {"handler": "video_serverless.fc_handler.handler", "web": "video_serverless.web:app",
+SCF_INDEX = "serverless/src/index.py"
+TOOLS = ("preview_smoke.py", "release_support.py", "build_release.py",
+         "verify_release.py", "smoke_release.py", "check_reproducible.py")
+ENTRYPOINTS = {"scf": "index.main_handler",
+               "handler": "video_serverless.fc_handler.handler", "web": "video_serverless.web:app",
                "backend": "video_serverless.backend_fc.handler"}
 EXCLUDED = {
     "handler": {"web.py", "adapters/asgi.py", "benchmark.py", "startup.py"},
     "web": {"fc_handler.py", "adapters/fc.py", "benchmark.py", "startup.py"},
     "backend": {"web.py", "adapters/asgi.py", "benchmark.py", "startup.py"},
 }
+EXCLUDED["scf"] = EXCLUDED["backend"]
 MAX_SIZE = 256 * 1024 * 1024
 
 
@@ -72,9 +76,13 @@ def source_inputs(repo: Path, commit: str, flavor: str) -> dict[str, bytes]:
     if flavor not in ENTRYPOINTS or not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ReleaseError("Invalid flavor or full commit")
     paths = ["serverless/pyproject.toml", "serverless/uv.lock", PREFIX, "serverless/release/"]
+    if flavor == "scf":
+        paths.append(SCF_INDEX)
     entries = git(repo, "ls-tree", "-r", "-z", commit, "--", *paths).split(b"\0")
     inputs = {}
     required = {"serverless/pyproject.toml", "serverless/uv.lock"}
+    if flavor == "scf":
+        required.add(SCF_INDEX)
     required.update("serverless/release/" + name for name in TOOLS)
     for entry in filter(None, entries):
         meta, raw_path = entry.split(b"\t", 1)
@@ -97,8 +105,11 @@ def source_inputs(repo: Path, commit: str, flavor: str) -> dict[str, bytes]:
 
 
 def source_payload(inputs: dict[str, bytes]) -> dict[str, bytes]:
-    return {"video_serverless/" + name.removeprefix(PREFIX): data
-            for name, data in inputs.items() if name.startswith(PREFIX)}
+    payload = {"video_serverless/" + name.removeprefix(PREFIX): data
+               for name, data in inputs.items() if name.startswith(PREFIX)}
+    if SCF_INDEX in inputs:
+        payload["index.py"] = inputs[SCF_INDEX]
+    return payload
 
 
 def canonical_zip(payload: dict[str, bytes], output: Path):

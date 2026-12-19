@@ -17,7 +17,8 @@ import smoke_release  # noqa: E402
 from build_release import build  # noqa: E402
 
 
-def test_backend_export_contains_runtime_only(monkeypatch, tmp_path):
+@pytest.mark.parametrize("flavor", ["backend", "scf"])
+def test_backend_export_contains_runtime_only(monkeypatch, tmp_path, flavor):
     import build_release as builder
 
     monkeypatch.setattr(builder, "check_host", lambda: None)
@@ -37,7 +38,7 @@ def test_backend_export_contains_runtime_only(monkeypatch, tmp_path):
 
     monkeypatch.setattr(builder, "dependency_payload", stop)
     with pytest.raises(StopBuild):
-        build(ROOT.parent, tmp_path / "output", "backend")
+        build(ROOT.parent, tmp_path / "output", flavor)
     export, install = commands
     assert "backend" in export and "deployment" not in export
     assert "--require-hashes" in install and ":all:" in install

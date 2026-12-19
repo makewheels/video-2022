@@ -58,7 +58,7 @@ def dependency_payload(stage: Path) -> dict[str, bytes]:
         if path.suffix in {".pyd", ".dll", ".dylib", ".pth"}:
             raise ReleaseError("Unexpected native or path-injection dependency file")
         payload[relative.as_posix()] = path.read_bytes()
-    if any(name.startswith("video_serverless/") for name in payload):
+    if "index.py" in payload or any(name.startswith("video_serverless/") for name in payload):
         raise ReleaseError("A dependency cannot replace application source")
     return payload
 
@@ -91,7 +91,7 @@ def build(repo: Path, output: Path, flavor: str) -> dict:
                    "--no-dev", "--no-default-groups", "--no-emit-project", "--no-header", "--no-annotate",
                    "--format", "requirements.txt", "--output-file", str(requirements)]
         source_options = []
-        if flavor == "backend":
+        if flavor in {"backend", "scf"}:
             command += ["--group", "backend"]
             # Only these two locked distributions lack Linux wheels. Keep hash checks for both.
             source_options = ["--no-binary", "oss2", "--no-binary", "crcmod"]

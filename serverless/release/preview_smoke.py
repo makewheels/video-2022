@@ -1,0 +1,66 @@
+"""Offline preview probes shared by both event formats."""
+
+import importlib
+import json
+import os
+from unittest.mock import MagicMock, patch
+
+
+def preview_smoke(module, *, scf=False):
+    config = {"V2_PREVIEW_MONGODB_URI": "mongodb://reader:fixture@localhost",
+              "V2_PREVIEW_MONGODB_DATABASE": "fixture", "V2_PREVIEW_COVER_BASE_URL": "https://covers.invalid",
+              "BACKEND_READ_ONLY_PREVIEW": "true", "BACKEND_HTTP_ONLY": "true"}
+    if scf:
+        config.pop("BACKEND_HTTP_ONLY")
+    video = MagicMock(spec_set=["find", "count_documents"])
+    cursor = video.find.return_value.sort.return_value
+    cursor.skip.return_value.limit.return_value.__iter__.return_value = [
+        {"_id": "item", "visibility": "PUBLIC", "coverId": "cover", "uploaderId": "user"}]
+    video.count_documents.return_value = 1
+    cover = MagicMock(spec_set=["find"])
+    cover.find.return_value = [{"_id": "cover", "key": "a/b c.jpg"}]
+    user = MagicMock(spec_set=["find_one"])
+    user.find_one.return_value = None
+    db = MagicMock(spec_set=["get_collection"])
+    db.get_collection.side_effect = lambda name, **kw: {"video": video, "cover": cover, "user": user}[name]
+    runtime = importlib.import_module("video_serverless.backend_runtime")
+    with (patch.dict(os.environ, config, clear=True), patch.object(runtime, "_runtime", None),
+          patch("pymongo.MongoClient") as client):
+        client.return_value.__getitem__.return_value = db
+
+        def get(path, method="GET"):
+            if scf:
+                event = {"httpMethod": method, "path": path, "headers": {"Host": "serverless.oneclick.video"},
+                         "queryString": {"skip": "0", "limit": "1"}}
+                reply = module.main_handler(event, None)
+                assert reply["isBase64Encoded"] is False
+                return reply
+            event = {"requestContext": {"http": {"method": "GET", "path": path}},
+                     "rawQueryString": "skip=0&limit=1"}
+            return module.handler(json.dumps(event).encode(), None)
+
+        health = get("/healthCheck")
+        assert health["statusCode"] == 200 and health["body"].startswith("ok ")
+        alive = get("/healthz")
+        assert alive["statusCode"] == 200 and json.loads(alive["body"]) == {"status": "ok"}
+        if scf:
+            assert get("/video/getPublicVideoList", "POST")["statusCode"] == 403
+            assert module.main_handler({"Records": []}, None)["statusCode"] == 403
+        assert get("/heartbeat/add")["statusCode"] == 403
+        client.assert_not_called()
+        path = "/video/getPublicVideoList"
+        reply = get(path)
+        assert reply["statusCode"] == 200
+        result = json.loads(reply["body"])
+        assert result["code"] == 0 and result["data"]["total"] == 1
+        row, = result["data"]["list"]
+        assert row["id"] == "item" and row["coverUrl"] == "https://covers.invalid/a/b%20c.jpg"
+        assert client.call_args.args == (config["V2_PREVIEW_MONGODB_URI"],)
+        client.return_value.__getitem__.assert_called_once_with("fixture")
+        video.find.assert_called_once_with({"visibility": "PUBLIC"})
+        cursor.skip.assert_called_once_with(0)
+        cursor.skip.return_value.limit.assert_called_once_with(1)
+        video.count_documents.assert_called_once_with({"visibility": "PUBLIC"})
+        user.find_one.assert_called_once()
+        video.find.side_effect = RuntimeError("offline")
+        assert json.loads(get(path)["body"])["code"] == 1

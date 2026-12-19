@@ -1,4 +1,4 @@
-"""Linux candidate smoke test; a local runtime check, not an FC deployment."""
+"""Exercise unpacked release candidates locally."""
 
 import argparse
 import importlib
@@ -13,11 +13,12 @@ import urllib.request
 import warnings
 from functools import partial
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 # -I ignores the script directory; add only the committed tool directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release_support import read_zip  # noqa: E402
+from preview_smoke import preview_smoke  # noqa: E402
+from release_support import ENTRYPOINTS, read_zip  # noqa: E402
 
 
 def smoke(directory: Path, flavor: str):
@@ -41,6 +42,8 @@ def smoke(directory: Path, flavor: str):
             reply = handler({"rawPath": "/_prototype/empty",
                              "headers": {"X-Prototype-Token": "isolated-build-probe"}}, None)
             assert json.loads(reply["body"]) == {"ok": True}
+        elif flavor == "scf":
+            scf_smoke(task)
         elif flavor == "backend":
             try:
                 with warnings.catch_warnings():
@@ -55,54 +58,27 @@ def smoke(directory: Path, flavor: str):
         importlib.import_module("bson._cbson")
         if flavor == "web":
             importlib.import_module("pydantic_core._pydantic_core")
-    print("Linux ZIP smoke passed: " + flavor)
+    print(f"{sys.platform} ZIP smoke passed: {flavor}")
 
 
-def preview_smoke(module):
-    config = {"V2_PREVIEW_MONGODB_URI": "mongodb://reader:fixture@localhost",
-              "V2_PREVIEW_MONGODB_DATABASE": "fixture", "V2_PREVIEW_COVER_BASE_URL": "https://covers.invalid",
-              "BACKEND_READ_ONLY_PREVIEW": "true", "BACKEND_HTTP_ONLY": "true"}
-    video = MagicMock(spec_set=["find", "count_documents"])
-    cursor = video.find.return_value.sort.return_value
-    cursor.skip.return_value.limit.return_value.__iter__.return_value = [
-        {"_id": "item", "visibility": "PUBLIC", "coverId": "cover", "uploaderId": "user"}]
-    video.count_documents.return_value = 1
-    cover = MagicMock(spec_set=["find"])
-    cover.find.return_value = [{"_id": "cover", "key": "a/b c.jpg"}]
-    user = MagicMock(spec_set=["find_one"])
-    user.find_one.return_value = None
-    db = MagicMock(spec_set=["get_collection"])
-    db.get_collection.side_effect = lambda name, **kw: {"video": video, "cover": cover, "user": user}[name]
-    runtime = importlib.import_module("video_serverless.backend_runtime")
-    with (patch.dict(os.environ, config, clear=True), patch.object(runtime, "_runtime", None),
-          patch("pymongo.MongoClient") as client):
-        client.return_value.__getitem__.return_value = db
+def scf_smoke(task):
+    if not (sys.flags.isolated and sys.flags.no_site and __debug__):
+        raise RuntimeError("Run smoke with -I -S and assertions enabled")
 
-        def get(path):
-            event = {"requestContext": {"http": {"method": "GET", "path": path}},
-                     "rawQueryString": "skip=0&limit=1"}
-            return module.handler(json.dumps(event).encode(), None)
+    def deny_network(event, args):
+        if event in {"socket.connect", "socket.getaddrinfo", "socket.sendto"}:
+            raise RuntimeError("SCF smoke requires offline execution")
 
-        assert get("/healthCheck")["body"].startswith("ok ")
-        assert json.loads(get("/healthz")["body"]) == {"status": "ok"}
-        assert get("/heartbeat/add")["statusCode"] == 403
-        client.assert_not_called()
-        path = "/video/getPublicVideoList"
-        reply = get(path)
-        assert reply["statusCode"] == 200
-        result = json.loads(reply["body"])
-        assert result["code"] == 0 and result["data"]["total"] == 1
-        row, = result["data"]["list"]
-        assert row["id"] == "item" and row["coverUrl"] == "https://covers.invalid/a/b%20c.jpg"
-        assert client.call_args.args == (config["V2_PREVIEW_MONGODB_URI"],)
-        client.return_value.__getitem__.assert_called_once_with("fixture")
-        video.find.assert_called_once_with({"visibility": "PUBLIC"})
-        cursor.skip.assert_called_once_with(0)
-        cursor.skip.return_value.limit.assert_called_once_with(1)
-        video.count_documents.assert_called_once_with({"visibility": "PUBLIC"})
-        user.find_one.assert_called_once()
-        video.find.side_effect = RuntimeError("offline")
-        assert json.loads(get(path)["body"])["code"] == 1
+    sys.addaudithook(deny_network)
+    sys.path.remove(str(Path(__file__).resolve().parent))
+    with patch.dict(os.environ, {"BACKEND_READ_ONLY_PREVIEW": "true"}, clear=True):
+        module = importlib.import_module("index")
+        assert Path(module.__file__) == task / "index.py"
+        for name in ("video_serverless.backend_scf", "pymongo", "dns", "bson._cbson", "pymongo._cmessage",
+                     "oss2", "Crypto.Cipher.AES"):
+            dependency = importlib.import_module(name)
+            assert Path(dependency.__file__).resolve().is_relative_to(task)
+        preview_smoke(module, scf=True)
 
 
 def backend_smoke():
@@ -188,6 +164,6 @@ def web_smoke(task: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
-    parser.add_argument("--flavor", choices=["handler", "web", "backend"], required=True)
+    parser.add_argument("--flavor", choices=ENTRYPOINTS, required=True)
     args = parser.parse_args()
     smoke(args.directory, args.flavor)

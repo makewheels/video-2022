@@ -52,6 +52,7 @@ def repository(tmp_path):
         "__init__.py", "business/prototype.py", "fc_handler.py", "web.py", "adapters/asgi.py", "adapters/fc.py",
         "benchmark.py", "startup.py",
     ]})
+    files["serverless/src/index.py"] = "# scf entry\n"
     files.update({".env": "SECRET=never-pack", "serverless/tests/test_secret.py": "# excluded"})
     for name, data in files.items():
         path = repo / name
@@ -63,9 +64,10 @@ def repository(tmp_path):
 
 
 @pytest.fixture
-def artifact(repository, tmp_path):
+def artifact(repository, tmp_path, request):
+    flavor = getattr(request, "param", "handler")
     commit = clean_head(repository)
-    inputs = source_inputs(repository, commit, "handler")
+    inputs = source_inputs(repository, commit, flavor)
     payload = source_payload(inputs)
     requirements = b"pymongo==4.17.0 --hash=sha256:" + b"0" * 64 + b"\n"
     payload.update({"release/requirements.txt": requirements,
@@ -77,7 +79,7 @@ def artifact(repository, tmp_path):
     (directory / "requirements.txt").write_bytes(requirements)
     manifest = {
         "schemaVersion": 1, "component": COMPONENT, "repository": REPOSITORY, "commit": commit,
-        "flavor": "handler", "entrypoint": ENTRYPOINTS["handler"],
+        "flavor": flavor, "entrypoint": ENTRYPOINTS[flavor],
         "target": {"os": "linux", "architecture": "x86_64", "python": PYTHON_VERSION,
                    "wheelPlatform": WHEEL_PLATFORM}, "builder": {"uv": UV_VERSION},
         "archive": {"name": "payload.zip", "sha256": file_hash(archive), "size": archive.stat().st_size},
@@ -89,6 +91,7 @@ def artifact(repository, tmp_path):
     return repository, directory, commit, manifest
 
 
+@pytest.mark.parametrize("artifact", ["handler", "scf"], indirect=True)
 def test_valid_artifact_requires_external_identity(artifact):
     repo, directory, commit, manifest = artifact
     assert verify(repo, directory, commit, manifest["archive"]["sha256"]) == manifest
@@ -169,6 +172,7 @@ def test_zip_is_reproducible_and_metadata_fixed(tmp_path):
             assert info.external_attr >> 16 == stat.S_IFREG | 0o644
 
 
+@pytest.mark.parametrize("artifact", ["handler", "scf"], indirect=True)
 @pytest.mark.parametrize("mutation", ["requirements", "dependency", "inventory", "archive", "source"])
 def test_tampering_rejected(artifact, mutation):
     repo, directory, commit, manifest = artifact
@@ -186,7 +190,7 @@ def test_tampering_rejected(artifact, mutation):
             stream.write(b"tamper")
     else:
         payload = read_zip(directory / "payload.zip")
-        payload["video_serverless/__init__.py"] = b"# changed source"
+        payload["index.py" if manifest["flavor"] == "scf" else "video_serverless/__init__.py"] = b"# changed source"
         canonical_zip(payload, directory / "payload.zip")
         digest = file_hash(directory / "payload.zip")
         manifest["archive"].update(sha256=digest, size=(directory / "payload.zip").stat().st_size)
@@ -244,3 +248,12 @@ def test_invalid_manifest_cli_rejects_without_traceback(artifact):
                             capture_output=True, text=True)
     assert result.returncode == 1 and "Verification rejected:" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+def test_scf_git_entry(repository):
+    commit = clean_head(repository)
+    (repository / "serverless/src/index.py").write_text("# dirty")
+    payload = source_payload(source_inputs(repository, commit, "scf"))
+    assert payload["index.py"] == b"# scf entry\n"
+    assert "video_serverless/web.py" not in payload
+    assert "index.py" not in source_payload(source_inputs(repository, commit, "backend"))
