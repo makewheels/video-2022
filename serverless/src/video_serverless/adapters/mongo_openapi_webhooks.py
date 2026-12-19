@@ -1,3 +1,5 @@
+import hashlib
+import json
 from datetime import UTC
 from functools import cached_property
 
@@ -81,7 +83,20 @@ class MongoOpenAPIWebhooks:
         self._deliveries.replace_one({"_id": key}, {**_stored(fields), "_id": key}, upsert=True)
 
     def enqueue_delivery(self, fields):
-        self._recoverable_deliveries.insert_one(_stored(fields))
+        if fields["deliveryKind"] != OPENAPI_DELIVERY or fields["event"] != "video.upload.completed":
+            self._recoverable_deliveries.insert_one(_stored(fields))
+            return
+
+        from bson import ObjectId
+
+        # Replays sign a fresh timestamp. Keep the first signed payload and all recovery state.
+        video_id = json.loads(fields["payload"])["data"]["videoId"]
+        key = json.dumps([OPENAPI_DELIVERY, fields["event"], fields["webhookConfigId"], video_id],
+                         separators=(",", ":")).encode()
+        identity = ObjectId(hashlib.sha256(key).digest()[:12])
+        self._recoverable_deliveries.update_one(
+            {"_id": identity}, {"$setOnInsert": _stored(fields)}, upsert=True,
+        )
 
     def due_deliveries(self, now, limit):
         return self._recoverable_deliveries.find({
