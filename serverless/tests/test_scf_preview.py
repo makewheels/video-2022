@@ -1,0 +1,68 @@
+import json
+from unittest.mock import MagicMock
+
+import pytest
+
+from video_serverless import backend_runtime, backend_scf
+
+LIST = "/video/getPublicVideoList"
+HEALTH = {"httpMethod": "GET", "path": "/healthz"}
+FLAG = "BACKEND_READ_ONLY_PREVIEW"
+
+
+@pytest.fixture(autouse=True)
+def preview(monkeypatch):
+    monkeypatch.setenv(FLAG, "true")
+    monkeypatch.setattr(backend_runtime, "_runtime", None)
+
+
+@pytest.mark.parametrize("event", [
+    None, {}, {"action": "recover"}, {"path": LIST}, HEALTH | {"path": "/heartbeat/add"},
+    HEALTH | {"method": "POST"}, HEALTH | {"requestContext": {"httpMethod": "POST"}},
+    HEALTH | {"rawPath": LIST}, HEALTH | {"requestContext": {"http": {"path": LIST}}},
+    HEALTH | {"Type": "Timer"}, HEALTH | {"Records": []}, HEALTH | {"action": "recover"},
+    HEALTH | {"triggerTime": "now"}, HEALTH | {"payload": {}},
+    *(HEALTH | {"httpMethod": method} for method in ("POST", "HEAD", "OPTIONS", "DELETE")),
+])
+def test_gate(monkeypatch, event):
+    monkeypatch.setattr(backend_scf, "get_runtime", lambda: pytest.fail("unexpected runtime"))
+    assert backend_scf.main_handler(event)["statusCode"] == 403
+
+
+def test_health(monkeypatch):
+    monkeypatch.setattr(backend_scf, "get_runtime", lambda: pytest.fail("unexpected runtime"))
+    entry = backend_scf.main_handler
+    assert entry(HEALTH)["statusCode"] == 200
+    assert entry(HEALTH | {"path": "/healthCheck"})["body"].startswith("ok ")
+    assert entry(HEALTH | {"headers": {"X-Forwarded-Host": "www.oneclick.video"}})["statusCode"] == 421
+    monkeypatch.setenv(FLAG, "invalid")
+    with pytest.raises(ValueError, match=FLAG):
+        entry(HEALTH)
+
+
+def test_index_preview(monkeypatch):
+    from index import main_handler
+
+    probe = MagicMock()
+    monkeypatch.setattr(backend_runtime, "MongoPublicVideoProbe", probe)
+    monkeypatch.setenv("MONGODB_URI", "mongodb://legacy.invalid")
+    monkeypatch.delenv("V2_PREVIEW_MONGODB_URI", raising=False)
+    event = {"httpMethod": "GET", "path": LIST, "headers": {"host": "serverless.oneclick.video"},
+             "queryString": {"skip": "2", "limit": "1"}}
+    with pytest.raises(ValueError, match="V2_PREVIEW_MONGODB_URI"):
+        main_handler(event)
+    probe.assert_not_called()
+    monkeypatch.setenv("V2_PREVIEW_MONGODB_URI", "mongodb://readonly.invalid")
+    monkeypatch.setenv("V2_PREVIEW_MONGODB_DATABASE", "preview")
+    monkeypatch.setenv("V2_PREVIEW_COVER_BASE_URL", "https://covers.invalid")
+    video = MagicMock(spec_set=["find", "count_documents"])
+    video.count_documents.return_value = 0
+    cover = MagicMock(spec_set=["find"])
+    collections = {"video": video, "cover": cover}
+    probe.return_value.database.return_value.get_collection.side_effect = lambda name, **kw: collections[name]
+    reply = main_handler(event, None)
+    assert reply["statusCode"] == 200 and not reply["isBase64Encoded"]
+    assert json.loads(reply["body"])["data"] == {"list": [], "total": 0}
+    probe.assert_called_once_with("mongodb://readonly.invalid", "preview")
+    video.find.assert_called_once_with({"visibility": "PUBLIC"})
+    video.find.return_value.sort.return_value.skip.assert_called_once_with(2)

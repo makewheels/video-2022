@@ -1,10 +1,14 @@
 """Tencent Cloud SCF entry for the integrated backend (API Gateway HTTP trigger)."""
 
 import base64
+import os
 from urllib.parse import urlencode
 
 from video_serverless.backend_runtime import get_legacy_runtime as get_runtime
+from video_serverless.backend_runtime import preview_enabled
+from video_serverless.http import Response
 from video_serverless.ports.request_identity import RequestMetadata
+from video_serverless.preview_http import legacy_host, preview_gate
 
 
 def _response(response):
@@ -20,7 +24,30 @@ def _parameters(event):
     return tuple(pairs)
 
 
+def _preview_gate(event):
+    denied = Response.text("Read-only preview", 403)
+    if not isinstance(event, dict) or event.keys() & {"Type", "Time", "TriggerName", "Message", "Records"}:
+        return denied
+    headers = event.get("headers", {})
+    context = event.get("requestContext", {})
+    if not isinstance(headers, dict) or not isinstance(context, dict):
+        return denied
+    if legacy_host(headers):
+        return Response.text("Misdirected request", 421)
+    if event.get("httpMethod") != "GET" or not event.get("path"):
+        return denied
+    if any(context.get(key, expected) != expected for key, expected in (
+        ("httpMethod", "GET"), ("method", "GET"), ("path", event["path"])
+    )):
+        return denied
+    return preview_gate(event)
+
+
 def main_handler(event, context=None):
+    if preview_enabled(os.environ, default="false"):
+        response = _preview_gate(event)
+        if response is not None:
+            return _response(response)
     path = event.get("path") or "/"
     if path == "/healthz":
         return {"isBase64Encoded": False, "statusCode": 200, "headers": {"Content-Type": "application/json"},

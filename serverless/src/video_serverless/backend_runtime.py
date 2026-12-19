@@ -129,8 +129,8 @@ def _playback_env(environ):
     return secret, base
 
 
-def preview_enabled(environ):
-    value = environ.get("BACKEND_READ_ONLY_PREVIEW", "true").lower()
+def preview_enabled(environ, *, default="true"):
+    value = environ.get("BACKEND_READ_ONLY_PREVIEW", default).lower()
     if value not in {"true", "false"}:
         raise ValueError("Expected true or false for BACKEND_READ_ONLY_PREVIEW")
     return value == "true"
