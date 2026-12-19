@@ -9,6 +9,23 @@
 - 列表复用 PreviewApplication，仅使用 `V2_PREVIEW_MONGODB_URI`、`V2_PREVIEW_MONGODB_DATABASE`、`V2_PREVIEW_COVER_BASE_URL`。缺项即失败，无通用库回退。独立账号仅需目标库 video、cover、user 查询权限，封面使用公开 HTTPS 源。代码无法验证实际账号权限。
 - 本次仅本地模拟事件和数据库。在 serverless 目录运行 `uv run --offline --no-sync python -m pytest tests/test_scf_preview.py tests/test_backend_scf.py`。未验证云端触发器、数据库权限或域名，未部署或切流。
 
+### SCF 观看通知（2026-12-20）
+
+- 非预览下，`index.main_handler` 经 `backend_scf`、`get_legacy_runtime` 进入共享运行时。变量名 `fc_watch` 也用于 SCF，无需另接发送器。
+- 两个开关默认关闭。`ENABLE_WATCH_LOG=true` 注册 GET `/watchController/addWatchLog`。
+  另需 `ENABLE_FEISHU_WATCH_NOTIFY=true` 和完整的 `VIDEO_FEISHU_APP_ID`、`VIDEO_FEISHU_APP_SECRET`、
+  `VIDEO_FEISHU_CHAT_ID` 才发卡。卡片链接使用 `PUBLIC_BASE_URL=https://serverless.oneclick.video`。
+  预览即使两项都开也在运行时初始化前返回 403，不写入、不通知。
+- 请求和视频均 READY 时，按 videoId、sessionId、videoStatus 查重，以确定性 ObjectId 抵御并发重复插入。
+  仅成功插入并取得自增后次数才发送。已有记录或重复键后确认已有记录时跳过计数和通知。插入后失败不会靠重放补发。
+- 本地在 serverless 目录用现有 uv 环境执行以下专项回归，51 项通过。仅用替身模拟冷启动重放和重复键冲突，
+  未验证真实并发、云端配置或飞书送达，未部署。
+
+```sh
+.venv/bin/python -B -m pytest -p no:cacheprovider tests/test_scf_watch_notify.py tests/test_fc_watch_notify.py \
+  tests/test_scf_preview.py tests/test_backend_scf.py
+```
+
 ### SCF Event ZIP 与离线验收（2026-12-20）
 
 以下命令均在 `serverless/` 执行。只选择 `scf`，不运行旧发布脚本。
