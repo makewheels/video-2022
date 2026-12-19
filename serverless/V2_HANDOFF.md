@@ -49,7 +49,7 @@
 
 - `build_from_env` 不装配原文件队列、LOCAL 扫描、云任务提交和恢复。即使解除 HTTP 限制，私有任务仍拒绝执行。`/video/rawFileUploadFinish` 和 `/transcode/cloudFunctionCallback` 不注册，在限流、日志及任务读写前返回 503。非预览模式的独立 YouTube 封面回调仍需鉴权，不能据此判断视频已就绪。
 - `ENABLE_VIDEO_READY` 只能省略或设为 false。启用它或 `ENABLE_TASK_EVENTS`、`ENABLE_TASK_DEADLINES`、`ENABLE_PAID_TASK_GUARD`、`ENABLE_CLOUD_TASK_TIMEOUT_RETRY`、`ENABLE_YOUTUBE_RAW_HANDOFF` 均会拒绝启动。内部注入回调仅用于隔离测试，不能用于共享库。
-- Java `VideoReadyService` 对非链接视频先将源对象转 IA 并保存文件存储类型，链接视频跳过此步。两者都按视频和上传者发布 `video.upload.completed`。已有 `WebhookEventPublisher`，缺真实 IA 适配器及可靠投递去重。LOCAL 先更新 READY 再回调，失败后重扫不会补发。旧云任务的 readyPending 也不能保证跨站互斥。
+- Java `VideoReadyService` 对非链接视频先将源对象转 IA 并保存文件存储类型，链接视频跳过此步。两者都按视频和上传者发布 `video.upload.completed`。隔离回调 `VideoReadyEffects` 复用 `RawFileStore` 和 `WebhookEventPublisher`，仅用内存替身验证，未接入运行时。缺真实 IA 适配器，无重试或去重，部分成功后重放可能重复转 IA 或发布事件。LOCAL 先更新 READY 再回调，失败后重扫不会补发。旧云任务的 readyPending 也不能保证跨站互斥。
 - 开启前需证明 Java 与 v2 对任务互斥，覆盖入队、按 ID 消费、回调回退、扫描和重试。为 READY 转换及待处理事件提供原子持久化，按视频和步骤记录进度，验证并发、崩溃重放、链接视频及接收方幂等。当前未验证真实 Mongo、OSS 或 webhook。
 
 ## 切流前仍需核验
