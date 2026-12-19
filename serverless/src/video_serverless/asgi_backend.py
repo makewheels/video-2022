@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response
 
-from video_serverless.backend_runtime import get_runtime
+from video_serverless.backend_runtime import get_legacy_runtime as get_runtime
 from video_serverless.ports.request_identity import RequestMetadata
 
 _METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]

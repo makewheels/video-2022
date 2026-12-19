@@ -284,9 +284,23 @@ _lock = Lock()
 
 
 def get_runtime():
+    return _cached_runtime(preview_default="true")
+
+
+def get_legacy_runtime():
+    return _cached_runtime(preview_default="false")
+
+
+def _cached_runtime(*, preview_default):
     global _runtime
-    if _runtime is None:
-        with _lock:
-            if _runtime is None:
-                _runtime = build_from_env(os.environ)
-    return _runtime
+    flag = "BACKEND_READ_ONLY_PREVIEW"
+    value = os.environ.get(flag, preview_default)
+    key = (preview_default, value)
+    with _lock:
+        if _runtime is None:
+            _runtime = {}
+        if key not in _runtime:
+            env = dict(os.environ)
+            env[flag] = value
+            _runtime[key] = build_from_env(env)
+        return _runtime[key]

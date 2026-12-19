@@ -3,7 +3,7 @@
 import base64
 from urllib.parse import urlencode
 
-from video_serverless.backend_runtime import get_runtime
+from video_serverless.backend_runtime import get_legacy_runtime as get_runtime
 from video_serverless.ports.request_identity import RequestMetadata
 
 
