@@ -17,9 +17,11 @@ from video_serverless.adapters.mongo import MongoPublicVideoProbe
 from video_serverless.adapters.mongo_cloud_task_callback import MongoCloudTaskCallbacks
 from video_serverless.adapters.mongo_cloud_tasks import MongoCloudMedia, MongoCloudTaskInbox
 from video_serverless.adapters.mongo_ip_cache import ReadOnlyLocations
+from video_serverless.adapters.mongo_local_covers import MongoLocalCovers
 from video_serverless.adapters.mongo_rate_limit import MongoRateLimitStore
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
 from video_serverless.adapters.mongo_task_inbox import MongoRawDelivery, MongoTaskInbox
+from video_serverless.adapters.oss_output_registration import OssOutputRegistration
 from video_serverless.adapters.oss_raw_objects import OssRawObjects
 from video_serverless.backend_application import BackendApplication
 from video_serverless.backend_bootstrap import build_backend_application
@@ -27,6 +29,7 @@ from video_serverless.business.cloud_task_callback import CloudTaskCallback
 from video_serverless.business.cloud_task_submission import CPU, GPU, CloudTaskSubmission
 from video_serverless.business.raw_file_completion import RawFileCompletion
 from video_serverless.business.task_recovery import RawTaskQueue
+from video_serverless.business.youtube_covers import YoutubeCoverCompletion
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH, CloudTaskCallbackApplication
 from video_serverless.local_output_bootstrap import build_local_scan_application
 from video_serverless.local_scan_application import LocalScanApplication
@@ -60,20 +63,18 @@ def _playlist(url):
         raise RuntimeError("Signed playlist read failed") from None
 
 
-def _on_ready(video_id):
-    raise RuntimeError("on_ready side effects are not configured")
-
-
 @dataclass(frozen=True)
 class BackendRuntime:
     application: BackendApplication
-    raw: RecoveryApplication
-    submissions: CloudTaskSubmission
-    local_scan: LocalScanApplication
-    delivery: MongoRawDelivery
+    raw: RecoveryApplication | None
+    submissions: CloudTaskSubmission | None
+    local_scan: LocalScanApplication | None
+    delivery: MongoRawDelivery | None
     base_url: str
 
     def recover(self, limit=100):
+        if self.raw is None:
+            raise ValueError("Video tasks disabled")
         if type(limit) is not int or limit < 1:
             raise ValueError("Positive integer scan limit required")
         counts = {}
@@ -100,6 +101,8 @@ class BackendRuntime:
         return counts
 
     def consume_pending(self, limit):
+        if self.delivery is None:
+            raise ValueError("Video tasks disabled")
         count = 0
         for row in self.delivery.pending(self.raw.queue.clock(), limit):
             count += bool(self.raw.consume(row["_id"], row["attemptId"], row["deliveryCount"]))
@@ -126,6 +129,12 @@ def _playback_env(environ):
 
 
 def build_from_env(environ, *, paid_task_lookup=None):
+    return _build_runtime(environ, paid_task_lookup=paid_task_lookup, on_ready=None)
+
+
+def _build_runtime(environ, *, on_ready, paid_task_lookup=None):
+    if on_ready is not None and not callable(on_ready):
+        raise ValueError("Expected a callable video ready handler")
     required = ("MONGODB_URI", "MONGODB_DATABASE", "OSS_BUCKET", "OSS_ENDPOINT", "OSS_ACCESS_KEY_ID",
                 "OSS_ACCESS_KEY_SECRET", "CALLBACK_SECRET", "PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL",
                 "TRANSCODE_CPU_URL", "TRANSCODE_GPU_URL", "TRANSCODE_INVOKE_SECRET")
@@ -148,6 +157,11 @@ def build_from_env(environ, *, paid_task_lookup=None):
         if value not in ("true", "false"):
             raise ValueError("Expected true or false for " + key)
         flags[flag] = value == "true"
+    task_flags = ("task_events", "task_deadlines", "paid_task_guard", "cloud_task_timeout_retry",
+                  "youtube_raw_handoff")
+    if on_ready is None and (environ.get("ENABLE_VIDEO_READY", "false").lower() != "false"
+                             or any(flags[key] for key in task_flags)):
+        raise ValueError("Video tasks require isolated ownership, IA storage and durable ready delivery")
     zone = ZoneInfo(environ.get("BACKEND_TIMEZONE", "Asia/Shanghai"))
 
     def clock():
@@ -177,27 +191,35 @@ def build_from_env(environ, *, paid_task_lookup=None):
     datacenter = int(environ.get("SNOWFLAKE_DATACENTER", "0"))
     if not (0 <= worker <= 31 and 0 <= datacenter <= 31):
         raise ValueError("Snowflake worker and datacenter must be between 0 and 31")
-    ids = build_upload_identifiers(db, local_clock, worker, datacenter)
-    scan = build_local_scan_application(db, bucket, _playlist, ids, clock, _on_ready)
-    objects = OssCloudObjects(bucket)
-    media = MongoCloudMedia(database_provider=db, ids=ids, clock=clock, timezone=zone,
-                            access_base_url=environ["COVER_ACCESS_BASE_URL"].rstrip("/") + "/",
-                            registration=scan.registration)
-    client = FcHttpClient(
-        {CPU: environ["TRANSCODE_CPU_URL"], GPU: environ["TRANSCODE_GPU_URL"]}, environ["TRANSCODE_INVOKE_SECRET"])
-    submissions = CloudTaskSubmission(MongoCloudTaskInbox(db), media, client, objects, clock, _on_ready,
-                                      environ["OSS_BUCKET"], environ["OSS_ENDPOINT"], base + CALLBACK_PATH,
-                                      secrets.token_hex, lambda: secrets.randbelow(10000))
-    legacy_callbacks = CloudTaskCallback(
-        MongoCloudTaskCallbacks(db()), scan.registration.objects, objects.manifest, ids, clock,
-        logging.getLogger(__name__).info, _on_ready)
-    callback = CloudTaskCallbackApplication(legacy_callbacks, submissions, environ["CALLBACK_SECRET"])
-    inbox = MongoTaskInbox(db)
-    delivery = MongoRawDelivery(inbox)
-    queue = RawTaskQueue(inbox, delivery, clock)
-    raw_worker = RawFileCompletion(store=MongoRawFileCompletion(db), objects=OssRawObjects(bucket),
-                                   tasks=submissions, clock=clock,
-                                   youtube_raw_handoff=flags.pop("youtube_raw_handoff"))
+    if on_ready is None:
+        # Keep the independent cover callback without constructing shared task stores.
+        objects = OssOutputRegistration(bucket, _playlist, logging.getLogger(__name__).warning)
+        covers = YoutubeCoverCompletion(MongoLocalCovers(db), objects, clock)
+        callback = CloudTaskCallbackApplication(None, secret=environ["CALLBACK_SECRET"], youtube_covers=covers)
+        queue = raw_worker = None
+        flags.pop("youtube_raw_handoff")
+    else:
+        ids = build_upload_identifiers(db, local_clock, worker, datacenter)
+        scan = build_local_scan_application(db, bucket, _playlist, ids, clock, on_ready)
+        objects = OssCloudObjects(bucket)
+        media = MongoCloudMedia(database_provider=db, ids=ids, clock=clock, timezone=zone,
+                                access_base_url=environ["COVER_ACCESS_BASE_URL"].rstrip("/") + "/",
+                                registration=scan.registration)
+        client = FcHttpClient(
+            {CPU: environ["TRANSCODE_CPU_URL"], GPU: environ["TRANSCODE_GPU_URL"]}, environ["TRANSCODE_INVOKE_SECRET"])
+        submissions = CloudTaskSubmission(MongoCloudTaskInbox(db), media, client, objects, clock, on_ready,
+                                          environ["OSS_BUCKET"], environ["OSS_ENDPOINT"], base + CALLBACK_PATH,
+                                          secrets.token_hex, lambda: secrets.randbelow(10000))
+        legacy_callbacks = CloudTaskCallback(
+            MongoCloudTaskCallbacks(db()), scan.registration.objects, objects.manifest, ids, clock,
+            logging.getLogger(__name__).info, on_ready)
+        callback = CloudTaskCallbackApplication(legacy_callbacks, submissions, environ["CALLBACK_SECRET"])
+        inbox = MongoTaskInbox(db)
+        delivery = MongoRawDelivery(inbox)
+        queue = RawTaskQueue(inbox, delivery, clock)
+        raw_worker = RawFileCompletion(store=MongoRawFileCompletion(db), objects=OssRawObjects(bucket),
+                                       tasks=submissions, clock=clock,
+                                       youtube_raw_handoff=flags.pop("youtube_raw_handoff"))
     rate_limits = MongoRateLimitStore(database_provider=db) if flags.pop("openapi_rate_limit") else None
     watch_enabled = flags.pop("watch_log")
     notify_enabled = flags.pop("feishu_watch_notify")
@@ -211,6 +233,8 @@ def build_from_env(environ, *, paid_task_lookup=None):
                                     raw_completion_queue=queue, cloud_callback=callback,
                                     task_event_worker=raw_worker, rate_limits=rate_limits,
                                     paid_task_lookup=paid_task_lookup, **flags)
+    if on_ready is None:
+        return BackendRuntime(app, None, None, None, None, base)
     submissions = app.cloud_callback.submissions
     raw = RecoveryApplication(queue=app.raw_completion.requests.queue,
                               worker=replace(raw_worker, tasks=submissions))

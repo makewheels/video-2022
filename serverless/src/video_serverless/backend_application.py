@@ -24,6 +24,7 @@ from video_serverless.comment_write_application import COMMENT_WRITE_METHODS, Co
 from video_serverless.exception_log_application import LOOKUP, ExceptionLogApplication
 from video_serverless.file_access_application import FILE_ACCESS_PATH, FileAccessApplication
 from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES, FileUploadApplication
+from video_serverless.http import Response
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
 from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
@@ -115,6 +116,9 @@ class BackendApplication:
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
         # The Java servlet filter runs before routing and the MVC OAuth interceptor.
+        if (self.cloud_callback is not None and self.cloud_callback.callbacks is None
+                and request.path in {RAW_COMPLETION_PATH, CALLBACK_PATH}):
+            return CycleResult(Response(503, b"", {}), "not_started")
         return with_rate_limit(request, lambda: self._dispatch(request, body), store=self.rate_limits)
 
     def _dispatch(self, request: RequestMetadata, body: bytes) -> CycleResult:

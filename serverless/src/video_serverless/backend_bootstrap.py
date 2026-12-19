@@ -325,8 +325,12 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         )
         methods.update(notifications.methods)
     if cloud_callback is not None:
-        methods.update({CALLBACK_PATH: "POST", YOUTUBE_COVER_CALLBACK_PATH: "GET"})
+        methods[YOUTUBE_COVER_CALLBACK_PATH] = "GET"
+        if cloud_callback.callbacks is not None:
+            methods[CALLBACK_PATH] = "POST"
         if cloud_callback.youtube_covers is None:
+            if cloud_callback.callbacks is None:
+                raise ValueError("Cover completion is required without cloud task callbacks")
             cloud_callback = replace(cloud_callback, youtube_covers=YoutubeCoverCompletion(
                 MongoLocalCovers(database_provider), cloud_callback.callbacks.objects, lambda: datetime.now(UTC),
             ))

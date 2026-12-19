@@ -33,6 +33,11 @@ def runtime(monkeypatch, config):
     monkeypatch.setattr(backend_runtime, "_bucket", lambda env: object())
     db = SimpleNamespace(with_options=lambda **options: object())
     monkeypatch.setattr(backend_runtime.MongoPublicVideoProbe, "database", lambda self: db)
+    # Exercise isolated worker composition and restarts with fixture stores only.
+    from functools import partial
+
+    ready = Mock(side_effect=AssertionError("unexpected ready effect"))
+    monkeypatch.setattr(backend_runtime, "build_from_env", partial(backend_runtime._build_runtime, on_ready=ready))
     return backend_runtime.build_from_env(config)
 
 

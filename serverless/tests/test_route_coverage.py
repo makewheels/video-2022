@@ -222,13 +222,14 @@ def test_default_runtime_is_narrower_than_opt_in_factory(default_app, backend):
     defaults.update({
         "/category/list", "/client/requestClientId", "/cover/youtubeUploadFinishCallback", "/exceptionLog/getById",
         "/heartbeat/add", "/progress/getProgress", "/search", "/session/requestSessionId",
-        "/transcode/cloudFunctionCallback", "/user/getChannel", "/user/getMyProfile", "/user/getUserById",
+        "/user/getChannel", "/user/getMyProfile", "/user/getUserById",
         "/user/getUserByToken", "/user/requestVerificationCode", "/user/submitVerificationCode", "/user/updateProfile",
-        "/video/getPublicVideoList", "/video/rawFileUploadFinish",
+        "/video/getPublicVideoList",
     })
     assert app.routing.methods == {path: backend.routing.methods[path] for path in defaults}
     assert app.routing.protected == backend.routing.protected & defaults
     for method, path in STATIC | SPECIAL | BILLS | AUTH:
         if path in defaults or path.startswith("/api/v1/"):
             continue
-        assert send(app, method, path).response.status == 404, path
+        blocked = {"/transcode/cloudFunctionCallback", "/video/rawFileUploadFinish"}
+        assert send(app, method, path).response.status == (503 if path in blocked else 404), path

@@ -73,10 +73,14 @@ def handler(event, context):
     if action == "recover" or (action == "timer" and runtime.application.task_events is not None):
         return runtime.recover(event.get("limit", 100))
     if action == "local-scan":
+        if runtime.local_scan is None:
+            raise ValueError("Video tasks disabled")
         return runtime.local_scan.scan(event["videoId"], event.get("fileId"))
     if action == "requeue" and runtime.application.task_deadlines is not None:
         row = runtime.application.task_deadlines.requeue(event["taskId"], event["reason"])
         return {"requeued": row is not None}
     if action == "consume":
+        if runtime.raw is None:
+            raise ValueError("Video tasks disabled")
         return {"consumed": bool(runtime.raw.consume(event["taskId"], event["attemptId"], event["deliveryCount"]))}
     raise ValueError("Unsupported backend event")
