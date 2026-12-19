@@ -41,7 +41,7 @@ from video_serverless.ports.rate_limit import RateLimitStore
 from video_serverless.ports.request_identity import RequestMetadata
 from video_serverless.public_video_application import PublicVideoApplication
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
-from video_serverless.request_cycle import CycleResult, with_rate_limit
+from video_serverless.request_cycle import CycleResult, unknown_error_response, with_rate_limit
 from video_serverless.routing_application import RoutingApplication
 from video_serverless.search_application import SearchApplication
 from video_serverless.share_application import ShareApplication
@@ -100,7 +100,11 @@ class BackendApplication:
     oss_inventory_daily: OssDailyCollection | None = None
     oauth_exchange: OAuthRoutes | None = None
 
+    read_only_preview: bool = False
+
     def handle_event(self, event):
+        if self.read_only_preview:
+            raise ValueError("Backend accepts HTTP only")
         if isinstance(event, dict) and event.get("action") in OSS_DAILY_ACTIONS:
             daily = self.oss_access_daily if event["action"] == OSS_ACCESS_DAILY else self.oss_inventory_daily
             if daily is None:
@@ -115,6 +119,15 @@ class BackendApplication:
         return self.task_events.handle_event(event)
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
+        if self.read_only_preview:
+            # The ordinary cycle persists both request and exception journals.
+            if request.method != "GET" or request.path != "/video/getPublicVideoList":
+                return CycleResult(Response.text("Read-only preview", 403), "not_started")
+            try:
+                response = self.public_videos.list_response(request)
+            except Exception as error:
+                response = unknown_error_response(error)
+            return CycleResult(response, "not_started")
         # The Java servlet filter runs before routing and the MVC OAuth interceptor.
         if (self.cloud_callback is not None and self.cloud_callback.callbacks is None
                 and request.path in {RAW_COMPLETION_PATH, CALLBACK_PATH}):

@@ -67,6 +67,16 @@ def watch_options(settings):
     return options
 
 
+def release_options(settings):
+    key = "BACKEND_READ_ONLY_PREVIEW"
+    value = settings.get(key, "true").strip().lower()
+    if value not in {"true", "false"}:
+        raise DeploymentError("Expected true or false for " + key)
+    if value == "true":
+        settings = {"PUBLIC_BASE_URL": settings.get("PUBLIC_BASE_URL", "")}
+    return {key: value, **watch_options(settings)}
+
+
 def checked_origin(base):
     parsed = urlsplit(base)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
@@ -84,7 +94,7 @@ def playback_secret(settings):
 
 
 def runtime_env(settings, base):
-    options = watch_options(settings)
+    options = release_options(settings)
     base = checked_origin(options.pop("PUBLIC_BASE_URL", base))
     return {
         "MONGODB_URI": mongo_uri(settings), "MONGODB_DATABASE": settings["SPRING_MONGODB_DATABASE"],
@@ -177,7 +187,7 @@ def execute():
         "ALIYUN_CF_TRANSCODE_GPU_URL", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
     )
     settings["V2_PLAYBACK_SIGNATURE_SECRET"] = secret
-    settings.update(watch_options(os.environ))
+    settings.update(release_options(os.environ))
     functions = Functions(settings["FC_DEPLOY_AK_ID"], settings["FC_DEPLOY_AK_SECRET"])
     root = Path(tempfile.gettempdir()).resolve()
     with tempfile.TemporaryDirectory(prefix="video-backend-release-", dir=root) as name:

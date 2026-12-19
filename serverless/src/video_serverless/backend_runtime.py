@@ -128,6 +128,13 @@ def _playback_env(environ):
     return secret, base
 
 
+def preview_enabled(environ):
+    value = environ.get("BACKEND_READ_ONLY_PREVIEW", "false").lower()
+    if value not in {"true", "false"}:
+        raise ValueError("Expected true or false for BACKEND_READ_ONLY_PREVIEW")
+    return value == "true"
+
+
 def build_from_env(environ, *, paid_task_lookup=None):
     return _build_runtime(environ, paid_task_lookup=paid_task_lookup, on_ready=None)
 
@@ -162,6 +169,9 @@ def _build_runtime(environ, *, on_ready, paid_task_lookup=None):
     if on_ready is None and (environ.get("ENABLE_VIDEO_READY", "false").lower() != "false"
                              or any(flags[key] for key in task_flags)):
         raise ValueError("Video tasks require isolated ownership, IA storage and durable ready delivery")
+    preview = preview_enabled(environ)
+    if preview and on_ready is not None:
+        raise ValueError("Preview cannot run video tasks")
     zone = ZoneInfo(environ.get("BACKEND_TIMEZONE", "Asia/Shanghai"))
 
     def clock():
@@ -191,7 +201,10 @@ def _build_runtime(environ, *, on_ready, paid_task_lookup=None):
     datacenter = int(environ.get("SNOWFLAKE_DATACENTER", "0"))
     if not (0 <= worker <= 31 and 0 <= datacenter <= 31):
         raise ValueError("Snowflake worker and datacenter must be between 0 and 31")
-    if on_ready is None:
+    if preview:
+        callback = queue = raw_worker = None
+        flags.pop("youtube_raw_handoff")
+    elif on_ready is None:
         # Keep the independent cover callback without constructing shared task stores.
         objects = OssOutputRegistration(bucket, _playlist, logging.getLogger(__name__).warning)
         covers = YoutubeCoverCompletion(MongoLocalCovers(db), objects, clock)
@@ -221,7 +234,7 @@ def _build_runtime(environ, *, on_ready, paid_task_lookup=None):
                                        tasks=submissions, clock=clock,
                                        youtube_raw_handoff=flags.pop("youtube_raw_handoff"))
     rate_limits = MongoRateLimitStore(database_provider=db) if flags.pop("openapi_rate_limit") else None
-    watch_enabled = flags.pop("watch_log")
+    watch_enabled = flags.pop("watch_log") and not preview
     notify_enabled = flags.pop("feishu_watch_notify")
     notifier = configured_notifier(environ, base) if watch_enabled and notify_enabled else None
     app = build_backend_application(db, SignedUrls(bucket), profile="prod", local_clock=local_clock,
@@ -233,6 +246,8 @@ def _build_runtime(environ, *, on_ready, paid_task_lookup=None):
                                     raw_completion_queue=queue, cloud_callback=callback,
                                     task_event_worker=raw_worker, rate_limits=rate_limits,
                                     paid_task_lookup=paid_task_lookup, **flags)
+    if preview:
+        app = replace(app, read_only_preview=True)
     if on_ready is None:
         return BackendRuntime(app, None, None, None, None, base)
     submissions = app.cloud_callback.submissions

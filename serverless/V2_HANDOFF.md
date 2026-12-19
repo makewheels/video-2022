@@ -1,5 +1,27 @@
 # v2 与 Java 并存交接
 
+## FC 首次只读联调
+
+集成 backend 发布默认向 FC 写入 `BACKEND_READ_ONLY_PREVIEW=true`。占位地址和触发器地址两次配置都生效，使用 v2 自定义域名或直接访问 FC 均受限。仅接受 true / false，非法值中止。未经过发布脚本且未设置此变量的运行时保持原行为。P1 原型、Java 和旧域名不变。
+
+| 预览允许的显式 GET | 行为 |
+| --- | --- |
+| `/healthCheck`、`/healthz` | 返回毫秒时间戳文本或 JSON 存活状态，不初始化运行时，不能证明数据库可用 |
+| `/video/getPublicVideoList?skip=0&limit=1` | 沿用 PUBLIC 过滤、分页和计数，只读 video、cover、user，本地签封面 URL。跳过身份解析、限流、请求日志和异常日志，失败沿用通用错误响应，冒烟需检查业务 code |
+
+旧站 Host 仍返回 421。其他路径、HEAD、OPTIONS、缺失或冲突的方法和路径、混入任务或定时字段的 HTTP 事件在构建运行时前返回 403。直接事件即使未设 HTTP_ONLY 也拒绝。预览未装配 YouTube 封面回调和观看日志，发布时剔除观看开关及通知配置。建议联调使用仅有读取权限的共享库账号，应用边界不替代数据库权限。
+
+### 关闭预览后的共享库风险
+
+按当前集成发布默认装配核对，不能按 HTTP 方法判断只读。
+
+- GET `/user/requestVerificationCode` 可保存验证码，`/user/submitVerificationCode` 可删除验证码、分配 ID、保存用户和令牌、初始化钱包。`/client/requestClientId` 和 `/session/requestSessionId` 新建记录。
+- `/heartbeat/add` 无方法限制，带 JSON 的 GET 也可保存心跳和更新进度。POST `/playback/start`、`/playback/heartbeat`、`/playback/exit` 写播放会话，POST `/user/updateProfile` 更新资料，DELETE `/watchHistory/clear` 清历史（取决于触发器放行的方法）。
+- GET `/cover/youtubeUploadFinishCallback` 独立于转码就绪保护，鉴权后可检查 OSS 对象并更新封面状态。关闭视频任务无法阻止该写入。
+- 公开列表、搜索、分类、观看信息、播放清单等常规读取经过公共请求周期，可写 requestLog，异常可写 exceptionLog。`/file/access` 和心跳跳过 requestLog，仍不能据此放行。评论、点赞、订阅等可选写功能默认未开启。
+
+**写入切换**须单独明确设 `BACKEND_READ_ONLY_PREVIEW=false` 后重新发布。这会恢复上述整组行为，包括封面回调。仅设置观看开关不会解除预览。确认共享库写入归属后再按下节开启观看记录和通知。当前仅做本地模拟验证，未核验线上环境变量或数据库权限。
+
 ## 入口与开关
 
 - 集成发布脚本 `deploy/execute_backend_release.py` 仍指向 dev 函数和 dev OSS 桶。backend 包走 `video_serverless.backend_fc.handler` → `backend_runtime.get_runtime` → `build_from_env` → `build_backend_application` → `viewing.watch_logs`。P1 的 `fc_handler.handler` 没有这条链路。
@@ -18,7 +40,7 @@
 
 ## 视频就绪保护
 
-- `build_from_env` 不装配原文件队列、LOCAL 扫描、云任务提交和恢复。即使解除 HTTP 限制，私有任务仍拒绝执行。`/video/rawFileUploadFinish` 和 `/transcode/cloudFunctionCallback` 不注册，在限流、日志及任务读写前返回 503。独立 YouTube 封面回调仍需鉴权，不能据此判断视频已就绪。
+- `build_from_env` 不装配原文件队列、LOCAL 扫描、云任务提交和恢复。即使解除 HTTP 限制，私有任务仍拒绝执行。`/video/rawFileUploadFinish` 和 `/transcode/cloudFunctionCallback` 不注册，在限流、日志及任务读写前返回 503。非预览模式的独立 YouTube 封面回调仍需鉴权，不能据此判断视频已就绪。
 - `ENABLE_VIDEO_READY` 只能省略或设为 false。启用它或 `ENABLE_TASK_EVENTS`、`ENABLE_TASK_DEADLINES`、`ENABLE_PAID_TASK_GUARD`、`ENABLE_CLOUD_TASK_TIMEOUT_RETRY`、`ENABLE_YOUTUBE_RAW_HANDOFF` 均会拒绝启动。内部注入回调仅用于隔离测试，不能用于共享库。
 - Java `VideoReadyService` 对非链接视频先将源对象转 IA 并保存文件存储类型，链接视频跳过此步。两者都按视频和上传者发布 `video.upload.completed`。已有 `WebhookEventPublisher`，缺真实 IA 适配器及可靠投递去重。LOCAL 先更新 READY 再回调，失败后重扫不会补发。旧云任务的 readyPending 也不能保证跨站互斥。
 - 开启前需证明 Java 与 v2 对任务互斥，覆盖入队、按 ID 消费、回调回退、扫描和重试。为 READY 转换及待处理事件提供原子持久化，按视频和步骤记录进度，验证并发、崩溃重放、链接视频及接收方幂等。当前未验证真实 Mongo、OSS 或 webhook。

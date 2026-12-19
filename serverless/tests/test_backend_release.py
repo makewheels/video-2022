@@ -152,6 +152,7 @@ def test_v2_releases_preserve_playback_until_rotation(backend_release, capsys):
     calls = release.Functions.return_value.call.call_args_list
     bodies = [call.kwargs["body"] for call in calls if call.args[0] in {"create_function", "update_function"}]
     environments = [body["environmentVariables"] for body in bodies]
+    assert all(env["BACKEND_READ_ONLY_PREVIEW"] == "true" for env in environments)
     keys = [env["PLAYBACK_SIGNATURE_SECRET"] for env in environments]
     assert keys == [KEY] * 4 + [rotated] * 2
     assert all(V2_KEY not in env for env in environments)

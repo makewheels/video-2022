@@ -139,7 +139,7 @@ def test_fixed_transport(monkeypatch, status, body):
 
 
 def test_v2_release_mapping():
-    env = release.runtime_env(OPTIONS | dict.fromkeys((
+    env = release.runtime_env(OPTIONS | {"BACKEND_READ_ONLY_PREVIEW": "false"} | dict.fromkeys((
         "SPRING_MONGODB_DATABASE", "SPRING_MONGODB_USERNAME", "SPRING_MONGODB_PASSWORD",
         "SPRING_MONGODB_HOST", "ALIYUN_OSS_VIDEO_ACCESS_KEY_ID", "ALIYUN_OSS_VIDEO_SECRET_KEY",
         "CALLBACK_SECRET", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",

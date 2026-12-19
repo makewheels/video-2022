@@ -45,6 +45,11 @@ class PublicVideoApplication:
     videos: PublicVideos
     cycle: RequestCycle
 
+    def list_response(self, metadata: RequestMetadata) -> Response:
+        page = self.videos.page(_integer(metadata, "skip"), _integer(metadata, "limit"),
+                                _string(metadata, "keyword"))
+        return video_result({"list": video_rows(page.videos), "total": page.total})
+
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
         if request.path != "/video/getPublicVideoList":
             return CycleResult(Response.json({"message": "Video route not found"}, 404), "not_started")
@@ -52,8 +57,6 @@ class PublicVideoApplication:
         def handle(metadata, identity):
             if metadata.method not in {"GET", "HEAD"}:
                 raise ValueError("Request method is not supported")
-            page = self.videos.page(_integer(metadata, "skip"), _integer(metadata, "limit"),
-                                    _string(metadata, "keyword"))
-            return video_result({"list": video_rows(page.videos), "total": page.total})
+            return self.list_response(metadata)
 
         return self.cycle.run(request, handle)
