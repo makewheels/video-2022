@@ -95,6 +95,9 @@ def build(repo: Path, output: Path, flavor: str) -> dict:
             command += ["--group", "backend"]
             # Only these two locked distributions lack Linux wheels. Keep hash checks for both.
             source_options = ["--no-binary", "oss2", "--no-binary", "crcmod"]
+            # crcmod compiles C in a different temporary directory on each build.
+            env.update(SOURCE_DATE_EPOCH="946684800", PYTHONHASHSEED="0", TMPDIR=str(task),
+                       CFLAGS=f"-g0 -ffile-prefix-map={task}=.", LDFLAGS="-Wl,--build-id=none")
         if flavor == "web":
             command += ["--extra", "web"]
         subprocess.run(command, env=env, check=True)
