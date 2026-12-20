@@ -36,7 +36,7 @@ _NOTIFICATIONS = "/api/v1/notifications"
 _RATE_STATUS = "/api/v1/rateLimit/status"
 
 
-def _video_route(path, uploads_enabled):
+def _video_route(path, uploads_enabled, completion_enabled):
     if path == _VIDEOS:
         return "", ""
     if not path.startswith(_VIDEOS + "/"):
@@ -44,6 +44,8 @@ def _video_route(path, uploads_enabled):
     parts = [unquote(segment.partition(";")[0]) for segment in path[len(_VIDEOS) + 1:].split("/")]
     if len(parts) == 1 and parts[0]:
         return parts[0], ""
+    if completion_enabled and len(parts) == 2 and parts[0] and parts[1] == "upload-complete":
+        return tuple(parts)
     if uploads_enabled and len(parts) == 2 and parts[0] and parts[1] == "upload-credentials":
         return tuple(parts)
     if len(parts) == 2 and parts[0] and parts[1] in {"transcode", "play", "comments"}:
@@ -104,6 +106,10 @@ class OpenAPIUserApplication:
     notifications: Notifications | None = None
     comment_delete_enabled: bool = False
     upload_credentials: Callable[[str, str], dict] | None = None
+    upload_complete: Callable[[str], None] | None = None
+
+    def _video_route(self, path):
+        return _video_route(path, self.upload_credentials is not None, self.upload_complete is not None)
 
     def _comment_id(self, path):
         parent, _, segment = path.rpartition("/")
@@ -114,7 +120,7 @@ class OpenAPIUserApplication:
     def matches(self, path):
         parent, _, segment = path.rpartition("/")
         return ((parent + "/" == _PREFIX and bool(segment.partition(";")[0]))
-                or _video_route(path, self.upload_credentials is not None) is not None
+                or self._video_route(path) is not None
                 or self._comment_id(path) is not None
                 or (self.playlists is not None and _playlist_route(path) is not None)
                 or path == _RATE_STATUS or (self.notifications is not None and path == _NOTIFICATIONS))
@@ -215,13 +221,13 @@ class OpenAPIUserApplication:
 
     def dispatch(self, request, body=b""):
         def handle(metadata, _identity):
-            video_route = _video_route(metadata.path, self.upload_credentials is not None)
+            video_route = self._video_route(metadata.path)
             comment_id = self._comment_id(metadata.path)
             playlist_route = _playlist_route(metadata.path) if self.playlists is not None else None
             comments = video_route is not None and video_route[1] == "comments"
             methods = ("GET", "HEAD", "POST", "OPTIONS") if comments else ("GET", "HEAD", "OPTIONS")
-            credentials = video_route is not None and video_route[1] == "upload-credentials"
-            if credentials:
+            upload = video_route is not None and video_route[1] in {"upload-credentials", "upload-complete"}
+            if upload:
                 methods = ("POST", "OPTIONS")
             if playlist_route is not None:
                 methods = playlist_route[0]
@@ -237,13 +243,13 @@ class OpenAPIUserApplication:
             if metadata.method == "OPTIONS":
                 return Response(200, b"", {"Allow": ",".join(methods), "Accept-Patch": ""})
 
-            if comment_id is not None or credentials:
+            if comment_id is not None or upload:
                 user_id = identity["userId"]
                 if user_id is None:
                     raise UserRequestError(15, "用户未登录", "OAuth token 未关联用户")
                 if self.users.public(user_id) is None:
                     raise UserRequestError(14, "用户不存在", "用户不存在, userId = " + user_id)
-                if credentials:
+                if upload:
                     video_id = video_route[0]
                     try:
                         video = self.video_admin.get(video_id)
@@ -251,6 +257,9 @@ class OpenAPIUserApplication:
                     except VideoStatusError as error:
                         message = {22: "视频不存在", 23: "视频与上传者不匹配"}[error.code]
                         raise UserRequestError(error.code, message, error.detail) from None
+                    if video_route[1] == "upload-complete":
+                        self.upload_complete(video_id)
+                        return _result()
                     if not video.get("rawFileId"):
                         raise UserRequestError(31, "文件不存在")
                     return _result(self.upload_credentials(user_id, video["rawFileId"]))

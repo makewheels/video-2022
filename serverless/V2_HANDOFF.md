@@ -2,7 +2,11 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
-- 2026-12-21 M137 OpenAPI 上传凭证离线回归（基线 8b34c7c5）。test_scf_upload_credentials.py 经 backend_scf.main_handler 模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。开启上传服务时先复现 8 例 404。POST /api/v1/videos/{videoId}/upload-credentials 仅显式注入 upload_objects 时映射，默认关闭。复用 v1 OAuth、视频上传者检查和文件上传服务，只按视频 rawFileId 校验文件归属并签发。upload-complete 仍未映射。
+- 2026-12-21 M137 OpenAPI 上传完成离线回归（宿主基线 f04683d3，1622 passed、1390 skipped，未全量复跑）。test_scf_upload_complete.py 经 backend_scf.main_handler 模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。显式装配队列时先复现 10 例 404。POST /api/v1/videos/{videoId}/upload-complete 仅在 raw_completion_queue 非空时映射，默认关闭。复用 v1 OAuth 用户和视频归属校验、RawCompletionRequests 与旧入口错误映射。
+  - 内存集合、MemoryInbox 和假投递器验证成功及重放均返回 code=0、data=null，同一视频仅投递一次，任务停在 SUBMITTED，未启动消费者。未鉴权、无效令牌、未关联或不存在的用户、缺失或他人视频、视频已就绪、原片缺失或未就绪、关闭和只读预览均无入队或视频及文件变更。预览在初始化前返回 403。路由覆盖严格区分默认 404 和开启后未鉴权 401。
+  - 新增 13 例与 test_scf_upload_credentials.py、test_route_coverage.py::test_openapi_contract_auth 离线合跑 27 passed，变更 Python 文件 Ruff 通过。未打包、未部署，M137 仍待真实验收。
+
+- 2026-12-21 M137 OpenAPI 上传凭证离线回归（基线 8b34c7c5）。test_scf_upload_credentials.py 经 backend_scf.main_handler 模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。开启上传服务时先复现 8 例 404。POST /api/v1/videos/{videoId}/upload-credentials 仅显式注入 upload_objects 时映射，默认关闭。复用 v1 OAuth、视频上传者检查和文件上传服务，只按视频 rawFileId 校验文件归属并签发。当时 upload-complete 尚未映射。
   - 内存集合与假签发器验证成功字段、无效鉴权、未绑定或不存在的用户、视频及文件缺失或归属不符、关闭和预览。拒绝时均未调用签发器，预览在初始化前返回 403。新增 12 例与 test_route_coverage.py::test_openapi_contract_auth 合跑 14 passed，变更 Python 文件 Ruff 通过。全局 uv 缓存无法加锁，使用 uv run --offline --no-cache --no-sync 复用现有环境。宿主基线 1610 passed、1390 skipped 未全量复跑。未部署，M137 仍待真实验收。
 
 - 2026-12-21 M137 OpenAPI 评论删除离线回归（基线 eaca65d0）。test_scf_comment_delete.py 用内存集合经 backend_scf.main_handler 模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。先复现开启评论写入时 6 例均为 404。DELETE /api/v1/comments/{commentId} 现复用 v1 OAuth 和评论写服务，仅 comment_writes 开启时映射，默认和显式关闭均为 404。
