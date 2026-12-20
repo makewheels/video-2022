@@ -100,10 +100,18 @@ class OpenAPIUserApplication:
     rate_status: Callable[[str, bool, datetime], RateLimitDecision]
     playlists: Playlists | None = None
     notifications: Notifications | None = None
+    comment_delete_enabled: bool = False
+
+    def _comment_id(self, path):
+        parent, _, segment = path.rpartition("/")
+        if self.comment_delete_enabled and parent == "/api/v1/comments":
+            return unquote(segment.partition(";")[0]) or None
+        return None
 
     def matches(self, path):
         parent, _, segment = path.rpartition("/")
         return ((parent + "/" == _PREFIX and bool(segment.partition(";")[0])) or _video_route(path) is not None
+                or self._comment_id(path) is not None
                 or (self.playlists is not None and _playlist_route(path) is not None)
                 or path == _RATE_STATUS or (self.notifications is not None and path == _NOTIFICATIONS))
 
@@ -204,11 +212,14 @@ class OpenAPIUserApplication:
     def dispatch(self, request, body=b""):
         def handle(metadata, _identity):
             video_route = _video_route(metadata.path)
+            comment_id = self._comment_id(metadata.path)
             playlist_route = _playlist_route(metadata.path) if self.playlists is not None else None
             comments = video_route is not None and video_route[1] == "comments"
             methods = ("GET", "HEAD", "POST", "OPTIONS") if comments else ("GET", "HEAD", "OPTIONS")
             if playlist_route is not None:
                 methods = playlist_route[0]
+            if comment_id is not None:
+                methods = ("DELETE", "OPTIONS")
             if metadata.method not in methods:
                 raise UserBindingError("Request method is not supported")
             try:
@@ -218,6 +229,17 @@ class OpenAPIUserApplication:
                 return Response(response.status, response.body, {"Content-Type": "application/json;charset=UTF-8"})
             if metadata.method == "OPTIONS":
                 return Response(200, b"", {"Allow": ",".join(methods), "Accept-Patch": ""})
+
+            if comment_id is not None:
+                user_id = identity["userId"]
+                if user_id is None:
+                    raise UserRequestError(15, "用户未登录", "OAuth token 未关联用户")
+                if self.users.public(user_id) is None:
+                    raise UserRequestError(14, "用户不存在", "用户不存在, userId = " + user_id)
+                result = self.comment_commands.delete(user_id, comment_id)
+                if result.error_message is not None:
+                    return _result(code=1, message=result.error_message)
+                return _result()
 
             if metadata.path == _RATE_STATUS:
                 key = application_key(metadata, identity["clientId"])

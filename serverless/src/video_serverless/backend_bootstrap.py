@@ -413,6 +413,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         rate_status=MongoRateLimitStore(database_provider).status,
         users=OpenAPIUsers(users.users), oauth=oauth, cycle=users.cycle, videos=videos, video_admin=video_entities,
         signed_cover=covers.signed_one, comment_queries=comment_queries, comment_commands=comment_commands,
+        comment_delete_enabled=comment_writes,
         playlists=playlists.store if playlists is not None else None,
         notifications=(
             notifications.notifications if notifications is not None and notifications.reads_enabled else None

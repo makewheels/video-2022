@@ -2,6 +2,10 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 OpenAPI 评论删除离线回归（基线 eaca65d0）。test_scf_comment_delete.py 用内存集合经 backend_scf.main_handler 模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。先复现开启评论写入时 6 例均为 404。DELETE /api/v1/comments/{commentId} 现复用 v1 OAuth 和评论写服务，仅 comment_writes 开启时映射，默认和显式关闭均为 404。
+  - 评论作者或视频上传者可删除顶级评论，级联清除回复及关联点赞并扣减视频评论数，保留无关评论及点赞。其他用户、未鉴权、令牌未关联用户、用户不存在、关闭开关和只读预览均未改变假数据。预览在运行时初始化前返回 403。覆盖断言区分默认 404 与开启后未鉴权 401。
+  - 新增 9 例与 test_route_coverage.py::test_openapi_contract_auth、test_openapi_users.py 离线合跑 67 passed，变更 Python 文件 Ruff 通过。宿主基线 1601 passed、1390 skipped 未全量复跑。仅内存模拟，未部署，M137 仍待真实验收。
+
 - 2026-12-21 M137 CLI/OpenAPI 离线回归（基线 67edb64a）。仅模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。test_scf_rate_limit.py 用内存集合经 backend_scf.main_handler 真分派，复现 GET /api/v1/rateLimit/status 原返回 404，现接入既有 v1 OAuth 和限流存储。CLI api rate-limit-status 仅发送 token 头，即使值为有效访问令牌也缺少 Java OAuthInterceptor 要求的 Authorization Bearer，返回 401。单独 X-API-Key 同样无效，无效 Bearer 返回 401，停用应用返回 403。未改客户端或放宽权限。
   - 活跃应用凭有效 Bearer 可读，按 clientId、非空白 X-API-Key、来源 IP 依次选桶。HTTP 200 的 JSON 可按 client.py 的 code=0、data 解析，覆盖 allowed、minuteLimit、minuteRemaining、resetTime（当前秒加 60）、dayLimit、dayRemaining、retryAfter。状态查询只计算补充后的余额，不建桶、不额外扣减，既有请求限流开关不变。显式只读预览在初始化前返回 403。
   - 8 个新增用例与 test_route_coverage.py::test_openapi_contract_auth、test_openapi_rate_limit.py 合计 15 passed，变更 Python 文件离线 Ruff 通过。按 CLI 源码模拟请求并解析响应，未运行真实 CLI。宿主基线 1593 passed、1390 skipped 未全量复跑，未连接真实服务或数据库，M137 仍待真实验收。
