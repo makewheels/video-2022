@@ -4,6 +4,7 @@
 
 腾讯云 SCF 北京（ap-beijing）已有函数 `video-2022-backend`，Python 3.12 Event，入口 `index.main_handler`，http Trigger，目标域名 `serverless.oneclick.video`。保留当前工作树历史名称。原 Java 服务、OSS 存储和转码链路保持不变。阿里云 FC 路径已停止采用，本文下方的 FC 配置、发布和域名步骤仅供历史追溯，不再执行。
 
+- 2026-12-21 M102/M135 Web 离线补测（test_scf_playback.py）。以 serverless.oneclick.video 为模拟 Host，从 backend_scf.main_handler 进入真实应用分派和 Mongo 映射，运行时注入内存假集合。按 VideoPlayer 字段验证 start、heartbeat、隐藏页面 CLOSE_TAB 的 application/json Blob 普通及 Base64 事件。退出重放再次覆盖同一会话，结束时间可刷新，累计时长不相加，心跳数与历史最大进度保持。显式只读预览四种请求均在运行时初始化前返回 403。新增 3 例通过，与 test_backend_scf、test_backend_viewing_routing 合跑 10 passed，排除 2 个依赖隔离库的用例，新增文件 Ruff 通过。未发现需修复的兼容缺口，未改开关。未打包、未连接云端，未验证浏览器投递或真机，M102/M135 仍待验收。
 - 以 `serverless/src` 为导入根目录，`index.py` 转到 `backend_scf.main_handler`。SCF 必须显式设置 `BACKEND_READ_ONLY_PREVIEW=true` 才进入预览。缺省或 false 沿用旧 SCF 行为，非法值直接报错。
 - 预览要求顶层 `httpMethod=GET` 和明确的 `path`。仅开放 `/healthCheck`、`/healthz` 和 `/video/getPublicVideoList?skip=0&limit=1`（分页示例）。健康检查不初始化数据库。写请求、非 HTTP、混入任务字段及冲突路由返回 403，旧站 Host 返回 421。
 - 2026-12-20 北京 SCF 显式只读预览解包冒烟逐项模拟 video.find、video.count_documents、cover.find、user.find_one 拒权（OperationFailure 13）。列表返回 HTTP 200、业务码 1、未知错误和空 data，响应及冒烟输出不含假敏感标记。双健康路径正常，仅使用一个预览客户端和预览库，每项恢复后同进程列表与基准一致。两文件离线定向 167 passed，Ruff 通过，仅用 fake，未验证云端权限。
