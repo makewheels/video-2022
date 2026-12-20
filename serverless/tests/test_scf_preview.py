@@ -67,3 +67,32 @@ def test_index_preview(monkeypatch):
     probe.assert_called_once_with("mongodb://readonly.invalid", "preview")
     video.find.assert_called_once_with({"visibility": "PUBLIC"}, projection=PROJECTIONS["video"])
     video.find.return_value.sort.return_value.skip.assert_called_once_with(2)
+
+
+PAGE = {"skip": "2", "limit": "1"}
+
+
+@pytest.mark.parametrize("query", [
+    None, [], "skip=0&limit=1", {}, {"skip": "0"}, {"limit": "1"},
+    *(PAGE | {"limit": value} for value in ("0", -1, "", "1.5", True, None, ["1", "0"], "2147483648")),
+    *(PAGE | {"skip": value} for value in ("-1", "bad", [], ["2", "2"], {}, "2147483648")),
+])
+def test_invalid_page_before_runtime(monkeypatch, query):
+    monkeypatch.setattr(backend_scf, "get_runtime", lambda: pytest.fail("unexpected runtime"))
+    event = HEALTH | {"path": LIST, "queryString": query}
+    assert backend_scf.main_handler(event)["statusCode"] == 403
+
+
+def test_page_source_and_host_priority(monkeypatch):
+    monkeypatch.setattr(backend_scf, "get_runtime", lambda: pytest.fail("unexpected runtime"))
+    event = HEALTH | {"path": LIST, "queryString": PAGE, "rawQueryString": "limit=0"}
+    assert backend_scf.main_handler(event)["statusCode"] == 403
+    assert backend_scf.main_handler(event | {"headers": {"Host": "oneclick.video"}})["statusCode"] == 421
+
+
+@pytest.mark.parametrize("query", [
+    {"skip": "0", "limit": "2147483647", "keyword": "demo"},
+    {"skip": 2, "limit": 1},
+])
+def test_valid_page_gate(query):
+    assert backend_scf._preview_gate(HEALTH | {"path": LIST, "queryString": query}) is None

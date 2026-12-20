@@ -24,6 +24,22 @@ def _parameters(event):
     return tuple(pairs)
 
 
+def _valid_page(query):
+    if not isinstance(query, dict):
+        return False
+    for key, minimum in (("skip", 0), ("limit", 1)):
+        value = query.get(key)
+        if isinstance(value, str) and value.isascii() and value.isdecimal():
+            try:
+                value = int(value)
+            except ValueError:
+                return False
+        # Match the public list's signed Java int range.
+        if type(value) is not int or not minimum <= value < 2**31:
+            return False
+    return True
+
+
 def _preview_gate(event):
     denied = Response.text("Read-only preview", 403)
     if not isinstance(event, dict) or event.keys() & {"Type", "Time", "TriggerName", "Message", "Records"}:
@@ -40,7 +56,13 @@ def _preview_gate(event):
         ("httpMethod", "GET"), ("method", "GET"), ("path", event["path"])
     )):
         return denied
-    return preview_gate(event)
+    response = preview_gate(event)
+    if response is not None:
+        return response
+    # Only the public list reaches here. SCF reads a single query source.
+    if event.keys() & {"rawQueryString", "queryStringParameters", "multiValueQueryStringParameters"}:
+        return denied
+    return None if _valid_page(event.get("queryString")) else denied
 
 
 def main_handler(event, context=None):

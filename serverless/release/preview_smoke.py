@@ -28,10 +28,10 @@ def preview_smoke(module, *, scf=False):
           patch("pymongo.MongoClient") as client):
         client.return_value.__getitem__.return_value = db
 
-        def get(path, method="GET"):
+        def get(path, method="GET", *, limit="1"):
             if scf:
                 event = {"httpMethod": method, "path": path, "headers": {"Host": "serverless.oneclick.video"},
-                         "queryString": {"skip": "0", "limit": "1"}}
+                         "queryString": {"skip": "0", "limit": limit}}
                 reply = module.main_handler(event, None)
                 assert reply["isBase64Encoded"] is False
                 return reply
@@ -44,6 +44,7 @@ def preview_smoke(module, *, scf=False):
         alive = get("/healthz")
         assert alive["statusCode"] == 200 and json.loads(alive["body"]) == {"status": "ok"}
         if scf:
+            assert get("/video/getPublicVideoList", limit="0")["statusCode"] == 403
             assert get("/video/getPublicVideoList", "POST")["statusCode"] == 403
             assert module.main_handler({"Records": []}, None)["statusCode"] == 403
         assert get("/heartbeat/add")["statusCode"] == 403
