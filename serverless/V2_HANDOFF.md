@@ -2,6 +2,9 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M102/M136 Android 离线回归（基线 5ad74902，test_scf_android_progress.py）。模拟北京 SCF video-2022-backend 的 Host serverless.oneclick.video，经 backend_scf.main_handler 真实分派及 Mongo 映射，集合全在内存。WatchViewModel 每 10 秒取播放器位置，WatchRepository 整除 1000，Gson 省略空 event。Java 和原后端仅用小写 playing 原值更新毫秒进度，Android 大写 PLAYING 导致匿名和登录两例 POST 成功后 GET 均无进度。现仅对 ANDROID_EXOPLAYER 的 PLAYING 在更新进度时将有效非负整秒转换为 Long 毫秒，原心跳保留，18987 ms → 18 → data.progressInMillis 18000，亚秒不可恢复。PAUSED 不覆盖，小写 playing 仍原值写入。
+  - POST /heartbeat/add 后 GET /progress/getProgress 按 videoId + clientId 隔离匿名客户端，登录按 videoId + viewerId 跨客户端续播。显式只读预览在初始化前拒写（403）。新增 4 例与 test_scf_playback、test_backend_scf、test_backend_viewing_routing 离线合跑 14 passed、2 skipped（无 Mongo），变更 Python 文件 Ruff 通过。未改权限或默认开关，未连接云端，未验证真机播放器跳转，M102/M136 仍待验收。
+
 腾讯云 SCF 北京（ap-beijing）已有函数 `video-2022-backend`，Python 3.12 Event，入口 `index.main_handler`，http Trigger，目标域名 `serverless.oneclick.video`。保留当前工作树历史名称。原 Java 服务、OSS 存储和转码链路保持不变。阿里云 FC 路径已停止采用，本文下方的 FC 配置、发布和域名步骤仅供历史追溯，不再执行。
 
 - 2026-12-21 M102/M135 Web 离线补测（test_scf_playback.py）。以 serverless.oneclick.video 为模拟 Host，从 backend_scf.main_handler 进入真实应用分派和 Mongo 映射，运行时注入内存假集合。按 VideoPlayer 字段验证 start、heartbeat、隐藏页面 CLOSE_TAB 的 application/json Blob 普通及 Base64 事件。退出重放再次覆盖同一会话，结束时间可刷新，累计时长不相加，心跳数与历史最大进度保持。显式只读预览四种请求均在运行时初始化前返回 403。新增 3 例通过，与 test_backend_scf、test_backend_viewing_routing 合跑 10 passed，排除 2 个依赖隔离库的用例，新增文件 Ruff 通过。未发现需修复的兼容缺口，未改开关。未打包、未连接云端，未验证浏览器投递或真机，M102/M135 仍待验收。
