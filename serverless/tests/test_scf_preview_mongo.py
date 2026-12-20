@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 import pymongo
 from pymongo.monitoring import CommandListener
+from test_preview_projection import PROJECTIONS
 from test_user_mongo_reads import isolated_database as isolated_database
 
 from video_serverless import backend_runtime
@@ -41,6 +42,7 @@ def assert_preview_reads(events, database):
             assert pipeline[0] == {"$match": {"visibility": "PUBLIC"}}
         else:
             finds.add(collection)
+            assert event.command["projection"] == PROJECTIONS[collection]
             if collection == "video":
                 assert event.command["filter"] == {"visibility": "PUBLIC"}
     assert finds == {"video", "cover", "user"}
@@ -52,11 +54,11 @@ def test_scf_preview_mongo_scope(isolated_database, monkeypatch):
     db = isolated_database
     db.video.insert_many([
         {"_id": "public", "visibility": "PUBLIC", "createTime": datetime(2025, 1, 1, tzinfo=UTC),
-         "coverId": "poster", "uploaderId": "author"},
+         "coverId": "poster", "uploaderId": "author", "watch": None, "secret": "SENTINEL"},
         {"_id": "private", "visibility": "PRIVATE", "createTime": datetime(2025, 1, 2, tzinfo=UTC)},
     ])
-    db.cover.insert_one({"_id": "poster", "key": "covers/a b.jpg"})
-    db.user.insert_one({"_id": "author", "nickname": "Preview author"})
+    db.cover.insert_one({"_id": "poster", "key": "covers/a b.jpg", "secret": "SENTINEL"})
+    db.user.insert_one({"_id": "author", "nickname": "Preview author", "token": "SENTINEL"})
 
     uri = os.environ["MONGODB_URI"]
     monkeypatch.delenv("MONGODB_URI")
@@ -84,6 +86,8 @@ def test_scf_preview_mongo_scope(isolated_database, monkeypatch):
         assert body["data"]["total"] == 1
         (row,) = body["data"]["list"]
         assert (row["id"], row["visibility"]) == ("public", "PUBLIC")
+        assert "SENTINEL" not in reply["body"]
+        assert row["watchCount"] is None
         assert row["coverUrl"] == "https://covers.invalid/covers/a%20b.jpg"
         assert (row["uploaderId"], row["uploaderName"]) == ("author", "Preview author")
         assert_preview_reads(listener.events, db.name)

@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 import pytest
 from test_backend_runtime import config as config
 from test_fc_watch_notify import OPTIONS, release
+from test_preview_projection import PROJECTIONS
 
 from video_serverless import backend_fc, backend_runtime
 from video_serverless.business.youtube_covers import YOUTUBE_COVER_CALLBACK_PATH
@@ -82,7 +83,7 @@ def test_public_list_without_journals(preview, config, monkeypatch):
     event = {"requestContext": {"http": {"method": "GET", "path": LIST}}, "rawQueryString": "skip=0&limit=1"}
     data = json.loads(backend_fc.handler(event, None)["body"])["data"]
     assert data["total"] == 1 and data["list"][0]["coverUrl"] == "https://covers.invalid/key"
-    video.find.assert_called_once_with({"visibility": "PUBLIC"})
+    video.find.assert_called_once_with({"visibility": "PUBLIC"}, projection=PROJECTIONS["video"])
     video.count_documents.assert_called_once_with({"visibility": "PUBLIC"})
     video.find.side_effect = RuntimeError("fixture")
     assert json.loads(backend_fc.handler(event, None)["body"])["code"] == 1

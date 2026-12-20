@@ -2,6 +2,7 @@ import json
 from unittest.mock import MagicMock
 
 import pytest
+from test_preview_projection import PROJECTIONS
 
 from video_serverless import backend_runtime, backend_scf
 
@@ -64,5 +65,5 @@ def test_index_preview(monkeypatch):
     assert reply["statusCode"] == 200 and not reply["isBase64Encoded"]
     assert json.loads(reply["body"])["data"] == {"list": [], "total": 0}
     probe.assert_called_once_with("mongodb://readonly.invalid", "preview")
-    video.find.assert_called_once_with({"visibility": "PUBLIC"})
+    video.find.assert_called_once_with({"visibility": "PUBLIC"}, projection=PROJECTIONS["video"])
     video.find.return_value.sort.return_value.skip.assert_called_once_with(2)

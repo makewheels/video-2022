@@ -4,7 +4,8 @@ from bson import ObjectId
 
 
 class MongoCoverUrls:
-    def __init__(self, database_provider, urls):
+    def __init__(self, database_provider, urls, *, preview=False):
+        self._preview = preview
         self._database_provider = database_provider
         self._urls = urls
 
@@ -19,7 +20,8 @@ class MongoCoverUrls:
 
     def signed(self, cover_ids):
         keys = [ObjectId(value) if ObjectId.is_valid(value) else value for value in cover_ids]
-        documents = list(self._database_provider().get_collection("cover").find({"_id": {"$in": keys}}))
+        options = {"projection": {"_id": 1, "key": 1}} if self._preview else {}
+        documents = list(self._database_provider().get_collection("cover").find({"_id": {"$in": keys}}, **options))
         by_key = {}
         for document in documents:
             key = document.get("key")

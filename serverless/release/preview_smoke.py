@@ -57,7 +57,10 @@ def preview_smoke(module, *, scf=False):
         assert row["id"] == "item" and row["coverUrl"] == "https://covers.invalid/a/b%20c.jpg"
         assert client.call_args.args == (config["V2_PREVIEW_MONGODB_URI"],)
         client.return_value.__getitem__.assert_called_once_with("fixture")
-        video.find.assert_called_once_with({"visibility": "PUBLIC"})
+        projection = video.find.call_args.kwargs["projection"]
+        video.find.assert_called_once_with({"visibility": "PUBLIC"}, projection=projection)
+        assert projection["visibility"] == projection["watch.watchCount"] == 1
+        assert "watch" not in projection and "secret" not in projection
         cursor.skip.assert_called_once_with(0)
         cursor.skip.return_value.limit.assert_called_once_with(1)
         video.count_documents.assert_called_once_with({"visibility": "PUBLIC"})

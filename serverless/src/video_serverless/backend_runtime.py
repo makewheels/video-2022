@@ -158,7 +158,7 @@ def _preview_runtime(environ):
             or parsed.hostname.rstrip(".") in {"oneclick.video", "www.oneclick.video"}):
         raise ValueError("Invalid preview cover origin")
     db = MongoPublicVideoProbe(uri, database).database
-    videos = build_public_videos(db, PublicCoverUrls(origin.rstrip("/")), ZoneInfo("Asia/Shanghai"))
+    videos = build_public_videos(db, PublicCoverUrls(origin.rstrip("/")), ZoneInfo("Asia/Shanghai"), preview=True)
     return BackendRuntime(PreviewApplication(videos), None, None, None, None, "")
 
 

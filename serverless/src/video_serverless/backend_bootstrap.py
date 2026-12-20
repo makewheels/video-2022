@@ -107,13 +107,13 @@ from video_serverless.viewing_bootstrap import build_viewing_application
 from video_serverless.watch_bootstrap import build_watch_application
 
 
-def build_public_videos(database_provider, urls, display_timezone):
+def build_public_videos(database_provider, urls, display_timezone, *, preview=False):
     def display_date(value):
         return None if value is None else value.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S")
 
-    covers = MongoCoverUrls(database_provider, urls)
-    return PublicVideos(MongoPublicVideos(database_provider, lambda: datetime.now(UTC)),
-                        covers, MongoUserReads(database_provider), display_date)
+    covers = MongoCoverUrls(database_provider, urls, preview=preview)
+    videos = MongoPublicVideos(database_provider, lambda: datetime.now(UTC), preview=preview)
+    return PublicVideos(videos, covers, MongoUserReads(database_provider, preview=preview), display_date)
 
 
 def build_backend_application(database_provider, urls, *, profile, local_clock, display_timezone,
