@@ -30,18 +30,20 @@ def test_gate(monkeypatch, event):
     assert backend_scf.main_handler(event)["statusCode"] == 403
 
 
-def test_health(monkeypatch):
+@pytest.mark.parametrize("fields", [{}, {"body": None}, {"body": ""}])
+def test_health(monkeypatch, fields):
     monkeypatch.setattr(backend_scf, "get_runtime", lambda: pytest.fail("unexpected runtime"))
     entry = backend_scf.main_handler
-    assert entry(HEALTH)["statusCode"] == 200
-    assert entry(HEALTH | {"path": "/healthCheck"})["body"].startswith("ok ")
+    assert entry(HEALTH | fields)["statusCode"] == 200
+    assert entry(HEALTH | fields | {"path": "/healthCheck"})["body"].startswith("ok ")
     assert entry(HEALTH | {"headers": {"X-Forwarded-Host": "www.oneclick.video"}})["statusCode"] == 421
     monkeypatch.setenv(FLAG, "invalid")
     with pytest.raises(ValueError, match=FLAG):
         entry(HEALTH)
 
 
-def test_index_preview(monkeypatch):
+@pytest.mark.parametrize("fields", [{}, {"body": None}, {"body": ""}])
+def test_index_preview(monkeypatch, fields):
     from index import main_handler
 
     probe = MagicMock()
@@ -49,7 +51,7 @@ def test_index_preview(monkeypatch):
     monkeypatch.setenv("MONGODB_URI", "mongodb://legacy.invalid")
     monkeypatch.delenv("V2_PREVIEW_MONGODB_URI", raising=False)
     event = {"httpMethod": "GET", "path": LIST, "headers": {"host": "serverless.oneclick.video"},
-             "queryString": {"skip": "2", "limit": "1"}}
+             "queryString": {"skip": "2", "limit": "1"}, **fields}
     with pytest.raises(ValueError, match="V2_PREVIEW_MONGODB_URI"):
         main_handler(event)
     probe.assert_not_called()
@@ -96,3 +98,12 @@ def test_page_source_and_host_priority(monkeypatch):
 ])
 def test_valid_page_gate(query):
     assert backend_scf._preview_gate(HEALTH | {"path": LIST, "queryString": query}) is None
+
+
+@pytest.mark.parametrize("path", ["/healthz", "/healthCheck", LIST])
+@pytest.mark.parametrize("body", [" ", "{}", {}, [], False, 0, {"bad": 1}, "a"])
+def test_preview_body_before_decode_and_runtime(monkeypatch, path, body):
+    monkeypatch.setattr(backend_scf, "get_runtime", lambda: pytest.fail("unexpected runtime"))
+    event = HEALTH | {"path": path, "queryString": PAGE, "body": body, "isBase64Encoded": body == "a"}
+    assert backend_scf.main_handler(event | {"headers": {"Host": "oneclick.video"}})["statusCode"] == 421
+    assert backend_scf.main_handler(event)["statusCode"] == 403

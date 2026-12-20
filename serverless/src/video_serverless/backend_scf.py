@@ -50,6 +50,8 @@ def _preview_gate(event):
         return denied
     if legacy_host(headers):
         return Response.text("Misdirected request", 421)
+    if event.get("body") not in (None, ""):
+        return denied
     if event.get("httpMethod") != "GET" or not event.get("path"):
         return denied
     if any(context.get(key, expected) != expected for key, expected in (

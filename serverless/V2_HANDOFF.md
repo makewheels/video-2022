@@ -7,6 +7,7 @@
 - 以 `serverless/src` 为导入根目录，`index.py` 转到 `backend_scf.main_handler`。SCF 必须显式设置 `BACKEND_READ_ONLY_PREVIEW=true` 才进入预览。缺省或 false 沿用旧 SCF 行为，非法值直接报错。
 - 预览要求顶层 `httpMethod=GET` 和明确的 `path`。仅开放 `/healthCheck`、`/healthz` 和 `/video/getPublicVideoList?skip=0&limit=1`（分页示例）。健康检查不初始化数据库。写请求、非 HTTP、混入任务字段及冲突路由返回 403，旧站 Host 返回 421。
 - 2026-12-20 本地修复，仅显式 SCF 预览列表从 `queryString` 接收单值十进制整数，`skip >= 0`、`limit > 0`，沿用 int32 范围。缺失、畸形或混用查询来源在初始化前返回 403。解包冒烟覆盖 `limit=0`，仅用 fake，未部署。
+- 2026-12-20 显式只读预览 GET 的 body 仅允许缺失、null 或空字符串。两条健康路径和合法分页列表遇到其他值均在解码和运行时初始化前返回 403，旧站 Host 仍优先返回 421。SCF 解包冒烟覆盖健康请求携带空对象和列表携带错误 Base64，仅用 fake，未部署。
 - 列表复用 PreviewApplication，仅使用 `V2_PREVIEW_MONGODB_URI`、`V2_PREVIEW_MONGODB_DATABASE`、`V2_PREVIEW_COVER_BASE_URL`。缺项即失败，无通用库回退。独立账号仅需目标库 video、cover、user 查询权限，封面使用公开 HTTPS 源。代码无法验证实际账号权限。
 - 本次仅本地模拟事件和数据库。在 serverless 目录运行 `uv run --offline --no-sync python -m pytest tests/test_scf_preview.py tests/test_backend_scf.py`。未验证云端触发器、数据库权限或域名，未部署或切流。
 
