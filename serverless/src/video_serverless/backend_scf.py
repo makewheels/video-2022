@@ -48,8 +48,12 @@ def _preview_gate(event):
     context = event.get("requestContext", {})
     if not isinstance(headers, dict) or not isinstance(context, dict):
         return denied
-    if legacy_host(headers):
+    hosts = {key: value for key, value in headers.items() if key.lower() in {"host", "x-forwarded-host"}}
+    strings = {key: value for key, value in hosts.items() if isinstance(value, str)}
+    if legacy_host(strings):
         return Response.text("Misdirected request", 421)
+    if len(strings) != len(hosts):
+        return denied
     if event.get("body") not in (None, ""):
         return denied
     if event.get("httpMethod") != "GET" or not event.get("path"):

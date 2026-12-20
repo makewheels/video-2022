@@ -44,6 +44,9 @@ def preview_smoke(module, *, scf=False):
         alive = get("/healthz")
         assert alive["statusCode"] == 200 and json.loads(alive["body"]) == {"status": "ok"}
         if scf:
+            assert get("/healthz", headers={"hOsT": None})["statusCode"] == 403
+            assert get("/healthCheck", headers={"x-Forwarded-HOST": []})["statusCode"] == 403
+            assert get("/video/getPublicVideoList", headers={"Host": ["oneclick.video"]})["statusCode"] == 403
             assert get("/healthz", body={})["statusCode"] == 403
             assert get("/video/getPublicVideoList", body="a", isBase64Encoded=True)["statusCode"] == 403
             assert get("/video/getPublicVideoList", limit="0")["statusCode"] == 403

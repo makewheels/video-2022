@@ -107,3 +107,17 @@ def test_preview_body_before_decode_and_runtime(monkeypatch, path, body):
     event = HEALTH | {"path": path, "queryString": PAGE, "body": body, "isBase64Encoded": body == "a"}
     assert backend_scf.main_handler(event | {"headers": {"Host": "oneclick.video"}})["statusCode"] == 421
     assert backend_scf.main_handler(event)["statusCode"] == 403
+
+
+@pytest.mark.parametrize("path", ["/healthz", "/healthCheck", LIST])
+@pytest.mark.parametrize("name", ["Host", "hOsT", "X-Forwarded-Host", "x-FoRwArDeD-hOsT"])
+@pytest.mark.parametrize("value", [["oneclick.video"], [], {}, None, False, 0, 1])
+def test_preview_host_before_decode_and_runtime(monkeypatch, path, name, value):
+    monkeypatch.setattr(backend_scf, "get_runtime", lambda: pytest.fail("unexpected runtime"))
+    monkeypatch.setattr(backend_scf.base64, "b64decode", lambda *_: pytest.fail("unexpected decode"))
+    event = HEALTH | {"path": path, "queryString": PAGE, "headers": {name: value}}
+    other = "Host" if name.lower() != "host" else "X-Forwarded-Host"
+    mixed = event | {"headers": {name: value, other: "oneclick.video"}}
+    assert backend_scf.main_handler(mixed)["statusCode"] == 421
+    assert backend_scf.main_handler(event)["statusCode"] == 403
+    assert backend_scf.main_handler(event | {"isBase64Encoded": True})["statusCode"] == 403
