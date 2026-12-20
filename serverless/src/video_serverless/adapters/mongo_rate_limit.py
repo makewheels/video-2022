@@ -1,5 +1,7 @@
 """Mongo owns the clock and atomically refills and debits both buckets in one document."""
 
+from datetime import UTC, timedelta
+
 from pymongo import ReturnDocument
 
 from video_serverless.ports.rate_limit import RateLimitDecision
@@ -41,13 +43,33 @@ class MongoRateLimitStore:
     def ensure_ttl_index(self):
         self._database_provider()["rateLimitBucket"].create_index("expiresAt", expireAfterSeconds=0)
 
-    def consume(self, key, application):
-        db = self._database_provider()
+    @staticmethod
+    def _limits(db, key, application):
         if application:
             config = db["rateLimitConfig"].find_one({"appId": key}) or {}
-            minute, day = config.get("minuteLimit", 60), config.get("dayLimit", 10000)
-        else:
-            minute, day = 30, 5000
+            return config.get("minuteLimit", 60), config.get("dayLimit", 10000)
+        return 30, 5000
+
+    def status(self, key, application, now):
+        db = self._database_provider()
+        minute, day = self._limits(db, key, application)
+        doc = db["rateLimitBucket"].find_one({"_id": key})
+        remaining = [minute, day]
+        if doc:
+            # Project the refill without persisting or debiting it. Mongo stores UTC milliseconds.
+            at = doc["at"]
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=UTC)
+            elapsed = max(0, (now - at) // timedelta(milliseconds=1))
+            remaining = []
+            for name, period in _PERIODS.items():
+                capacity = doc[name + "Limit"]
+                remaining.append(min(capacity, (doc[name] + elapsed * capacity) // period))
+        return RateLimitDecision(minute, day, *remaining, int(now.timestamp()) + 60, 0)
+
+    def consume(self, key, application):
+        db = self._database_provider()
+        minute, day = self._limits(db, key, application)
         now = self._clock() if self._clock else "$$NOW"
         doc = db["rateLimitBucket"].find_one_and_update(
             {"_id": key}, _debit_pipeline(minute, day, now),

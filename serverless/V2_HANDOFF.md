@@ -2,6 +2,10 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 CLI/OpenAPI 离线回归（基线 67edb64a）。仅模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。test_scf_rate_limit.py 用内存集合经 backend_scf.main_handler 真分派，复现 GET /api/v1/rateLimit/status 原返回 404，现接入既有 v1 OAuth 和限流存储。CLI api rate-limit-status 仅发送 token 头，即使值为有效访问令牌也缺少 Java OAuthInterceptor 要求的 Authorization Bearer，返回 401。单独 X-API-Key 同样无效，无效 Bearer 返回 401，停用应用返回 403。未改客户端或放宽权限。
+  - 活跃应用凭有效 Bearer 可读，按 clientId、非空白 X-API-Key、来源 IP 依次选桶。HTTP 200 的 JSON 可按 client.py 的 code=0、data 解析，覆盖 allowed、minuteLimit、minuteRemaining、resetTime（当前秒加 60）、dayLimit、dayRemaining、retryAfter。状态查询只计算补充后的余额，不建桶、不额外扣减，既有请求限流开关不变。显式只读预览在初始化前返回 403。
+  - 8 个新增用例与 test_route_coverage.py::test_openapi_contract_auth、test_openapi_rate_limit.py 合计 15 passed，变更 Python 文件离线 Ruff 通过。按 CLI 源码模拟请求并解析响应，未运行真实 CLI。宿主基线 1593 passed、1390 skipped 未全量复跑，未连接真实服务或数据库，M137 仍待真实验收。
+
 - 2026-12-21 M102/M136 Android 离线回归（基线 5ad74902，test_scf_android_progress.py）。模拟北京 SCF video-2022-backend 的 Host serverless.oneclick.video，经 backend_scf.main_handler 真实分派及 Mongo 映射，集合全在内存。WatchViewModel 每 10 秒取播放器位置，WatchRepository 整除 1000，Gson 省略空 event。Java 和原后端仅用小写 playing 原值更新毫秒进度，Android 大写 PLAYING 导致匿名和登录两例 POST 成功后 GET 均无进度。现仅对 ANDROID_EXOPLAYER 的 PLAYING 在更新进度时将有效非负整秒转换为 Long 毫秒，原心跳保留，18987 ms → 18 → data.progressInMillis 18000，亚秒不可恢复。PAUSED 不覆盖，小写 playing 仍原值写入。
   - POST /heartbeat/add 后 GET /progress/getProgress 按 videoId + clientId 隔离匿名客户端，登录按 videoId + viewerId 跨客户端续播。显式只读预览在初始化前拒写（403）。新增 4 例与 test_scf_playback、test_backend_scf、test_backend_viewing_routing 离线合跑 14 passed、2 skipped（无 Mongo），变更 Python 文件 Ruff 通过。未改权限或默认开关，未连接云端，未验证真机播放器跳转，M102/M136 仍待验收。
 

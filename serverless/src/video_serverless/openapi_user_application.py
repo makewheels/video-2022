@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Callable
 from urllib.parse import unquote
 
@@ -11,6 +12,7 @@ from video_serverless.business.notifications import Notifications
 from video_serverless.business.oauth import OAuthAccess, OAuthIdentityError
 from video_serverless.business.openapi_users import OpenAPIUsers
 from video_serverless.business.public_videos import PublicVideos
+from video_serverless.business.rate_limit import application_key
 from video_serverless.business.video_admin import VideoAdmin
 from video_serverless.business.video_status import VideoStatusError
 from video_serverless.comment_application import _row, comment_page
@@ -19,6 +21,7 @@ from video_serverless.http import Response
 from video_serverless.notification_application import notification_page
 from video_serverless.playback_json import _spring_object
 from video_serverless.ports.playlists import Playlists
+from video_serverless.ports.rate_limit import RateLimitDecision
 from video_serverless.profile_json import _string as _dto_string
 from video_serverless.public_video_application import _integer, _string
 from video_serverless.request_cycle import CycleResult, RequestCycle
@@ -30,6 +33,7 @@ _PREFIX = "/api/v1/users/"
 _VIDEOS = "/api/v1/videos"
 _PLAYLISTS = "/api/v1/playlists"
 _NOTIFICATIONS = "/api/v1/notifications"
+_RATE_STATUS = "/api/v1/rateLimit/status"
 
 
 def _video_route(path):
@@ -93,6 +97,7 @@ class OpenAPIUserApplication:
     signed_cover: Callable[[str | None], str | None]
     comment_queries: Comments
     comment_commands: CommentWrites
+    rate_status: Callable[[str, bool, datetime], RateLimitDecision]
     playlists: Playlists | None = None
     notifications: Notifications | None = None
 
@@ -100,7 +105,7 @@ class OpenAPIUserApplication:
         parent, _, segment = path.rpartition("/")
         return ((parent + "/" == _PREFIX and bool(segment.partition(";")[0])) or _video_route(path) is not None
                 or (self.playlists is not None and _playlist_route(path) is not None)
-                or (self.notifications is not None and path == _NOTIFICATIONS))
+                or path == _RATE_STATUS or (self.notifications is not None and path == _NOTIFICATIONS))
 
     def _video(self, request, identity, video_id, resource):
         if not video_id:
@@ -213,6 +218,15 @@ class OpenAPIUserApplication:
                 return Response(response.status, response.body, {"Content-Type": "application/json;charset=UTF-8"})
             if metadata.method == "OPTIONS":
                 return Response(200, b"", {"Allow": ",".join(methods), "Accept-Patch": ""})
+
+            if metadata.path == _RATE_STATUS:
+                key = application_key(metadata, identity["clientId"])
+                status = self.rate_status(key if key is not None else metadata.remote_addr,
+                                          key is not None, self.oauth.clock())
+                return _result(dict(allowed=True, minuteLimit=status.minute_limit,
+                                    minuteRemaining=status.minute_remaining, resetTime=status.reset,
+                                    dayLimit=status.day_limit, dayRemaining=status.day_remaining,
+                                    retryAfter=status.retry_after))
 
             if self.notifications is not None and metadata.path == _NOTIFICATIONS:
                 page = _integer(metadata, "page", 0)

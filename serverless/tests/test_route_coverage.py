@@ -176,7 +176,7 @@ def test_openapi_contract_auth(backend, default_app, default):
     assert unmapped == {
         ("POST", "/api/v1/videos/{videoId}/upload-credentials"),
         ("POST", "/api/v1/videos/{videoId}/upload-complete"),
-        ("DELETE", "/api/v1/comments/{commentId}"), ("GET", "/api/v1/rateLimit/status"),
+        ("DELETE", "/api/v1/comments/{commentId}"),
     }
     assert rejected_methods == {
         ("POST", "/api/v1/videos"), ("PATCH", "/api/v1/videos/{videoId}"), ("DELETE", "/api/v1/videos/{videoId}"),

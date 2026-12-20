@@ -19,6 +19,7 @@ from video_serverless.adapters.mongo_openapi_webhooks import MongoOpenAPIWebhook
 from video_serverless.adapters.mongo_oss_access_batches import MongoOssAccessBatches
 from video_serverless.adapters.mongo_playlists import MongoPlaylists
 from video_serverless.adapters.mongo_public_videos import MongoPublicVideos
+from video_serverless.adapters.mongo_rate_limit import MongoRateLimitStore
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
 from video_serverless.adapters.mongo_share_links import MongoShareLinks
 from video_serverless.adapters.mongo_subscription_reads import MongoSubscriptionReads
@@ -409,6 +410,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     else:
         oauth = OAuthAccess(store=MongoOAuthAccess(database_provider), clock=oauth_clock)
     openapi_users = OpenAPIUserApplication(
+        rate_status=MongoRateLimitStore(database_provider).status,
         users=OpenAPIUsers(users.users), oauth=oauth, cycle=users.cycle, videos=videos, video_admin=video_entities,
         signed_cover=covers.signed_one, comment_queries=comment_queries, comment_commands=comment_commands,
         playlists=playlists.store if playlists is not None else None,

@@ -2,12 +2,17 @@ from video_serverless.ports.rate_limit import RateLimitDecision, RateLimitStore
 from video_serverless.ports.request_identity import RequestMetadata
 
 
-def check_limit(store: RateLimitStore, request: RequestMetadata, client_id: str | None) -> RateLimitDecision:
+def application_key(request: RequestMetadata, client_id: str | None) -> str | None:
     if client_id is not None:
-        return store.consume(client_id, True)
+        return client_id
     api_key = request.first_header("X-API-Key")
-    if api_key is not None and api_key.strip():
-        return store.consume(api_key, True)
+    return api_key if api_key and api_key.strip() else None
+
+
+def check_limit(store: RateLimitStore, request: RequestMetadata, client_id: str | None) -> RateLimitDecision:
+    key = application_key(request, client_id)
+    if key is not None:
+        return store.consume(key, True)
     authorization = request.first_header("Authorization")
     if authorization is not None and authorization.startswith("Bearer "):
         return store.consume(authorization[7:], True)
