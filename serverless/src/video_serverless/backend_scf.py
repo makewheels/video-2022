@@ -4,7 +4,7 @@ import base64
 import os
 from urllib.parse import urlencode
 
-from video_serverless.backend_runtime import get_legacy_runtime as get_runtime
+from video_serverless.backend_runtime import get_scf_runtime as get_runtime
 from video_serverless.backend_runtime import preview_enabled
 from video_serverless.http import Response
 from video_serverless.ports.request_identity import RequestMetadata

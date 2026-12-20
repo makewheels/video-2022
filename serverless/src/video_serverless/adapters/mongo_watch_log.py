@@ -7,8 +7,9 @@ from decimal import Decimal
 from bson import ObjectId
 from bson.decimal128 import Decimal128
 from bson.int64 import Int64
-from pymongo import ReturnDocument
+from pymongo import ReadPreference, ReturnDocument, WriteConcern
 from pymongo.errors import DuplicateKeyError
+from pymongo.read_concern import ReadConcern
 
 from video_serverless.adapters.mongo_users import _text
 from video_serverless.ports.watch_log import WatchVideo
@@ -28,6 +29,10 @@ def _ip_document(value):
     if isinstance(value, Decimal):
         return Decimal128(value)
     return value
+
+
+class _ClaimConflict(Exception):
+    pass
 
 
 class MongoWatchLogStore:
@@ -52,18 +57,53 @@ class MongoWatchLogStore:
         return None if record is None else WatchVideo(
             _text(record["_id"]), _text(record.get("title")), _text(record.get("status", "CREATED")))
 
-    def increment(self, video_id):
+    def increment(self, video_id, **options):
         row = self._database_provider().get_collection("video").find_one_and_update(
             {"_id": _id(video_id)}, {"$inc": {"watch.watchCount": Int64(1)}},
-            projection={"watch.watchCount": 1}, return_document=ReturnDocument.AFTER, upsert=False
+            projection={"watch.watchCount": 1}, return_document=ReturnDocument.AFTER, upsert=False, **options
         )
         return None if row is None else row["watch"]["watchCount"]
 
-    def save_once(self, event):
+    @staticmethod
+    def _identity(event):
         visit = event.visit
         key = json.dumps([visit.video_id, visit.session_id, event.video_status]).encode()
         # Reuse Mongo's existing unique _id index without changing shared indexes.
-        identity = ObjectId(hashlib.sha256(key).digest()[:12])
+        return ObjectId(hashlib.sha256(key).digest()[:12])
+
+    def count_once(self, event):
+        db = self._database_provider()
+        store = MongoWatchLogStore(lambda: db)
+        identity = self._identity(event)
+        visit = event.visit
+
+        def write(active):
+            try:
+                store.save(event, identity, session=active)
+            except DuplicateKeyError as error:
+                raise _ClaimConflict from error
+            count = store.increment(visit.video_id, session=active)
+            if count is None:
+                raise ValueError("Watch increment did not return a count")
+            return count
+
+        # Unsupported deployments must fail the transactional write without fallback.
+        try:
+            with db.client.start_session() as session:
+                return session.with_transaction(
+                    write, read_concern=ReadConcern("snapshot"), write_concern=WriteConcern(w="majority"),
+                    read_preference=ReadPreference.PRIMARY,
+                )
+        except _ClaimConflict:
+            query = {"_id": identity, "videoId": visit.video_id, "sessionId": visit.session_id,
+                     "videoStatus": event.video_status}
+            if db.get_collection("watchLog").find_one(query, {"_id": 1}, max_time_ms=1000) is None:
+                raise
+            return None
+
+    def save_once(self, event):
+        visit = event.visit
+        identity = self._identity(event)
         try:
             self.save(event, identity)
         except DuplicateKeyError:
@@ -72,7 +112,7 @@ class MongoWatchLogStore:
             raise
         return True
 
-    def save(self, event, identity=None):
+    def save(self, event, identity=None, **options):
         visit = event.visit
         fields = {"videoId": visit.video_id, "clientId": visit.client_id, "sessionId": visit.session_id,
                   "viewerId": visit.viewer_id, "ip": visit.ip, "userAgent": visit.user_agent,
@@ -82,4 +122,4 @@ class MongoWatchLogStore:
             document["_id"] = identity
         if event.ip_info is not None:
             document["ipInfo"] = _ip_document(event.ip_info)
-        self._database_provider().get_collection("watchLog").insert_one(document)
+        self._database_provider().get_collection("watchLog").insert_one(document, **options)

@@ -190,7 +190,7 @@ def build_from_env(environ, *, paid_task_lookup=None):
     return _build_runtime(environ, paid_task_lookup=paid_task_lookup, on_ready=None)
 
 
-def _build_runtime(environ, *, on_ready, paid_task_lookup=None):
+def _build_runtime(environ, *, on_ready, paid_task_lookup=None, atomic_watch=False):
     if on_ready is not None and not callable(on_ready):
         raise ValueError("Expected a callable video ready handler")
     if preview_enabled(environ):
@@ -289,7 +289,7 @@ def _build_runtime(environ, *, on_ready, paid_task_lookup=None):
     app = build_backend_application(db, SignedUrls(bucket), profile="prod", local_clock=local_clock,
                                     display_timezone=zone, worker=worker, datacenter=datacenter,
                                     ip_locations=ReadOnlyLocations(db) if watch_enabled else None,
-                                    watch_notify=notifier, fc_watch=watch_enabled,
+                                    watch_notify=notifier, fc_watch=watch_enabled, atomic_watch=atomic_watch,
                                     playback_signature_secret=playback_secret or None,
                                     internal_base_url=internal_base or None, file_redirects=file_redirects,
                                     raw_completion_queue=queue, cloud_callback=callback,
@@ -315,16 +315,22 @@ def get_legacy_runtime():
     return _cached_runtime(preview_default="false")
 
 
-def _cached_runtime(*, preview_default):
+def get_scf_runtime():
+    return _cached_runtime(preview_default="false", scf=True)
+
+
+def _cached_runtime(*, preview_default, scf=False):
     global _runtime
     flag = "BACKEND_READ_ONLY_PREVIEW"
     value = os.environ.get(flag, preview_default)
-    key = (preview_default, value)
+    atomic = scf and value.lower() == "false" and os.environ.get(
+        "ENABLE_SCF_WATCH_TRANSACTION", "false").lower() == "true"
+    key = (preview_default, value, atomic)
     with _lock:
         if _runtime is None:
             _runtime = {}
         if key not in _runtime:
             env = dict(os.environ)
             env[flag] = value
-            _runtime[key] = build_from_env(env)
+            _runtime[key] = (_build_runtime(env, on_ready=None, atomic_watch=True) if atomic else build_from_env(env))
         return _runtime[key]

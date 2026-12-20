@@ -105,3 +105,16 @@
 1. 核对实际 ZIP、Python 3.12 冷启动、FC 版本与触发器、v2 TLS 和访问日志，确认无定时器、自动迁移或默认数据写入。现有 dev 触发器匿名 GET/POST，需核对公开写路由及限流。确认常规发布前签发的 v2 链接在有效期内仍可播放。
 2. 核实共享 Mongo 权限、事务、ID 分配和真实并发去重。确认 OSS 桶、封面路径、HLS、回调与前端请求均归 v2。创建和文件上传依赖尚未传入，就绪任务保持关闭。公开列表冒烟不能证明完整业务可用。
 3. 核对流水线可选变量传递和群权限。用独立会话验证一条日志、一次计数、一张卡，重放、分片和失败不追加，飞书不可达时观看仍成功。全程保持旧站配置不变。
+
+### 腾讯 SCF 观看事务
+
+12 月 20 日的诊断见 tests/watch_increment_handoff.md。默认路径仍可复现写前失败后重放漏计。仅在非预览 SCF 已启用 ENABLE_WATCH_LOG、所有观看写入方统一且 Mongo 支持多文档事务时，显式设置 ENABLE_SCF_WATCH_TRANSACTION=true 并重建运行时。未修改发布配置。双 READY 新事件在同一事务插入原有稳定 _id 日志并递增计数。standalone 写入会报错，无非事务回退。历史残缺日志无法据此补计。
+
+提交重试交给 PyMongo。最终结果未知时返回失败且不发飞书，后续请求沿用事件去重。提交成功后通知仍为尽力发送，进程退出或提交回执丢失可能漏发。
+
+在宿主 serverless 目录运行专项测试，需要 PATH 中有 mongod。测试自行启动随机回环端口的临时单节点副本集，核对进程 PID，退出后清理，不使用外部 Mongo URI。未设置 RUN_LOCAL_WATCH_RS 时跳过副本集用例。
+
+```sh
+env -u MONGODB_URI RUN_LOCAL_WATCH_RS=1 uv run --offline --no-sync python -m pytest -v -rs tests/test_scf_watch_transactions.py tests/test_scf_watch_notify.py tests/test_fc_watch_notify.py
+uv run --offline --no-sync ruff check .
+```

@@ -14,6 +14,7 @@ class WatchLogs:
     clock: Callable[[], datetime]
     notify: Callable[[str | None, int, WatchEvent], None] | None = None
     fc_watch: bool = False
+    atomic_watch: bool = False
 
     def add(self, visit: WatchVisit, requested_status: str) -> int:
         # Includes the controller's existence check before the service's dedup query.
@@ -36,7 +37,11 @@ class WatchLogs:
         now = self.clock()
         info = self.locations.lookup(visit.ip)
         event = WatchEvent(replace(visit, video_id=video.id), video.status, now, info)
-        if claim:
+        if claim and self.atomic_watch:
+            count = self.store.count_once(event)
+            if count is None:
+                return 0
+        elif claim:
             # Concurrent FC invocations must win the same visit before counting or sending.
             if not self.store.save_once(event):
                 return 0
