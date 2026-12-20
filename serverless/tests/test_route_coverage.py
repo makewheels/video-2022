@@ -174,10 +174,10 @@ def test_openapi_contract_auth(backend, default_app, default):
             assert response.status == expected["status"] == 401, (method, path)
             assert json.loads(response.body) == expected["body"], (method, path)
     expected_unmapped = {
-        ("POST", "/api/v1/videos/{videoId}/upload-credentials"),
         ("POST", "/api/v1/videos/{videoId}/upload-complete"),
     }
     if default:
+        expected_unmapped.add(("POST", "/api/v1/videos/{videoId}/upload-credentials"))
         expected_unmapped.add(("DELETE", "/api/v1/comments/{commentId}"))
     assert unmapped == expected_unmapped
     assert rejected_methods == {

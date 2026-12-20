@@ -2,6 +2,9 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 OpenAPI 上传凭证离线回归（基线 8b34c7c5）。test_scf_upload_credentials.py 经 backend_scf.main_handler 模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。开启上传服务时先复现 8 例 404。POST /api/v1/videos/{videoId}/upload-credentials 仅显式注入 upload_objects 时映射，默认关闭。复用 v1 OAuth、视频上传者检查和文件上传服务，只按视频 rawFileId 校验文件归属并签发。upload-complete 仍未映射。
+  - 内存集合与假签发器验证成功字段、无效鉴权、未绑定或不存在的用户、视频及文件缺失或归属不符、关闭和预览。拒绝时均未调用签发器，预览在初始化前返回 403。新增 12 例与 test_route_coverage.py::test_openapi_contract_auth 合跑 14 passed，变更 Python 文件 Ruff 通过。全局 uv 缓存无法加锁，使用 uv run --offline --no-cache --no-sync 复用现有环境。宿主基线 1610 passed、1390 skipped 未全量复跑。未部署，M137 仍待真实验收。
+
 - 2026-12-21 M137 OpenAPI 评论删除离线回归（基线 eaca65d0）。test_scf_comment_delete.py 用内存集合经 backend_scf.main_handler 模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。先复现开启评论写入时 6 例均为 404。DELETE /api/v1/comments/{commentId} 现复用 v1 OAuth 和评论写服务，仅 comment_writes 开启时映射，默认和显式关闭均为 404。
   - 评论作者或视频上传者可删除顶级评论，级联清除回复及关联点赞并扣减视频评论数，保留无关评论及点赞。其他用户、未鉴权、令牌未关联用户、用户不存在、关闭开关和只读预览均未改变假数据。预览在运行时初始化前返回 403。覆盖断言区分默认 404 与开启后未鉴权 401。
   - 新增 9 例与 test_route_coverage.py::test_openapi_contract_auth、test_openapi_users.py 离线合跑 67 passed，变更 Python 文件 Ruff 通过。宿主基线 1601 passed、1390 skipped 未全量复跑。仅内存模拟，未部署，M137 仍待真实验收。
