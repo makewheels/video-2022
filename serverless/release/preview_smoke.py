@@ -60,6 +60,9 @@ def preview_smoke(module, *, scf=False):
         if scf:
             def reject(settings, expected):
                 with patch.dict(os.environ, settings, clear=True):
+                    for health_path in ("/healthCheck", "/healthz"):
+                        assert get(health_path)["statusCode"] == 200
+                    client.assert_not_called()
                     try:
                         get(path)
                     except ValueError as error:
@@ -73,6 +76,9 @@ def preview_smoke(module, *, scf=False):
                 incomplete = settings.copy()
                 del incomplete[key]
                 reject(incomplete, f"Missing preview configuration: {key}")
+            for char in (" ", ".", "$", "/", "\\", '"'):
+                reject(settings | {"V2_PREVIEW_MONGODB_DATABASE": f"private{char}fixture"},
+                       "Invalid preview MongoDB database")
             for suffix in (" ", "\x01", "\x7f", "?", "#"):
                 reject(settings | {"V2_PREVIEW_COVER_BASE_URL": f"https://covers.invalid{suffix}"},
                        "Invalid preview cover origin")

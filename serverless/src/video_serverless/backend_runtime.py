@@ -152,6 +152,9 @@ def _preview_runtime(environ):
     if missing:
         raise ValueError("Missing preview configuration: " + ", ".join(missing))
     uri, database, origin = (environ[key] for key in keys)
+    # PyMongo permits the special authentication database despite the dollar sign.
+    if database != "$external" and any(c in database for c in ' .$/\\\x00"'):
+        raise ValueError("Invalid preview MongoDB database")
     if any(c.isspace() or ord(c) < 32 or c in "\x7f?#" for c in origin):
         raise ValueError("Invalid preview cover origin")
     try:

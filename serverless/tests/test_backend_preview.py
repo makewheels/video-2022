@@ -144,3 +144,22 @@ def test_preview_valid_cover_ports(monkeypatch, authority):
     monkeypatch.setattr(backend_runtime, "MongoPublicVideoProbe", probe)
     backend_runtime.build_from_env(READ | {FLAG: "true", "V2_PREVIEW_COVER_BASE_URL": "https://" + authority})
     probe.assert_called_once()
+
+
+@pytest.mark.parametrize("char", [" ", ".", "$", "/", "\\", "\x00", '"'])
+def test_preview_invalid_database_before_probe(monkeypatch, char):
+    probe = MagicMock()
+    monkeypatch.setattr(backend_runtime, "MongoPublicVideoProbe", probe)
+    settings = READ | {FLAG: "true", "V2_PREVIEW_MONGODB_DATABASE": f"private{char}fixture"}
+    with pytest.raises(ValueError) as error:
+        backend_runtime.build_from_env(settings)
+    assert str(error.value) == "Invalid preview MongoDB database"
+    probe.assert_not_called()
+
+
+@pytest.mark.parametrize("name", ["预览-db_1", "$external"])
+def test_preview_preserves_database(monkeypatch, name):
+    probe = MagicMock()
+    monkeypatch.setattr(backend_runtime, "MongoPublicVideoProbe", probe)
+    backend_runtime.build_from_env(READ | {FLAG: "true", "V2_PREVIEW_MONGODB_DATABASE": name})
+    probe.assert_called_once_with(READ["V2_PREVIEW_MONGODB_URI"], name)
