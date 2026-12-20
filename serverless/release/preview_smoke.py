@@ -57,6 +57,25 @@ def preview_smoke(module, *, scf=False):
         assert get("/heartbeat/add")["statusCode"] == 403
         client.assert_not_called()
         path = "/video/getPublicVideoList"
+        if scf:
+            def reject(settings, expected):
+                with patch.dict(os.environ, settings, clear=True):
+                    try:
+                        get(path)
+                    except ValueError as error:
+                        assert str(error) == expected
+                    else:
+                        raise AssertionError("Invalid SCF preview configuration accepted")
+                    client.assert_not_called()
+
+            settings = config | {"MONGODB_URI": "mongodb://legacy.invalid", "MONGODB_DATABASE": "legacy"}
+            for key in ("V2_PREVIEW_MONGODB_URI", "V2_PREVIEW_MONGODB_DATABASE", "V2_PREVIEW_COVER_BASE_URL"):
+                incomplete = settings.copy()
+                del incomplete[key]
+                reject(incomplete, f"Missing preview configuration: {key}")
+            for port in ("abc", "", "0", "65536"):
+                reject(settings | {"V2_PREVIEW_COVER_BASE_URL": f"https://covers.invalid:{port}"},
+                       "Invalid preview cover origin")
         reply = get(path)
         assert reply["statusCode"] == 200
         result = json.loads(reply["body"])
