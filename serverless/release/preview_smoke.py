@@ -14,8 +14,12 @@ def preview_smoke(module, *, scf=False):
         config.pop("BACKEND_HTTP_ONLY")
     video = MagicMock(spec_set=["find", "count_documents"])
     cursor = video.find.return_value.sort.return_value
-    cursor.skip.return_value.limit.return_value.__iter__.return_value = [
-        {"_id": "item", "visibility": "PUBLIC", "coverId": "cover", "uploaderId": "user"}]
+    item = {"_id": "item", "visibility": "PUBLIC", "coverId": "cover", "uploaderId": "user"}
+    if scf:
+        from datetime import UTC, datetime
+
+        item["createTime"] = datetime(2026, 1, 1, tzinfo=UTC)
+    cursor.skip.return_value.limit.return_value.__iter__.return_value = [item]
     video.count_documents.return_value = 1
     cover = MagicMock(spec_set=["find"])
     cover.find.return_value = [{"_id": "cover", "key": "a/b c.jpg"}]
@@ -88,6 +92,7 @@ def preview_smoke(module, *, scf=False):
             for port in ("abc", "", "0", "65536"):
                 reject(settings | {"V2_PREVIEW_COVER_BASE_URL": f"https://covers.invalid:{port}"},
                        "Invalid preview cover origin")
+            os.environ.update(settings)
         reply = get(path)
         assert reply["statusCode"] == 200
         result = json.loads(reply["body"])
@@ -104,5 +109,31 @@ def preview_smoke(module, *, scf=False):
         cursor.skip.return_value.limit.assert_called_once_with(1)
         video.count_documents.assert_called_once_with({"visibility": "PUBLIC"})
         user.find_one.assert_called_once()
+        if scf:
+            from pymongo.errors import OperationFailure
+
+            marker = "fake-private-permission-detail"
+            for read in (video.find, video.count_documents, cover.find, user.find_one):
+                before = read.call_count
+                read.side_effect = OperationFailure(marker, code=13)
+                try:
+                    denied = get(path)
+                    assert read.call_count == before + 1
+                    assert marker not in json.dumps(denied)
+                    assert denied["statusCode"] == 200
+                    assert json.loads(denied["body"]) == {"code": 1, "message": "未知错误", "data": None}
+                    calls = len(client.mock_calls)
+                    check = get("/healthCheck")
+                    assert check["statusCode"] == 200 and check["body"].startswith("ok ")
+                    live = get("/healthz")
+                    assert live["statusCode"] == 200 and json.loads(live["body"]) == {"status": "ok"}
+                    assert len(client.mock_calls) == calls
+                finally:
+                    read.side_effect = None
+                recovered = get(path)
+                assert recovered["statusCode"] == 200 and json.loads(recovered["body"]) == result
+                assert read.call_count == before + 2
+                client.assert_called_once()
+                client.return_value.__getitem__.assert_called_once_with("fixture")
         video.find.side_effect = RuntimeError("offline")
         assert json.loads(get(path)["body"])["code"] == 1

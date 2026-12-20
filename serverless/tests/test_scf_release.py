@@ -49,7 +49,8 @@ def test_scf_extracted_smoke(candidate):
     assert file_hash(archive) == digest
     command = [sys.executable, "-I", "-S", "-B", str(ROOT / "release/smoke_release.py"),
                "--directory", str(candidate), "--flavor", "scf"]
-    subprocess.run(command, cwd=candidate, env={"TMPDIR": str(candidate)}, check=True)
+    smoke = subprocess.run(command, cwd=candidate, env={"TMPDIR": str(candidate)}, check=True, capture_output=True)
+    assert b"fake-private-permission-detail" not in smoke.stdout + smoke.stderr
     for missing in ("index.py", "dns/__init__.py"):
         canonical_zip({k: v for k, v in payload.items() if k != missing}, archive)
         with pytest.raises(subprocess.CalledProcessError):
