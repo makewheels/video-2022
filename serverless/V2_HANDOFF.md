@@ -6,6 +6,7 @@
 
 - 以 `serverless/src` 为导入根目录，`index.py` 转到 `backend_scf.main_handler`。SCF 必须显式设置 `BACKEND_READ_ONLY_PREVIEW=true` 才进入预览。缺省或 false 沿用旧 SCF 行为，非法值直接报错。
 - 预览要求顶层 `httpMethod=GET` 和明确的 `path`。仅开放 `/healthCheck`、`/healthz` 和 `/video/getPublicVideoList?skip=0&limit=1`（分页示例）。健康检查不初始化数据库。写请求、非 HTTP、混入任务字段及冲突路由返回 403，旧站 Host 返回 421。
+- 2026-12-20 北京 SCF 只读预览在构造 Probe 前拒绝裸主机、错误协议、空主机（含多主机空项）和原始控制字符，固定报错 `Invalid preview MongoDB URI`。保留 mongodb://、mongodb+srv://、多主机、IPv6、转义凭据和查询参数。仅做本地基础检查，不解析 DNS 或完整校验 URI。SCF 解包冒烟使用假配置验证两条健康路径、列表失败时不回退通用库且不初始化客户端、恢复后列表可读。三文件定向 241 passed，离线 Ruff 通过，未部署或切流。
 - 2026-12-20 SCF 只读预览在构造 Probe 前按本地 PyMongo 规则拒绝含空格、点、美元符、正反斜杠、NUL 或双引号的库名，保留 `$external` 特例。错误不回显原值。NUL 用字典测试，其余用假环境验证双健康路径不初始化客户端、列表拒绝非法库名且恢复配置后可读。现有 .venv 定向 244 passed，Ruff 和临时目录模拟解包冒烟通过，未部署。
 - 2026-12-20 SCF 显式只读预览在解析封面地址前拒绝空白、ASCII 控制字符、DEL 和 ?、#，保留合法 HTTPS 端口与末尾斜杠。假配置入口及解包定向测试 235 passed，Ruff 通过，未部署。
 - 2026-12-20 SCF 离线解包冒烟在通用 Mongo 假配置存在时逐项缺省三项预览配置，并验证非法、空、零及越界封面端口，均在构造 MongoClient 前报错且不回显假值。恢复完整配置后列表成功，定向 211 passed，Ruff 通过，未部署。

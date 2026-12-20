@@ -146,12 +146,26 @@ class PublicCoverUrls:
         return self.origin + "/" + quote(key, safe="/")
 
 
+def _validate_preview_uri(uri):
+    scheme, separator, rest = uri.partition("://")
+    if (not separator or scheme not in {"mongodb", "mongodb+srv"}
+            or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in uri)):
+        raise ValueError("Invalid preview MongoDB URI")
+    # Inspect only the seed list, leaving credentials and options untouched.
+    authority = rest.partition("/")[0].partition("?")[0].partition("#")[0]
+    for seed in authority.rpartition("@")[2].split(","):
+        host = seed[1:].partition("]")[0] if seed.startswith("[") else seed.partition(":")[0]
+        if not host.strip():
+            raise ValueError("Invalid preview MongoDB URI")
+
+
 def _preview_runtime(environ):
     keys = ("V2_PREVIEW_MONGODB_URI", "V2_PREVIEW_MONGODB_DATABASE", "V2_PREVIEW_COVER_BASE_URL")
     missing = [key for key in keys if not environ.get(key, "").strip()]
     if missing:
         raise ValueError("Missing preview configuration: " + ", ".join(missing))
     uri, database, origin = (environ[key] for key in keys)
+    _validate_preview_uri(uri)
     # PyMongo permits the special authentication database despite the dollar sign.
     if database != "$external" and any(c in database for c in ' .$/\\\x00"'):
         raise ValueError("Invalid preview MongoDB database")

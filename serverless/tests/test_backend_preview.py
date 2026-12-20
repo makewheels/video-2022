@@ -163,3 +163,31 @@ def test_preview_preserves_database(monkeypatch, name):
     monkeypatch.setattr(backend_runtime, "MongoPublicVideoProbe", probe)
     backend_runtime.build_from_env(READ | {FLAG: "true", "V2_PREVIEW_MONGODB_DATABASE": name})
     probe.assert_called_once_with(READ["V2_PREVIEW_MONGODB_URI"], name)
+
+
+@pytest.mark.parametrize("uri", [
+    "private.invalid:27017", "https://private.invalid", "mongodb://", "mongodb+srv:///db",
+    "mongodb://reader:fixture@?authSource=admin", "mongodb://:27017", "mongodb://[]:27017",
+    "mongodb://first.invalid,,last.invalid", "mongodb://first.invalid,:27017/db",
+    "mongodb://private.invalid/db?appName=a\x00b", "mongodb://private.invalid\n",
+    "mongodb://reader:\tfixture@private.invalid", "mongodb://private.invalid/\x7f",
+])
+def test_preview_invalid_uri_before_probe(monkeypatch, uri):
+    probe = MagicMock()
+    monkeypatch.setattr(backend_runtime, "MongoPublicVideoProbe", probe)
+    with pytest.raises(ValueError) as error:
+        backend_runtime.build_from_env(READ | {FLAG: "true", "V2_PREVIEW_MONGODB_URI": uri})
+    assert str(error.value) == "Invalid preview MongoDB URI"
+    probe.assert_not_called()
+
+
+@pytest.mark.parametrize("uri", [
+    "mongodb://reader%40test:p%2F%3A%40@first.invalid:27017,[::1]:27018/db?replicaSet=rs&tls=true",
+    "mongodb+srv://cluster.invalid/?authSource=admin&appName=a%20b",
+    "mongodb://[2001:db8::1]?readPreferenceTags=a:b,c:d",
+])
+def test_preview_preserves_uri(monkeypatch, uri):
+    probe = MagicMock()
+    monkeypatch.setattr(backend_runtime, "MongoPublicVideoProbe", probe)
+    backend_runtime.build_from_env(READ | {FLAG: "true", "V2_PREVIEW_MONGODB_URI": uri})
+    probe.assert_called_once_with(uri, READ["V2_PREVIEW_MONGODB_DATABASE"])

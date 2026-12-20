@@ -76,6 +76,9 @@ def preview_smoke(module, *, scf=False):
                 incomplete = settings.copy()
                 del incomplete[key]
                 reject(incomplete, f"Missing preview configuration: {key}")
+            for uri in ("private.invalid", "https://private.invalid", "mongodb://reader:fixture@:27017",
+                        "mongodb+srv:///db", "mongodb://private.invalid/?appName=a\nb"):
+                reject(settings | {"V2_PREVIEW_MONGODB_URI": uri}, "Invalid preview MongoDB URI")
             for char in (" ", ".", "$", "/", "\\", '"'):
                 reject(settings | {"V2_PREVIEW_MONGODB_DATABASE": f"private{char}fixture"},
                        "Invalid preview MongoDB database")
