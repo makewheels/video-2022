@@ -113,3 +113,30 @@ def test_preview_rejects_unsafe_cover_origin(origin):
         release.runtime_env(settings, release.PLACEHOLDER)
     with pytest.raises(ValueError):
         backend_runtime.build_from_env(settings)
+
+
+@pytest.mark.parametrize("authority", [
+    "covers.invalid:99999", "covers.invalid:65536", "covers.invalid:", "covers.invalid:0",
+    "covers.invalid:4\t43", "covers.invalid:abc", "covers.invalid:-1", "[::1]:", "[::1]:0", "[fixture]", "[::1",
+])
+def test_scf_preview_rejects_invalid_origin_before_mongo(monkeypatch, authority):
+    from index import main_handler
+
+    probe = MagicMock()
+    monkeypatch.setattr(backend_runtime, "MongoPublicVideoProbe", probe)
+    monkeypatch.setattr(backend_runtime, "_runtime", None)
+    for key, value in READ.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv(FLAG, "true")
+    monkeypatch.setenv("V2_PREVIEW_COVER_BASE_URL", "https://" + authority)
+    with pytest.raises(ValueError, match="^Invalid preview cover origin$"):
+        main_handler({"httpMethod": "GET", "path": LIST, "queryString": {"skip": "0", "limit": "1"}})
+    probe.assert_not_called()
+
+
+@pytest.mark.parametrize("authority", ["covers.invalid", "covers.invalid:1", "[::1]", "[::1]:65535"])
+def test_preview_valid_cover_ports(monkeypatch, authority):
+    probe = MagicMock()
+    monkeypatch.setattr(backend_runtime, "MongoPublicVideoProbe", probe)
+    backend_runtime.build_from_env(READ | {FLAG: "true", "V2_PREVIEW_COVER_BASE_URL": "https://" + authority})
+    probe.assert_called_once()
