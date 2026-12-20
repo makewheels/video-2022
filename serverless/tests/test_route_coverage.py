@@ -212,7 +212,7 @@ def test_developer_factory_contract():
             assert response.status == expected["status"], row["path"]
             assert json.loads(response.body) == expected["body"], row["path"]
     assert missing == {
-        ("GET", "/developer/apps/{appId}/webhooks"), ("POST", "/developer/apps/{appId}/webhooks"),
+        ("POST", "/developer/apps/{appId}/webhooks"),
         ("DELETE", "/developer/apps/{appId}/webhooks/{webhookId}"),
     }
 

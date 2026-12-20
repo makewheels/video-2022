@@ -2,6 +2,9 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 开发者控制台 GET /developer/apps/{appId}/webhooks（宿主基线 8bc267ea，1635 passed、1390 skipped，未全量复跑）。独立开发者工厂开启 apps_enabled 后先复现黄金成功和失败两例 404。现复用开发者身份、OAuth 应用归属条件和 webhookConfig 查询，按已验证应用的存储 ID 读取，不触发 webhook 建索引。无权和不存在统一返回 HTTP 200、code 1。POST、DELETE 仍缺失。
+  - 腾讯北京 SCF video-2022-backend 未装配该工厂，未改主入口。仅通过 backend_scf.main_handler 模拟 serverless.oneclick.video 预览拒绝 403。工厂层覆盖隔离、关闭及读取失败。全局 uv 缓存无法加锁，改用 uv run --offline --no-cache --no-sync 复用现有环境，test_developer_apps.py、test_route_coverage.py::test_developer_factory_contract 和 test_openapi_webhooks.py 合计 84 passed，变更 Python 文件 Ruff 通过。仅内存验证，未打包、未部署、未真实验收。
+
 - 2026-12-21 M137 OpenAPI 上传完成离线回归（宿主基线 f04683d3，1622 passed、1390 skipped，未全量复跑）。test_scf_upload_complete.py 经 backend_scf.main_handler 模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。显式装配队列时先复现 10 例 404。POST /api/v1/videos/{videoId}/upload-complete 仅在 raw_completion_queue 非空时映射，默认关闭。复用 v1 OAuth 用户和视频归属校验、RawCompletionRequests 与旧入口错误映射。
   - 内存集合、MemoryInbox 和假投递器验证成功及重放均返回 code=0、data=null，同一视频仅投递一次，任务停在 SUBMITTED，未启动消费者。未鉴权、无效令牌、未关联或不存在的用户、缺失或他人视频、视频已就绪、原片缺失或未就绪、关闭和只读预览均无入队或视频及文件变更。预览在初始化前返回 403。路由覆盖严格区分默认 404 和开启后未鉴权 401。
   - 新增 13 例与 test_scf_upload_credentials.py、test_route_coverage.py::test_openapi_contract_auth 离线合跑 27 passed，变更 Python 文件 Ruff 通过。未打包、未部署，M137 仍待真实验收。

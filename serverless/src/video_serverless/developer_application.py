@@ -86,7 +86,7 @@ def build_developer_application(*, enabled=False, database_provider=None, jwt_se
     app_tokens = None
     if apps_enabled or webhook_post is not None:
         from video_serverless.developer_app_routes import build_app_routes
-        app_routes = build_app_routes(database_provider, accounts, webhook_post)
+        app_routes = build_app_routes(database_provider, accounts, webhook_post, apps_enabled=apps_enabled)
     if app_tokens_enabled:
         from video_serverless.adapters.app_tokens import AppTokens
         from video_serverless.adapters.mongo_developer_apps import MongoLegacyApps

@@ -28,6 +28,10 @@ def _stored(fields):
     return stored
 
 
+def list_app_configs(collection, app_id):
+    return [_config(doc) for doc in collection.find({"appId": app_id})]
+
+
 class MongoOpenAPIWebhooks:
     def __init__(self, database_provider):
         self._database_provider = database_provider
@@ -66,7 +70,7 @@ class MongoOpenAPIWebhooks:
         return _config({**fields, "_id": identifier})
 
     def list_configs(self, app_id):
-        return [_config(doc) for doc in self._configs.find({"appId": app_id})]
+        return list_app_configs(self._configs, app_id)
 
     def delete_config(self, config_id):
         self._configs.delete_one({"_id": _key(config_id)})

@@ -13,6 +13,7 @@ from video_serverless.business.developer_apps import DeveloperApps
 from video_serverless.business.developer_webhooks import DeveloperWebhooks
 from video_serverless.business.request_identity import IdentityResolver
 from video_serverless.http import Response
+from video_serverless.openapi_webhook_routes import _wire
 from video_serverless.ports.request_identity import RequestMetadata
 
 
@@ -36,6 +37,7 @@ class AppRoutes:
     apps: DeveloperApps
     users: IdentityResolver
     webhooks: DeveloperWebhooks | None = None
+    apps_enabled: bool = False
 
     def dispatch(self, request, accounts):
         path, method = request.path, request.method
@@ -64,12 +66,20 @@ class AppRoutes:
                 data = self.apps.rotate(owner, legacy[1])
         else:
             delete = re.fullmatch(r"/developer/apps/([^/]+)", path) if method == "DELETE" else None
-            if not delete and (method, path) not in {("POST", "/developer/apps"), ("GET", "/developer/apps"),
-                                                      ("GET", "/developer/stats")}:
+            hooks = (re.fullmatch(r"/developer/apps/([^/]+)/webhooks", path)
+                     if self.apps_enabled and method == "GET" else None)
+            if not hooks and not delete and (method, path) not in {
+                ("POST", "/developer/apps"), ("GET", "/developer/apps"), ("GET", "/developer/stats")
+            }:
                 return None
             body = _body(request, ("name", "description"), ("redirectUris", "scopes")) if method == "POST" else None
             header = next((v for k, v in request.headers.items() if k.lower() == "authorization"), "")
             owner = accounts.tokens.identity(header, int(accounts.clock().timestamp()))
+            if hooks:
+                configs = self.apps.oauth.owned_webhooks(owner, hooks[1]) if owner else None
+                if configs is None:
+                    return Response.json({"code": 1, "message": "App not found or access denied", "data": None})
+                return Response.json({"code": 0, "message": "success", "data": [_wire(c) for c in configs]})
             if owner is None:
                 return Response.json({"code": 1, "message": "Unauthorized: invalid or missing developer token",
                                       "data": None})
@@ -84,11 +94,11 @@ class AppRoutes:
         return Response.json({"code": 0, "message": "success", "data": data})
 
 
-def build_app_routes(database_provider, accounts, webhook_post=None):
+def build_app_routes(database_provider, accounts, webhook_post=None, *, apps_enabled=False):
     database = database_provider()
     apps = DeveloperApps(MongoLegacyApps(database), MongoOAuthApps(database), accounts.clock,
                          lambda: uuid4().hex,
                          lambda: "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(32)),
                          accounts.bcrypt)
     webhooks = DeveloperWebhooks(apps.legacy, accounts.clock, webhook_post) if webhook_post is not None else None
-    return AppRoutes(apps, IdentityResolver(MongoUserReads(database_provider)), webhooks)
+    return AppRoutes(apps, IdentityResolver(MongoUserReads(database_provider)), webhooks, apps_enabled)

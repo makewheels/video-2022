@@ -13,7 +13,7 @@ from video_serverless.http import Request
 
 FIXTURES = Path(__file__).resolve().parents[1] / "contracts/developer-auth"
 LEGACY = json.loads((FIXTURES / "legacy-app.json").read_text())[:5]
-OAUTH = json.loads((FIXTURES / "developer-account.json").read_text())[3:7]
+OAUTH = json.loads((FIXTURES / "developer-account.json").read_text())[3:8]
 NOW = datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC)
 
 
@@ -139,3 +139,62 @@ def test_oauth_storage_owner_and_stats():
     doc["developerId"] = "foreign"
     assert json.loads(call(app, OAUTH[2]).body)["code"] == 1
     assert db["oAuthApp"].docs == [doc]
+
+
+def test_console_hooks_scope_and_dates():
+    row = OAUTH[4]
+    app, db = prepare(row)
+    key = ObjectId()
+    db["oAuthApp"].docs[0]["_id"] = key
+    db["webhookConfig"].docs.extend([
+        dict(_id="other", appId="another", secret="private"),
+        dict(_id="mine", appId=str(key), createTime=NOW, status="active", internal="hidden"),
+    ])
+    response = call(app, row, path={"appId": str(key).upper()})
+    assert response.status == 200
+    assert json.loads(response.body) == dict(code=0, message="success", data=[
+        dict(id="mine", appId=str(key), status="active", url=None, events=None, secret=None,
+             createTime="2024-01-02T03:04:05.000Z", updateTime=None)
+    ])
+
+
+@pytest.mark.parametrize("case", ["foreign", "missing", "invalid"])
+def test_console_hooks_denied_before_config_read(case):
+    row = OAUTH[4]
+    app, db = prepare(row)
+    db["webhookConfig"].fail_reads = True
+    headers = row["success"]["request"]["headers"]
+    if case == "foreign":
+        db["oAuthApp"].docs[0]["developerId"] = "another"
+    elif case == "missing":
+        db["oAuthApp"].docs = []
+    else:
+        headers = {"Authorization": "Bearer invalid"}
+    response = call(app, row, headers=headers)
+    assert response.status == 200
+    assert json.loads(response.body) == row["failure"]["response"]["body"]
+
+
+@pytest.mark.parametrize("post", [None, pytest.fail])
+def test_console_hooks_require_apps_enabled(post):
+    db = Database()
+    app = build_developer_application(enabled=True, database_provider=lambda: db,
+                                      jwt_secret="fixture", webhook_post=post)
+    assert call(app, OAUTH[4]).status == 404
+
+
+def test_console_hooks_preview(monkeypatch):
+    from video_serverless import backend_scf
+
+    monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "true")
+    event = dict(httpMethod="GET", path="/developer/apps/example/webhooks",
+                 headers={"Host": "serverless.oneclick.video"})
+    assert backend_scf.main_handler(event)["statusCode"] == 403
+
+
+def test_console_hooks_read_failure():
+    app, db = prepare(OAUTH[4])
+    db["webhookConfig"].fail_reads = True
+    response = call(app, OAUTH[4])
+    assert response.status == 200
+    assert json.loads(response.body) == dict(code=1, message="未知错误", data=None)

@@ -4,6 +4,8 @@ from bson import ObjectId
 from bson.codec_options import CodecOptions
 from pymongo import ReturnDocument
 
+from video_serverless.adapters.mongo_openapi_webhooks import list_app_configs
+
 
 def _record(doc):
     return {**doc, "id": str(doc["_id"])}
@@ -60,6 +62,13 @@ class MongoOAuthApps(_OwnedApps):
 
     def _key(self, app_id):
         return {"_id": ObjectId(app_id) if ObjectId.is_valid(app_id) else app_id}
+
+    def owned_webhooks(self, owner, app_id):
+        app = self.collection.find_one(self._owned(owner, app_id), projection={"_id": 1})
+        if app is None:
+            return None
+        configs = self.database.get_collection("webhookConfig", codec_options=CodecOptions(tz_aware=True, tzinfo=UTC))
+        return list_app_configs(configs, str(app["_id"]))
 
     def stats(self, owner):
         ids = [str(d["_id"]) for d in self.collection.find({"developerId": owner}, {"_id": 1})]
