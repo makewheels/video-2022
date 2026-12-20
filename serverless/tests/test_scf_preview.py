@@ -121,3 +121,23 @@ def test_preview_host_before_decode_and_runtime(monkeypatch, path, name, value):
     assert backend_scf.main_handler(mixed)["statusCode"] == 421
     assert backend_scf.main_handler(event)["statusCode"] == 403
     assert backend_scf.main_handler(event | {"isBase64Encoded": True})["statusCode"] == 403
+
+
+@pytest.mark.parametrize("keyword", [None, [], ["中文"], {}, 0, 1.5, False, True])
+def test_invalid_keyword_before_decode_and_runtime(monkeypatch, keyword):
+    monkeypatch.setattr(backend_scf.base64, "b64decode", lambda *_: pytest.fail("unexpected decode"))
+    monkeypatch.setattr(backend_scf, "get_runtime", lambda: pytest.fail("unexpected runtime"))
+    event = HEALTH | {"path": LIST, "queryString": PAGE | {"keyword": keyword}, "isBase64Encoded": True}
+    assert backend_scf.main_handler(event | {"headers": {"Host": "oneclick.video"}})["statusCode"] == 421
+    assert backend_scf.main_handler(event)["statusCode"] == 403
+
+
+@pytest.mark.parametrize("extra", [{}, {"keyword": ""}, {"keyword": " 中文 + 电影 "}])
+def test_preview_keyword_passthrough(monkeypatch, extra):
+    runtime = MagicMock()
+    monkeypatch.setattr(backend_scf, "get_runtime", lambda: runtime)
+    dispatch = runtime.application.dispatch
+    dispatch.return_value.response = backend_scf.Response.text("ok", 200)
+    query = PAGE | extra | {"other": True}
+    assert backend_scf.main_handler(HEALTH | {"path": LIST, "queryString": query})["statusCode"] == 200
+    assert dispatch.call_args.args[0].parameters == tuple((k, str(v)) for k, v in query.items())

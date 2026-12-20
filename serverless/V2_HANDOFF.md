@@ -6,6 +6,7 @@
 
 - 以 `serverless/src` 为导入根目录，`index.py` 转到 `backend_scf.main_handler`。SCF 必须显式设置 `BACKEND_READ_ONLY_PREVIEW=true` 才进入预览。缺省或 false 沿用旧 SCF 行为，非法值直接报错。
 - 预览要求顶层 `httpMethod=GET` 和明确的 `path`。仅开放 `/healthCheck`、`/healthz` 和 `/video/getPublicVideoList?skip=0&limit=1`（分页示例）。健康检查不初始化数据库。写请求、非 HTTP、混入任务字段及冲突路由返回 403，旧站 Host 返回 421。
+- 2026-12-20 显式 SCF 预览列表允许省略 keyword，空串及中文字符串原样传递，非字符串在解码和初始化前返回 403，旧站 421 优先。离线解包冒烟覆盖对象值，仅用 fake，未部署。
 - 2026-12-20 本地修复，仅显式 SCF 预览列表从 `queryString` 接收单值十进制整数，`skip >= 0`、`limit > 0`，沿用 int32 范围。缺失、畸形或混用查询来源在初始化前返回 403。解包冒烟覆盖 `limit=0`，仅用 fake，未部署。
 - 2026-12-20 显式只读预览 GET 的 body 仅允许缺失、null 或空字符串。两条健康路径和合法分页列表遇到其他值均在解码和运行时初始化前返回 403，旧站 Host 仍优先返回 421。SCF 解包冒烟覆盖健康请求携带空对象和列表携带错误 Base64，仅用 fake，未部署。
 - 2026-12-20 显式 SCF 只读预览的两条健康路径和列表均在解码和初始化前拒绝非字符串 Host / X-Forwarded-Host（忽略大小写，403），旧站字符串优先返回 421，缺 Host 和目标域名保持兼容。含离线解包冒烟，仅用 fake，未部署。

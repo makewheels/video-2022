@@ -68,7 +68,10 @@ def _preview_gate(event):
     # Only the public list reaches here. SCF reads a single query source.
     if event.keys() & {"rawQueryString", "queryStringParameters", "multiValueQueryStringParameters"}:
         return denied
-    return None if _valid_page(event.get("queryString")) else denied
+    query = event.get("queryString")
+    if not _valid_page(query) or not isinstance(query.get("keyword", ""), str):
+        return denied
+    return None
 
 
 def main_handler(event, context=None):

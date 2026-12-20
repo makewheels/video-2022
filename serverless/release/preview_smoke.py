@@ -50,6 +50,8 @@ def preview_smoke(module, *, scf=False):
             assert get("/healthz", body={})["statusCode"] == 403
             assert get("/video/getPublicVideoList", body="a", isBase64Encoded=True)["statusCode"] == 403
             assert get("/video/getPublicVideoList", limit="0")["statusCode"] == 403
+            query = {"skip": "0", "limit": "1", "keyword": {"bad": True}}
+            assert get("/video/getPublicVideoList", queryString=query)["statusCode"] == 403
             assert get("/video/getPublicVideoList", "POST")["statusCode"] == 403
             assert module.main_handler({"Records": []}, None)["statusCode"] == 403
         assert get("/heartbeat/add")["statusCode"] == 403
