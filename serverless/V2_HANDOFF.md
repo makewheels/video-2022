@@ -6,6 +6,7 @@
 
 - 以 `serverless/src` 为导入根目录，`index.py` 转到 `backend_scf.main_handler`。SCF 必须显式设置 `BACKEND_READ_ONLY_PREVIEW=true` 才进入预览。缺省或 false 沿用旧 SCF 行为，非法值直接报错。
 - 预览要求顶层 `httpMethod=GET` 和明确的 `path`。仅开放 `/healthCheck`、`/healthz` 和 `/video/getPublicVideoList?skip=0&limit=1`（分页示例）。健康检查不初始化数据库。写请求、非 HTTP、混入任务字段及冲突路由返回 403，旧站 Host 返回 421。
+- 2026-12-20 SCF 显式只读预览在解析封面地址前拒绝空白、ASCII 控制字符、DEL 和 ?、#，保留合法 HTTPS 端口与末尾斜杠。假配置入口及解包定向测试 235 passed，Ruff 通过，未部署。
 - 2026-12-20 SCF 离线解包冒烟在通用 Mongo 假配置存在时逐项缺省三项预览配置，并验证非法、空、零及越界封面端口，均在构造 MongoClient 前报错且不回显假值。恢复完整配置后列表成功，定向 211 passed，Ruff 通过，未部署。
 - 2026-12-20 本地假配置验证显式 SCF 预览列表在 Mongo 初始化前拒绝非法、空、零、越界封面端口及解析错误，错误不回显原值。现有 .venv 两组预览测试 207 passed，Ruff 通过，未部署。
 - 2026-12-20 显式 SCF 预览列表允许省略 keyword，空串及中文字符串原样传递，非字符串在解码和初始化前返回 403，旧站 421 优先。离线解包冒烟覆盖对象值，仅用 fake，未部署。

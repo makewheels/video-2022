@@ -73,6 +73,9 @@ def preview_smoke(module, *, scf=False):
                 incomplete = settings.copy()
                 del incomplete[key]
                 reject(incomplete, f"Missing preview configuration: {key}")
+            for suffix in (" ", "\x01", "\x7f", "?", "#"):
+                reject(settings | {"V2_PREVIEW_COVER_BASE_URL": f"https://covers.invalid{suffix}"},
+                       "Invalid preview cover origin")
             for port in ("abc", "", "0", "65536"):
                 reject(settings | {"V2_PREVIEW_COVER_BASE_URL": f"https://covers.invalid:{port}"},
                        "Invalid preview cover origin")

@@ -152,12 +152,14 @@ def _preview_runtime(environ):
     if missing:
         raise ValueError("Missing preview configuration: " + ", ".join(missing))
     uri, database, origin = (environ[key] for key in keys)
+    if any(c.isspace() or ord(c) < 32 or c in "\x7f?#" for c in origin):
+        raise ValueError("Invalid preview cover origin")
     try:
         parsed = urlsplit(origin)
         port = parsed.port
     except ValueError:
         raise ValueError("Invalid preview cover origin") from None
-    if (port == 0 or parsed.netloc.endswith(":") or any(c in origin for c in "\r\n\t")
+    if (port == 0 or parsed.netloc.endswith(":")
             or parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
             or parsed.path not in {"", "/"} or parsed.query or parsed.fragment
             or parsed.hostname.rstrip(".") in {"oneclick.video", "www.oneclick.video"}):

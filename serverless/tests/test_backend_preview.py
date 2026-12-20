@@ -117,6 +117,8 @@ def test_preview_rejects_unsafe_cover_origin(origin):
 
 @pytest.mark.parametrize("authority", [
     "covers.invalid:99999", "covers.invalid:65536", "covers.invalid:", "covers.invalid:0",
+    "cov ers.invalid", "covers.invalid ", "cov\u00a0ers.invalid", "cov\x01ers.invalid",
+    "covers.invalid\x7f", "covers.invalid?", "covers.invalid/#",
     "covers.invalid:4\t43", "covers.invalid:abc", "covers.invalid:-1", "[::1]:", "[::1]:0", "[fixture]", "[::1",
 ])
 def test_scf_preview_rejects_invalid_origin_before_mongo(monkeypatch, authority):
@@ -134,7 +136,9 @@ def test_scf_preview_rejects_invalid_origin_before_mongo(monkeypatch, authority)
     probe.assert_not_called()
 
 
-@pytest.mark.parametrize("authority", ["covers.invalid", "covers.invalid:1", "[::1]", "[::1]:65535"])
+@pytest.mark.parametrize("authority", [
+    "covers.invalid", "covers.invalid:1", "covers.invalid:443/", "[::1]", "[::1]:65535",
+])
 def test_preview_valid_cover_ports(monkeypatch, authority):
     probe = MagicMock()
     monkeypatch.setattr(backend_runtime, "MongoPublicVideoProbe", probe)
