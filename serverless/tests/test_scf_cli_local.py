@@ -1,4 +1,4 @@
-"""Offline CLI upload-local through registration of one 720p rendition."""
+"""Offline CLI upload-local registration and unsupported single-rendition finish."""
 
 from copy import deepcopy
 
@@ -6,6 +6,8 @@ from test_openapi_users import USER
 from test_openapi_webhooks import SUCCESS
 from test_scf_cli_upload import cli_request
 from test_scf_upload_flow import UploadCollection, upload_runtime
+
+from video_serverless import backend_scf
 
 
 def test_cli_local_registration(monkeypatch):
@@ -84,3 +86,25 @@ def test_cli_local_registration(monkeypatch):
                 "secretKey": "secret", "sessionToken": "session"}
     assert data["uploadCredentials"].items() >= expected.items()
     assert snapshot()[2:4] == submitted
+
+    # CLI sends the returned ID in the POST query, without a JSON body.
+    finish = {
+        "httpMethod": "POST", "path": "/transcode/local/finishTranscode",
+        "headers": {"Host": "serverless.oneclick.video", "token": "session-" + USER},
+        "queryString": {"transcodeId": data["transcodeId"]},
+    }
+    registered = state()
+    for token in ("session-" + USER, None, "session-other"):
+        headers = {"Host": "serverless.oneclick.video"}
+        if token:
+            headers["token"] = token
+        response = backend_scf.main_handler({**finish, "headers": headers}, None)
+        assert response["statusCode"] == 404
+        assert state() == registered
+
+    runtime.reset_mock()
+    with monkeypatch.context() as preview:
+        preview.setenv("BACKEND_READ_ONLY_PREVIEW", "true")
+        assert backend_scf.main_handler(finish, None)["statusCode"] == 403
+    runtime.assert_not_called()
+    assert state() == registered

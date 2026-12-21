@@ -2,6 +2,9 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 CLI LOCAL 单档完成受阻（基线 a5b341c0）。离线模拟腾讯北京 SCF video-2022-backend，Host serverless.oneclick.video。在同一合成应用登记 720p 后，沿用返回 ID 经 backend_scf.main_handler 请求 POST /transcode/local/finishTranscode?transcodeId=…，普通登录、匿名和其他用户均为 HTTP 404。只读预览在获取运行时前返回 403。视频、文件、转码记录、队列、对象调用及 ID 分配均无变化。
+  - test_route_coverage 将该接口列入 OUTSIDE_BACKEND。Java 校验 LOCAL 和归属后完成单档，LocalScanApplication.scan 按视频遍历各档及封面并推进视频状态，产物异常可留在 pending。缺少可安全复用的单档完成入口，未接入私有扫描事件或修改路由。宿主无 Mongo，定向 test_scf_cli_local、test_route_coverage、test_local_transcodes 共 12 passed、35 skipped、0 failed，Ruff 通过，未全量复跑。
+
 - 2026-12-21 M137 CLI LOCAL 单档登记（80b1d2ac，宿主隔离基线 1663 passed、1448 skipped、0 failed，未配 Mongo，本次未全量复跑）。test_scf_cli_local.py 复用 cli_request 和 upload_runtime，同一内存应用显式启用视频管理及 LOCAL 登记，经 backend_scf.main_handler 离线模拟腾讯北京 SCF video-2022-backend，Host serverless.oneclick.video。合成 1280×720 原片创建、假签发、模拟文件完成及原片完成后，沿用返回的 videoId 请求 POST /transcode/local/createTranscode。
   - 核对单档 720p 归属、源文件、媒体信息、状态、transcodeId、outputDir、m3u8Key 和 uploadCredentials。匿名 HTTP 401、越权 code 23、预览在获取运行时前 HTTP 403，业务记录、签发和队列均无变化。原片完成通知投递一次内存任务，登记未新增投递，未执行消费者。
   - 宿主隔离定向 test_scf_cli_upload、test_scf_upload_flow、test_route_coverage、test_scf_cli_local 共 14 passed、0 failed，1 条 Starlette 弃用警告，Ruff 全目录通过。未复现登记不兼容。仅改测试和交接，默认开关不变，未实际上传、转码或部署。
