@@ -72,6 +72,10 @@ class MongoOpenAPIWebhooks:
     def list_configs(self, app_id):
         return list_app_configs(self._configs, app_id)
 
+    def delete_app_config(self, app_id, config_id):
+        query = {"_id": _key(config_id), "appId": app_id}
+        return self._database_provider()["webhookConfig"].delete_one(query).deleted_count == 1
+
     def delete_config(self, config_id):
         self._configs.delete_one({"_id": _key(config_id)})
 

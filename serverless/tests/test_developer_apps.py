@@ -13,7 +13,7 @@ from video_serverless.http import Request
 
 FIXTURES = Path(__file__).resolve().parents[1] / "contracts/developer-auth"
 LEGACY = json.loads((FIXTURES / "legacy-app.json").read_text())[:5]
-OAUTH = json.loads((FIXTURES / "developer-account.json").read_text())[3:9]
+OAUTH = json.loads((FIXTURES / "developer-account.json").read_text())[3:10]
 NOW = datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC)
 
 
@@ -89,6 +89,9 @@ def prepare(row):
     app.app_routes = replace(app.app_routes, apps=apps)
     if row not in (create, OAUTH[3]):
         assert json.loads(call(app, create).body)["code"] == 0
+    if row is OAUTH[6]:
+        target = row["success"]["request"]["path"]
+        db["webhookConfig"].docs.append(dict(_id=target["webhookId"], appId=target["appId"]))
     if row is OAUTH[5]:
         hook = row["success"]["response"]["body"]["data"]
         db["webhookConfig"].new_id = lambda: hook["id"]
@@ -104,7 +107,10 @@ def prepare(row):
 def test_app_contract(row, outcome):
     app, db = prepare(row)
     db["developerApp"].fail_reads = row is LEGACY[1] and outcome == "failure"
+    before = db["webhookConfig"].docs.copy()
     response = call(app, row, outcome)
+    if row is OAUTH[6]:
+        assert db["webhookConfig"].docs == ([] if outcome == "success" else before)
     expected = row[outcome]["response"]
     assert response.status == expected["status"]
     assert json.loads(response.body) == expected["body"]
@@ -168,6 +174,7 @@ def test_console_hooks_scope_and_dates():
 @pytest.mark.parametrize("row", OAUTH[4:])
 def test_console_hooks_denied_before_config_read(case, row):
     app, db = prepare(row)
+    before = db["webhookConfig"].docs.copy()
     db["webhookConfig"].fail_reads = True
     headers = row["success"]["request"]["headers"]
     if case == "foreign":
@@ -179,7 +186,7 @@ def test_console_hooks_denied_before_config_read(case, row):
     response = call(app, row, headers=headers)
     assert response.status == 200
     assert json.loads(response.body) == row["failure"]["response"]["body"]
-    assert not db["webhookConfig"].docs
+    assert db["webhookConfig"].docs == before
 
 
 def test_console_create_hook_uses_owned_id_and_server_fields():
@@ -205,15 +212,17 @@ def test_console_hooks_require_apps_enabled(post):
                                       jwt_secret="fixture", webhook_post=post)
     assert call(app, OAUTH[4]).status == 404
     assert call(app, OAUTH[5]).status == 404
+    assert call(app, OAUTH[6]).status == 404
     assert not db["webhookConfig"].docs
 
 
-@pytest.mark.parametrize("method", ["GET", "POST"])
+@pytest.mark.parametrize("method", ["GET", "POST", "DELETE"])
 def test_console_hooks_preview(monkeypatch, method):
     from video_serverless import backend_scf
 
     monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "true")
-    event = dict(httpMethod=method, path="/developer/apps/example/webhooks",
+    path = "/developer/apps/example/webhooks" + ("/hook" if method == "DELETE" else "")
+    event = dict(httpMethod=method, path=path,
                  headers={"Host": "serverless.oneclick.video"})
     assert backend_scf.main_handler(event)["statusCode"] == 403
 
@@ -224,3 +233,25 @@ def test_console_hooks_read_failure():
     response = call(app, OAUTH[4])
     assert response.status == 200
     assert json.loads(response.body) == dict(code=1, message="未知错误", data=None)
+
+
+def test_console_delete_hook_scope_and_replay():
+    row = OAUTH[6]
+    app, db = prepare(row)
+    key = ObjectId("abcdef0123456789abcdef01")
+    db["oAuthApp"].docs[0]["_id"] = key
+    target = ObjectId()
+    hooks = db["webhookConfig"].docs
+    hooks.append(dict(_id="sibling", appId=str(key)))
+    survivors = hooks.copy()
+    hooks.append(dict(_id=target, appId=str(key)))
+
+    def delete(identifier):
+        response = call(app, row, path=dict(appId=str(key).upper(), webhookId=identifier))
+        assert response.status == 200
+        assert hooks == survivors
+        return json.loads(response.body)
+
+    assert delete(str(target)) == row["success"]["response"]["body"]
+    for identifier in (str(target), "hook-example", "missing"):
+        assert delete(identifier) == dict(code=1, message="Webhook not found", data=None)

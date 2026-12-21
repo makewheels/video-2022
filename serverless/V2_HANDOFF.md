@@ -2,6 +2,9 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 开发者控制台 DELETE /developer/apps/{appId}/webhooks/{webhookId}（基线 8f6a2608，宿主 1656 passed、1391 skipped，未全量复跑）。黄金成功和未鉴权先复现 404。独立工厂仅在 apps_enabled 开启时复用身份和应用归属校验，按应用存储 ID 与 Webhook _id 联合删除 webhookConfig。缺失、跨应用和重复删除均返回 HTTP 200、code 1、Webhook not found。开发者工厂契约已无缺失路由，主入口默认值未变。
+  - 内存验证只删目标、鉴权及归属拒绝、关闭和上述失败场景。腾讯北京 SCF video-2022-backend 仅离线模拟 serverless.oneclick.video 只读预览拒绝 403。开发者应用、独立工厂契约和 OpenAPI Webhook 定向测试 98 passed，变更 Python 文件 Ruff 通过。未打包、部署或真实验收。
+
 - 2026-12-21 M137 开发者控制台 POST /developer/apps/{appId}/webhooks（基线 6b2e3bee，宿主 1645 passed、1390 skipped，未全量复跑）。黄金成功和失败先复现 404。独立工厂仅在 apps_enabled 开启时复用 GET 身份和归属校验，以存储 ID 注册，仅接收 url、events，服务端生成 secret、状态和时间。覆盖伪造字段、越权及缺失无写、默认关闭。严格覆盖仅余 DELETE。
   - 腾讯北京 SCF video-2022-backend 仅离线模拟 serverless.oneclick.video 预览拒绝 403。内存开发者应用、开发者工厂契约及 OpenAPI Webhook 测试 91 passed，变更文件 Ruff 通过。未启用主入口或投递，未部署及真实验收。
 

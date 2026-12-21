@@ -71,6 +71,8 @@ class AppRoutes:
             delete = re.fullmatch(r"/developer/apps/([^/]+)", path) if method == "DELETE" else None
             hooks = (re.fullmatch(r"/developer/apps/([^/]+)/webhooks", path)
                      if self.apps_enabled and method in {"GET", "POST"} else None)
+            if self.apps_enabled and method == "DELETE":
+                hooks = re.fullmatch(r"/developer/apps/([^/]+)/webhooks/([^/]+)", path)
             if not hooks and not delete and (method, path) not in {
                 ("POST", "/developer/apps"), ("GET", "/developer/apps"), ("GET", "/developer/stats")
             }:
@@ -84,7 +86,11 @@ class AppRoutes:
                 app_id = self.apps.oauth.owned_id(owner, hooks[1]) if owner else None
                 if app_id is None:
                     return Response.json({"code": 1, "message": "App not found or access denied", "data": None})
-                if method == "POST":
+                if method == "DELETE":
+                    if not self.configs.delete_app_config(app_id, hooks[2]):
+                        return Response.json({"code": 1, "message": "Webhook not found", "data": None})
+                    data = None
+                elif method == "POST":
                     body = _body(request, ("url",), ("events",))
                     service = OpenAPIWebhooks(self.configs, self.apps.clock, self.apps.uuid)
                     data = _wire(service.register(app_id, body.get("url"), body.get("events")))

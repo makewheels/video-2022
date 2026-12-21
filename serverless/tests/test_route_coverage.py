@@ -211,9 +211,7 @@ def test_developer_factory_contract():
             expected = row["failure"]["response"]
             assert response.status == expected["status"], row["path"]
             assert json.loads(response.body) == expected["body"], row["path"]
-    assert missing == {
-        ("DELETE", "/developer/apps/{appId}/webhooks/{webhookId}"),
-    }
+    assert not missing
 
 
 def test_default_runtime_is_narrower_than_opt_in_factory(default_app, backend):
