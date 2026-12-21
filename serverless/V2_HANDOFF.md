@@ -2,6 +2,10 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 LOCAL 单档完成业务已隔离验证，尚未接线。腾讯北京 SCF video-2022-backend（serverless.oneclick.video）的 POST /transcode/local/finishTranscode 仍未开放，未改预览、私有事件、默认开关或全视频扫描。
+  - LocalTranscodeFinish.finish(user_id, transcode_id) 按 ID 查任务，校验 LOCAL、用户和视频归属后才允许 FINISHED 重放。额外拒绝非 LOCAL 的 currentProvider 和跨视频播放列表或分片。仅目标档调用 LocalOutputRegistration.register，产物或登记异常直接抛出，可能保留已写文件。成功后保存 FINISHED 和完成时间，VideoReadiness 只汇总各档状态，再调用注入的完成事件发布器和 READY 回调。未扫描其他档产物或封面。
+  - 新增 19 例假端口测试，与 test_scf_cli_local、test_route_coverage、test_local_transcodes、test_local_output_registration、test_local_scan_application、test_video_readiness、test_boundaries 合跑 59 passed、158 skipped、0 failed，未配置 Mongo，1 条 Starlette 弃用警告。Ruff 全目录通过。宿主基线 1721 passed、1391 skipped、0 failed，本轮未全量复跑，未验证并发重放，未打包或部署。
+
 - 2026-12-21 M137 CLI LOCAL 单档完成受阻（基线 a5b341c0）。离线模拟腾讯北京 SCF video-2022-backend，Host serverless.oneclick.video。在同一合成应用登记 720p 后，沿用返回 ID 经 backend_scf.main_handler 请求 POST /transcode/local/finishTranscode?transcodeId=…，普通登录、匿名和其他用户均为 HTTP 404。只读预览在获取运行时前返回 403。视频、文件、转码记录、队列、对象调用及 ID 分配均无变化。
   - test_route_coverage 将该接口列入 OUTSIDE_BACKEND。Java 校验 LOCAL 和归属后完成单档，LocalScanApplication.scan 按视频遍历各档及封面并推进视频状态，产物异常可留在 pending。缺少可安全复用的单档完成入口，未接入私有扫描事件或修改路由。宿主无 Mongo，定向 test_scf_cli_local、test_route_coverage、test_local_transcodes 共 12 passed、35 skipped、0 failed，Ruff 通过，未全量复跑。
 
