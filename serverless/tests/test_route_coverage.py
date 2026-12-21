@@ -42,7 +42,8 @@ def backend():
         public_comment_reads=True, comment_writes=True, video_reactions=True, subscription_reads=True,
         subscription_writes=True, notification_reads=True, notification_writes=True, raw_completion_queue=Mock(),
         cloud_callback=CloudTaskCallbackApplication(callbacks=Mock(), secret="fixture"),
-        share_links=True, playlist_crud=True, traffic_statistics=True, video_admin=True, object_metadata=Mock(),
+        share_links=True, playlist_crud=True, traffic_statistics=True, video_admin=True,
+        openapi_video_patch=True, object_metadata=Mock(),
         file_redirects=Mock(), app_version_admin_key="fixture", openapi_webhooks=True, oauth_exchange=True,
     )
 
@@ -179,9 +180,10 @@ def test_openapi_contract_auth(backend, default_app, default):
         expected_unmapped.add(("POST", "/api/v1/videos/{videoId}/upload-credentials"))
         expected_unmapped.add(("DELETE", "/api/v1/comments/{commentId}"))
     assert unmapped == expected_unmapped
-    assert rejected_methods == {
-        ("POST", "/api/v1/videos"), ("PATCH", "/api/v1/videos/{videoId}"), ("DELETE", "/api/v1/videos/{videoId}"),
-    }
+    expected_rejected = {("POST", "/api/v1/videos"), ("DELETE", "/api/v1/videos/{videoId}")}
+    if default:
+        expected_rejected.add(("PATCH", "/api/v1/videos/{videoId}"))
+    assert rejected_methods == expected_rejected
 
 
 def test_oauth_exchange_contract(backend):

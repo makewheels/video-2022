@@ -25,8 +25,10 @@ from video_serverless.ports.rate_limit import RateLimitDecision
 from video_serverless.profile_json import _string as _dto_string
 from video_serverless.public_video_application import _integer, _string
 from video_serverless.request_cycle import CycleResult, RequestCycle
+from video_serverless.upload_json import _validate
 from video_serverless.user_application import UserBindingError, UserRequestError
 from video_serverless.user_responses import _user
+from video_serverless.video_admin_application import VIDEO_METADATA, video_entity
 from video_serverless.video_responses import transcode_row, video_detail, video_rows
 
 _PREFIX = "/api/v1/users/"
@@ -107,6 +109,7 @@ class OpenAPIUserApplication:
     comment_delete_enabled: bool = False
     upload_credentials: Callable[[str, str], dict] | None = None
     upload_complete: Callable[[str], None] | None = None
+    video_patch: bool = False
 
     def _video_route(self, path):
         return _video_route(path, self.upload_credentials is not None, self.upload_complete is not None)
@@ -227,6 +230,9 @@ class OpenAPIUserApplication:
             comments = video_route is not None and video_route[1] == "comments"
             methods = ("GET", "HEAD", "POST", "OPTIONS") if comments else ("GET", "HEAD", "OPTIONS")
             upload = video_route is not None and video_route[1] in {"upload-credentials", "upload-complete"}
+            patchable = self.video_patch and video_route and video_route[0] and not video_route[1]
+            if patchable:
+                methods = ("GET", "HEAD", "PATCH", "OPTIONS")
             if upload:
                 methods = ("POST", "OPTIONS")
             if playlist_route is not None:
@@ -243,12 +249,27 @@ class OpenAPIUserApplication:
             if metadata.method == "OPTIONS":
                 return Response(200, b"", {"Allow": ",".join(methods), "Accept-Patch": ""})
 
-            if comment_id is not None or upload:
+            patch = patchable and metadata.method == "PATCH"
+            if comment_id is not None or upload or patch:
                 user_id = identity["userId"]
                 if user_id is None:
                     raise UserRequestError(15, "用户未登录", "OAuth token 未关联用户")
                 if self.users.public(user_id) is None:
                     raise UserRequestError(14, "用户不存在", "用户不存在, userId = " + user_id)
+                if patch:
+                    try:
+                        fields = _validate(_spring_object(body, metadata.first_header("Content-Type")),
+                                           VIDEO_METADATA)
+                    except (ValueError, RecursionError, ArithmeticError):
+                        raise UserBindingError("Video update binding failed") from None
+                    fields.setdefault("title", None)
+                    fields.setdefault("description", None)
+                    try:
+                        doc = self.video_admin.update(video_route[0], user_id, fields, watch_settings=False)
+                    except VideoStatusError as error:
+                        message = {1: "未知错误", 22: "视频不存在", 23: "视频与上传者不匹配"}[error.code]
+                        raise UserRequestError(error.code, message, error.detail) from None
+                    return _result(video_entity(doc))
                 if upload:
                     video_id = video_route[0]
                     try:

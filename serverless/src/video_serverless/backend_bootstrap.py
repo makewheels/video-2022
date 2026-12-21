@@ -126,7 +126,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
                               cloud_callback=None, share_links=False, playlist_crud=False,
-                              traffic_statistics=False, video_admin=False, object_metadata=None,
+                              traffic_statistics=False, video_admin=False,
+                              openapi_video_patch=False, object_metadata=None,
                               file_redirects=None, file_access_events=None, app_version_admin_key=None,
                               openapi_webhooks=False, task_events=False, task_event_worker=None,
                               oss_access_batches=False, oss_access_log_bucket=None,
@@ -410,6 +411,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     else:
         oauth = OAuthAccess(store=MongoOAuthAccess(database_provider), clock=oauth_clock)
     openapi_users = OpenAPIUserApplication(
+        video_patch=openapi_video_patch,
         rate_status=MongoRateLimitStore(database_provider).status,
         users=OpenAPIUsers(users.users), oauth=oauth, cycle=users.cycle, videos=videos, video_admin=video_entities,
         signed_cover=covers.signed_one, comment_queries=comment_queries, comment_commands=comment_commands,

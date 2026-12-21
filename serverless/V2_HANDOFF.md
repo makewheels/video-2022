@@ -2,6 +2,9 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 OpenAPI PATCH /api/v1/videos/{videoId}（基线 79b514ee，宿主 1663 passed、1391 skipped、0 failed，未全量复跑）。腾讯北京 SCF video-2022-backend 仅经 backend_scf.main_handler 内存模拟 serverless.oneclick.video。先复现成功及匿名请求均 HTTP 200、code 1。默认及显式关闭仍拒绝方法，仅工厂 openapi_video_patch=True 时进入 OAuth，匿名 401，预览初始化前 403。POST、DELETE 未放开。
+  - 复用 VideoAdmin.update 和上传者条件写，路径指定视频。按 Java 语义缺省 title、description 写 null，visibility、tags、category 为 null 时保留。新增 15 例验证黄金响应、内存落库、越权及失败无写。与路由鉴权、OpenAPI 用户及播放列表、上传凭证及完成、视频管理合跑，首次本机回环绑定被拒导致 7 个夹具错误，限制 PATH 排除 mongod 后离线 134 passed、7 skipped、0 failed，1 条 Starlette 弃用警告。变更 Python 文件 Ruff 通过。未打包、部署或真实验收。
+
 - 2026-12-21 M137 开发者控制台 DELETE /developer/apps/{appId}/webhooks/{webhookId}（基线 8f6a2608，宿主 1656 passed、1391 skipped，未全量复跑）。黄金成功和未鉴权先复现 404。独立工厂仅在 apps_enabled 开启时复用身份和应用归属校验，按应用存储 ID 与 Webhook _id 联合删除 webhookConfig。缺失、跨应用和重复删除均返回 HTTP 200、code 1、Webhook not found。开发者工厂契约已无缺失路由，主入口默认值未变。
   - 内存验证只删目标、鉴权及归属拒绝、关闭和上述失败场景。腾讯北京 SCF video-2022-backend 仅离线模拟 serverless.oneclick.video 只读预览拒绝 403。开发者应用、独立工厂契约和 OpenAPI Webhook 定向测试 98 passed，变更 Python 文件 Ruff 通过。未打包、部署或真实验收。
 
