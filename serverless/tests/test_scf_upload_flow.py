@@ -16,9 +16,14 @@ from video_serverless.business.task_recovery import RawTaskQueue
 
 class UploadCollection(VideoCollection):
     def replace_one(self, query, document, *, upsert):
-        assert query == {"_id": document["_id"]}
+        guarded = "deletionStarted" in query
+        expected = {"_id": document["_id"]}
+        if guarded:
+            assert not upsert
+            expected["deletionStarted"] = {"$ne": True}
+        assert query == expected
         for index, row in enumerate(self.docs):
-            if row["_id"] == document["_id"]:
+            if row["_id"] == document["_id"] and not (guarded and row.get("deletionStarted")):
                 self.docs[index] = deepcopy(document)
                 return SimpleNamespace(matched_count=1)
         if upsert:

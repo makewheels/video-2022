@@ -2,6 +2,10 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 CLI LOCAL 单档登记（80b1d2ac，宿主隔离基线 1663 passed、1448 skipped、0 failed，未配 Mongo，本次未全量复跑）。test_scf_cli_local.py 复用 cli_request 和 upload_runtime，同一内存应用显式启用视频管理及 LOCAL 登记，经 backend_scf.main_handler 离线模拟腾讯北京 SCF video-2022-backend，Host serverless.oneclick.video。合成 1280×720 原片创建、假签发、模拟文件完成及原片完成后，沿用返回的 videoId 请求 POST /transcode/local/createTranscode。
+  - 核对单档 720p 归属、源文件、媒体信息、状态、transcodeId、outputDir、m3u8Key 和 uploadCredentials。匿名 HTTP 401、越权 code 23、预览在获取运行时前 HTTP 403，业务记录、签发和队列均无变化。原片完成通知投递一次内存任务，登记未新增投递，未执行消费者。
+  - 宿主隔离定向 test_scf_cli_upload、test_scf_upload_flow、test_route_coverage、test_scf_cli_local 共 14 passed、0 failed，1 条 Starlette 弃用警告，Ruff 全目录通过。未复现登记不兼容。仅改测试和交接，默认开关不变，未实际上传、转码或部署。
+
 - 2026-12-21 M137 普通 CLI 非 LOCAL 上传（基线 5fdc77dd，宿主 1719 passed、1391 skipped、0 failed，本次未全量复跑）。test_scf_cli_upload.py 复用内存装配，显式启用创建、假对象、视频管理及队列。同一腾讯北京 SCF video-2022-backend 应用经 backend_scf.main_handler 离线模拟 serverless.oneclick.video，普通 token 串联创建、按返回 fileId 取凭证并核对六字段、文件完成、updateInfo、rawFileUploadFinish。投递前标题、描述、PRIVATE 已落库，串行重放仅投递一次。跨用户取凭证和更新、匿名完成及五步预览均拒绝且无副作用。Java 与既有契约允许其他登录用户触发最终完成，保留原语义。与 test_scf_upload_flow.py、test_route_coverage.py 合跑 13 passed、1 条 Starlette 弃用警告，Ruff 全量通过。未改运行时或默认开关，未部署。
 
 - 2026-12-21 M137（533afbc2，宿主 1719 passed、1391 skipped、0 failed，未全量复跑）。test_scf_upload_flow.py 在同一腾讯北京 SCF video-2022-backend 内存应用经 backend_scf.main_handler 请求 GET /file/uploadFinish，Host serverless.oneclick.video，沿用创建响应 fileId。无鉴权或仅 OAuth Bearer 返回 401，其他用户 token 返回业务码 33，预览初始化前 403，均无业务副作用。恢复后上传者普通 token 使文件 READY，OpenAPI 完成及重放仅投递一次。与 test_scf_upload_complete.py、test_route_coverage.py 合跑 25 passed，1 条 Starlette 弃用警告，Ruff 通过。未发现运行时缺陷，未改默认开关，未部署。
