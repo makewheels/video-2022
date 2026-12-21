@@ -44,7 +44,7 @@ def test_upload_flow(monkeypatch):
     other = "2" * 32
     for user, token in ((USER, APP_TOKEN), ("other", other)):
         db.oAuthToken.docs.append(dict(accessToken=token, appId=str(APP_A), userId=user, expiresAt=NOW))
-        db.user.docs.append({"_id": user, "createTime": NOW, "phone": "00000000000"})
+        db.user.docs.append({"_id": user, "token": "session-" + user, "createTime": NOW, "phone": "00000000000"})
 
     ids = Mock()
     ids.long_id.side_effect = ["flow-video", "flow-file"]
@@ -100,19 +100,36 @@ def test_upload_flow(monkeypatch):
     assert signed["data"]["provider"] == raw["provider"]
     objects.upload_credentials.assert_called_once_with(raw["key"])
 
-    # Simulate the separate file callback through the application's real upload service.
-    app.file_uploads.uploads.finish(USER, file_id)
-    objects.metadata.assert_called_once_with(raw["key"])
-    assert db.file.docs[0]["fileStatus"] == "READY"
+    def finish(auth, status=200):
+        response = backend_scf.main_handler({
+            "httpMethod": "GET", "path": "/file/uploadFinish",
+            "headers": {"Host": "serverless.oneclick.video", **auth},
+            "queryString": {"fileId": file_id},
+        }, None)
+        assert response["statusCode"] == status
+        if status == 200:
+            return json.loads(response["body"])
+
+    owner = {"token": "session-" + USER}
     before = snapshot()
-    assert post(complete, bearer(other))["code"] == 23
+    finish({}, 401)
+    finish(AUTH, 401)
+    assert finish({"token": "session-other"})["code"] == 33
     assert snapshot() == before
     runtime.reset_mock()
     with monkeypatch.context() as preview:
         preview.setenv("BACKEND_READ_ONLY_PREVIEW", "true")
         for path in (VIDEOS, credentials, complete):
             post(path, status=403)
+        finish(owner, 403)
     runtime.assert_not_called()
+    assert snapshot() == before
+    assert finish(owner) == SUCCESS
+    objects.metadata.assert_called_once_with(raw["key"])
+    assert db.file.docs[0]["fileStatus"] == "READY"
+    assert not queue.inbox.rows and not queue.delivery.mock_calls
+    before = snapshot()
+    assert post(complete, bearer(other))["code"] == 23
     assert snapshot() == before
     assert post(complete) == SUCCESS
     task = f"raw-completion-{video_id}"

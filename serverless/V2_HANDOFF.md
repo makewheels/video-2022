@@ -2,6 +2,8 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137（533afbc2，宿主 1719 passed、1391 skipped、0 failed，未全量复跑）。test_scf_upload_flow.py 在同一腾讯北京 SCF video-2022-backend 内存应用经 backend_scf.main_handler 请求 GET /file/uploadFinish，Host serverless.oneclick.video，沿用创建响应 fileId。无鉴权或仅 OAuth Bearer 返回 401，其他用户 token 返回业务码 33，预览初始化前 403，均无业务副作用。恢复后上传者普通 token 使文件 READY，OpenAPI 完成及重放仅投递一次。与 test_scf_upload_complete.py、test_route_coverage.py 合跑 25 passed，1 条 Starlette 弃用警告，Ruff 通过。未发现运行时缺陷，未改默认开关，未部署。
+
 - 2026-12-21 M137 OpenAPI 上传跨请求回归（基线 e9b69146，宿主 1718 passed、1391 skipped、0 failed，本次未全量复跑）。新增 tests/test_scf_upload_flow.py，仅离线模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。同一工厂应用显式启用创建并注入假签发器与内存队列。固定 ID 生成器，保留 MongoCreationWrites 对空内存视频和文件集合的实际写入。三个 POST 均经 backend_scf.main_handler，后续路径使用创建响应的 videoId。
   - 核对双向关联、归属和签发 key。另一绑定用户请求凭证或完成返回 23，无写入、签发或投递。提前完成返回 32。直接调用同一应用的 FileUploads.finish，以返回的 fileId 和假元数据完成文件，未手补记录，未覆盖文件回调 HTTP 鉴权。预览三请求均在获取运行时前返回 403。恢复后完成及串行重放均成功，仅一条已确认任务、一次投递。
   - serverless 下 .venv/bin/python -m pytest tests/test_scf_{video_create,upload_credentials,upload_complete,upload_flow}.py tests/test_route_coverage.py -q 共 59 passed、0 failed，1 条 Starlette 弃用警告。.venv/bin/ruff check . 通过。未复现运行时不兼容，默认关闭及开关保持原样。未验证真实数据库、云服务、上传、转码或并发重放，未打包、部署或切流。
