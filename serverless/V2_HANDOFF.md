@@ -2,6 +2,9 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 开发者控制台 POST /developer/apps/{appId}/webhooks（基线 6b2e3bee，宿主 1645 passed、1390 skipped，未全量复跑）。黄金成功和失败先复现 404。独立工厂仅在 apps_enabled 开启时复用 GET 身份和归属校验，以存储 ID 注册，仅接收 url、events，服务端生成 secret、状态和时间。覆盖伪造字段、越权及缺失无写、默认关闭。严格覆盖仅余 DELETE。
+  - 腾讯北京 SCF video-2022-backend 仅离线模拟 serverless.oneclick.video 预览拒绝 403。内存开发者应用、开发者工厂契约及 OpenAPI Webhook 测试 91 passed，变更文件 Ruff 通过。未启用主入口或投递，未部署及真实验收。
+
 - 2026-12-21 M137 开发者控制台 GET /developer/apps/{appId}/webhooks（宿主基线 8bc267ea，1635 passed、1390 skipped，未全量复跑）。独立开发者工厂开启 apps_enabled 后先复现黄金成功和失败两例 404。现复用开发者身份、OAuth 应用归属条件和 webhookConfig 查询，按已验证应用的存储 ID 读取，不触发 webhook 建索引。无权和不存在统一返回 HTTP 200、code 1。POST、DELETE 仍缺失。
   - 腾讯北京 SCF video-2022-backend 未装配该工厂，未改主入口。仅通过 backend_scf.main_handler 模拟 serverless.oneclick.video 预览拒绝 403。工厂层覆盖隔离、关闭及读取失败。全局 uv 缓存无法加锁，改用 uv run --offline --no-cache --no-sync 复用现有环境，test_developer_apps.py、test_route_coverage.py::test_developer_factory_contract 和 test_openapi_webhooks.py 合计 84 passed，变更 Python 文件 Ruff 通过。仅内存验证，未打包、未部署、未真实验收。
 

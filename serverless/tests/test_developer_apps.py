@@ -13,7 +13,7 @@ from video_serverless.http import Request
 
 FIXTURES = Path(__file__).resolve().parents[1] / "contracts/developer-auth"
 LEGACY = json.loads((FIXTURES / "legacy-app.json").read_text())[:5]
-OAUTH = json.loads((FIXTURES / "developer-account.json").read_text())[3:8]
+OAUTH = json.loads((FIXTURES / "developer-account.json").read_text())[3:9]
 NOW = datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC)
 
 
@@ -89,6 +89,10 @@ def prepare(row):
     app.app_routes = replace(app.app_routes, apps=apps)
     if row not in (create, OAUTH[3]):
         assert json.loads(call(app, create).body)["code"] == 0
+    if row is OAUTH[5]:
+        hook = row["success"]["response"]["body"]["data"]
+        db["webhookConfig"].new_id = lambda: hook["id"]
+        app.app_routes = replace(app.app_routes, apps=replace(apps, uuid=lambda: hook["secret"]))
     if row is LEGACY[4]:
         value = row["success"]["response"]["body"]["data"]["appSecret"]
         app.app_routes = replace(app.app_routes, apps=replace(apps, secret=lambda: value))
@@ -104,6 +108,8 @@ def test_app_contract(row, outcome):
     expected = row[outcome]["response"]
     assert response.status == expected["status"]
     assert json.loads(response.body) == expected["body"]
+    if row is OAUTH[5] and outcome == "failure":
+        assert not db["webhookConfig"].docs
 
 
 def test_rotation_and_identity_boundaries():
@@ -159,8 +165,8 @@ def test_console_hooks_scope_and_dates():
 
 
 @pytest.mark.parametrize("case", ["foreign", "missing", "invalid"])
-def test_console_hooks_denied_before_config_read(case):
-    row = OAUTH[4]
+@pytest.mark.parametrize("row", OAUTH[4:])
+def test_console_hooks_denied_before_config_read(case, row):
     app, db = prepare(row)
     db["webhookConfig"].fail_reads = True
     headers = row["success"]["request"]["headers"]
@@ -173,6 +179,23 @@ def test_console_hooks_denied_before_config_read(case):
     response = call(app, row, headers=headers)
     assert response.status == 200
     assert json.loads(response.body) == row["failure"]["response"]["body"]
+    assert not db["webhookConfig"].docs
+
+
+def test_console_create_hook_uses_owned_id_and_server_fields():
+    row = OAUTH[5]
+    app, db = prepare(row)
+    key = ObjectId("abcdef0123456789abcdef01")
+    db["oAuthApp"].docs[0]["_id"] = key
+    body = dict(row["success"]["request"]["json"], id="fake", _id="fake", appId="other",
+                secret="fake", status="disabled", createTime="fake", updateTime="fake", internal=True)
+    response = call(app, row, path={"appId": str(key).upper()}, json=body)
+    expected = dict(row["success"]["response"]["body"]["data"], appId=str(key))
+    assert response.status == 200
+    assert json.loads(response.body)["data"] == expected
+    identifier = expected.pop("id")
+    assert db["webhookConfig"].docs == [dict(expected, _id=identifier, createTime=NOW, updateTime=NOW)]
+    assert "webhookDelivery" not in db
 
 
 @pytest.mark.parametrize("post", [None, pytest.fail])
@@ -181,13 +204,16 @@ def test_console_hooks_require_apps_enabled(post):
     app = build_developer_application(enabled=True, database_provider=lambda: db,
                                       jwt_secret="fixture", webhook_post=post)
     assert call(app, OAUTH[4]).status == 404
+    assert call(app, OAUTH[5]).status == 404
+    assert not db["webhookConfig"].docs
 
 
-def test_console_hooks_preview(monkeypatch):
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_console_hooks_preview(monkeypatch, method):
     from video_serverless import backend_scf
 
     monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "true")
-    event = dict(httpMethod="GET", path="/developer/apps/example/webhooks",
+    event = dict(httpMethod=method, path="/developer/apps/example/webhooks",
                  headers={"Host": "serverless.oneclick.video"})
     assert backend_scf.main_handler(event)["statusCode"] == 403
 
