@@ -2,6 +2,10 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 OpenAPI 上传跨请求回归（基线 e9b69146，宿主 1718 passed、1391 skipped、0 failed，本次未全量复跑）。新增 tests/test_scf_upload_flow.py，仅离线模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。同一工厂应用显式启用创建并注入假签发器与内存队列。固定 ID 生成器，保留 MongoCreationWrites 对空内存视频和文件集合的实际写入。三个 POST 均经 backend_scf.main_handler，后续路径使用创建响应的 videoId。
+  - 核对双向关联、归属和签发 key。另一绑定用户请求凭证或完成返回 23，无写入、签发或投递。提前完成返回 32。直接调用同一应用的 FileUploads.finish，以返回的 fileId 和假元数据完成文件，未手补记录，未覆盖文件回调 HTTP 鉴权。预览三请求均在获取运行时前返回 403。恢复后完成及串行重放均成功，仅一条已确认任务、一次投递。
+  - serverless 下 .venv/bin/python -m pytest tests/test_scf_{video_create,upload_credentials,upload_complete,upload_flow}.py tests/test_route_coverage.py -q 共 59 passed、0 failed，1 条 Starlette 弃用警告。.venv/bin/ruff check . 通过。未复现运行时不兼容，默认关闭及开关保持原样。未验证真实数据库、云服务、上传、转码或并发重放，未打包、部署或切流。
+
 - 2026-12-21 M137 OpenAPI POST /api/v1/videos（44e99987，宿主基线 1696 passed、1391 skipped、0 failed，本次未全量复跑）。腾讯北京 SCF video-2022-backend 仅经 backend_scf.main_handler 离线模拟 Host serverless.oneclick.video。改前黄金请求 HTTP 200、code 1，匿名 HTTP 200。仅工厂 openapi_video_create=True 且 creation_base_url 已装配普通上传创建服务时允许 POST。默认、关闭或缺服务仍拒绝。
   - OAuth 绑定用户须存在。仅绑定 rawFilename、size、videoType、ttl。沿用普通创建校验、永久存储及相同的 watchUrl 和 shortUrl，黄金样本的两个占位链接按服务实际规则断言。未接入 YouTube 任务。
   - 新增 22 例合成内存测试，覆盖创建写入、伪造身份及模式、参数错误、匿名和未绑定、预览初始化前 403、拒绝无创建写入、GET 用户隔离及方法边界。uv 离线缓存锁受限，使用现有 .venv 与严格路由、PATCH、DELETE、OpenAPI 用户、上传凭证及完成合跑 147 passed、0 failed，1 条 Starlette 弃用警告。变更 Python 文件 Ruff 通过。未访问真实数据库或云服务，未打包、部署或切流。
