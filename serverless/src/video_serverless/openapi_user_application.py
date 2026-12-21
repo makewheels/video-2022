@@ -14,6 +14,7 @@ from video_serverless.business.openapi_users import OpenAPIUsers
 from video_serverless.business.public_videos import PublicVideos
 from video_serverless.business.rate_limit import application_key
 from video_serverless.business.video_admin import VideoAdmin
+from video_serverless.business.video_creation import CreationArgumentError, VideoCreation
 from video_serverless.business.video_deletion import VideoDeletion, VideoDeletionFailed
 from video_serverless.business.video_status import VideoStatusError, check_uploader
 from video_serverless.comment_application import _row, comment_page
@@ -23,6 +24,7 @@ from video_serverless.notification_application import notification_page
 from video_serverless.playback_json import _spring_object
 from video_serverless.ports.playlists import Playlists
 from video_serverless.ports.rate_limit import RateLimitDecision
+from video_serverless.ports.video_creation import CreateVideo
 from video_serverless.profile_json import _string as _dto_string
 from video_serverless.public_video_application import _integer, _string
 from video_serverless.request_cycle import CycleResult, RequestCycle
@@ -110,6 +112,7 @@ class OpenAPIUserApplication:
     comment_delete_enabled: bool = False
     upload_credentials: Callable[[str, str], dict] | None = None
     upload_complete: Callable[[str], None] | None = None
+    video_creation: VideoCreation | None = None
     video_patch: bool = False
     video_deletion: VideoDeletion | None = None
 
@@ -230,7 +233,10 @@ class OpenAPIUserApplication:
             comment_id = self._comment_id(metadata.path)
             playlist_route = _playlist_route(metadata.path) if self.playlists is not None else None
             comments = video_route is not None and video_route[1] == "comments"
-            methods = ("GET", "HEAD", "POST", "OPTIONS") if comments else ("GET", "HEAD", "OPTIONS")
+            collection = metadata.path == _VIDEOS and self.video_creation is not None
+            methods = ("GET", "HEAD", "OPTIONS")
+            if comments or collection:
+                methods = ("GET", "HEAD", "POST", "OPTIONS")
             upload = video_route is not None and video_route[1] in {"upload-credentials", "upload-complete"}
             detail = video_route and video_route[0] and not video_route[1]
             if detail and self.video_patch:
@@ -255,12 +261,26 @@ class OpenAPIUserApplication:
 
             patch = detail and metadata.method == "PATCH"
             delete = detail and metadata.method == "DELETE"
-            if comment_id is not None or upload or patch or delete:
+            create = collection and metadata.method == "POST"
+            if comment_id is not None or upload or patch or delete or create:
                 user_id = identity["userId"]
                 if user_id is None:
                     raise UserRequestError(15, "用户未登录", "OAuth token 未关联用户")
                 if self.users.public(user_id) is None:
                     raise UserRequestError(14, "用户不存在", "用户不存在, userId = " + user_id)
+                if create:
+                    fields = _validate(_spring_object(body, metadata.first_header("Content-Type")), {
+                        "rawFilename": "string", "size": "long", "videoType": "string", "ttl": "string",
+                    })
+                    # Java binds ttl but ordinary creation always uses permanent storage.
+                    dto = CreateVideo(fields.get("videoType"), fields.get("rawFilename"), fields.get("size"))
+                    try:
+                        created = self.video_creation.create(user_id, dto)
+                    except CreationArgumentError as error:
+                        raise UserRequestError(21, "视频创建参数不合法", str(error)) from None
+                    return _result({"videoId": created.video_id, "fileId": created.file_id,
+                                    "watchId": created.watch_id, "watchUrl": created.watch_url,
+                                    "shortUrl": created.watch_url})
                 if delete:
                     try:
                         self.video_deletion.delete(video_route[0], user_id)
