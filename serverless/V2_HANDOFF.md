@@ -2,6 +2,9 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 OpenAPI DELETE /api/v1/videos/{videoId}（d7777c6b）。腾讯北京 SCF video-2022-backend 仅通过 backend_scf.main_handler 离线模拟 Host serverless.oneclick.video。接入前成功请求返回 HTTP 200、code 1，匿名请求返回 HTTP 200。工厂须显式 openapi_video_delete=True 且有 bucket 才接入 OAuth 和 VideoDeletion。默认、显式关闭、仅开 video_admin 与 PATCH、缺 bucket 均拒绝。
+  - 新增 18 例，用内存数据及 mock 删除端口验证黄金响应、路径 ID 与 OAuth 用户参数、匿名及无效令牌、未绑定及用户缺失、视频缺失及越权、快照失败映射、拒绝无删除调用、预览初始化前 403 和方法边界。与严格路由、PATCH、OpenAPI 用户、上传凭证及完成合跑 125 passed、1 条 Starlette 弃用警告。uv 离线缓存锁受限，使用现有 .venv。变更 Python 文件 Ruff 通过。未全量复跑、真实删除或部署。
+
 - 2026-12-21 M137 OpenAPI PATCH /api/v1/videos/{videoId}（基线 79b514ee，宿主 1663 passed、1391 skipped、0 failed，未全量复跑）。腾讯北京 SCF video-2022-backend 仅经 backend_scf.main_handler 内存模拟 serverless.oneclick.video。先复现成功及匿名请求均 HTTP 200、code 1。默认及显式关闭仍拒绝方法，仅工厂 openapi_video_patch=True 时进入 OAuth，匿名 401，预览初始化前 403。POST、DELETE 未放开。
   - 复用 VideoAdmin.update 和上传者条件写，路径指定视频。按 Java 语义缺省 title、description 写 null，visibility、tags、category 为 null 时保留。新增 15 例验证黄金响应、内存落库、越权及失败无写。与路由鉴权、OpenAPI 用户及播放列表、上传凭证及完成、视频管理合跑，首次本机回环绑定被拒导致 7 个夹具错误，限制 PATH 排除 mongod 后离线 134 passed、7 skipped、0 failed，1 条 Starlette 弃用警告。变更 Python 文件 Ruff 通过。未打包、部署或真实验收。
 

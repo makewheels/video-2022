@@ -127,7 +127,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
                               cloud_callback=None, share_links=False, playlist_crud=False,
                               traffic_statistics=False, video_admin=False,
-                              openapi_video_patch=False, object_metadata=None,
+                              openapi_video_patch=False, openapi_video_delete=False, object_metadata=None,
                               file_redirects=None, file_access_events=None, app_version_admin_key=None,
                               openapi_webhooks=False, task_events=False, task_event_worker=None,
                               oss_access_batches=False, oss_access_log_bucket=None,
@@ -364,9 +364,9 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         methods[FILE_ACCESS_PATH] = "GET"
     admin = None
     video_entities = VideoAdmin(MongoVideoAdmin(database_provider, lambda: datetime.now(UTC)))
-    if video_admin:
+    deletion = None
+    if video_admin or openapi_video_delete:
         bucket = getattr(urls, "bucket", None)
-        deletion = None
         if bucket is not None:
             logger = logging.getLogger(__name__)
             deletion = VideoDeletion(
@@ -376,6 +376,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                 lambda video_id, step, key: logger.warning(
                     "Video deletion left an OSS object: videoId=%s step=%s key=%r", video_id, step, key),
             )
+    if video_admin:
         admin = VideoAdminApplication(video_entities, users.cycle, covers.signed_one, display_date, deletion)
         methods.update((path, method) for path, method in ADMIN_METHODS.items() if admin.matches(path))
         protected.update((INFO, SETTINGS))
@@ -412,6 +413,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         oauth = OAuthAccess(store=MongoOAuthAccess(database_provider), clock=oauth_clock)
     openapi_users = OpenAPIUserApplication(
         video_patch=openapi_video_patch,
+        video_deletion=deletion if openapi_video_delete else None,
         rate_status=MongoRateLimitStore(database_provider).status,
         users=OpenAPIUsers(users.users), oauth=oauth, cycle=users.cycle, videos=videos, video_admin=video_entities,
         signed_cover=covers.signed_one, comment_queries=comment_queries, comment_commands=comment_commands,
