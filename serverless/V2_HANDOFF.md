@@ -2,6 +2,8 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M137 普通 CLI 非 LOCAL 上传（基线 5fdc77dd，宿主 1719 passed、1391 skipped、0 failed，本次未全量复跑）。test_scf_cli_upload.py 复用内存装配，显式启用创建、假对象、视频管理及队列。同一腾讯北京 SCF video-2022-backend 应用经 backend_scf.main_handler 离线模拟 serverless.oneclick.video，普通 token 串联创建、按返回 fileId 取凭证并核对六字段、文件完成、updateInfo、rawFileUploadFinish。投递前标题、描述、PRIVATE 已落库，串行重放仅投递一次。跨用户取凭证和更新、匿名完成及五步预览均拒绝且无副作用。Java 与既有契约允许其他登录用户触发最终完成，保留原语义。与 test_scf_upload_flow.py、test_route_coverage.py 合跑 13 passed、1 条 Starlette 弃用警告，Ruff 全量通过。未改运行时或默认开关，未部署。
+
 - 2026-12-21 M137（533afbc2，宿主 1719 passed、1391 skipped、0 failed，未全量复跑）。test_scf_upload_flow.py 在同一腾讯北京 SCF video-2022-backend 内存应用经 backend_scf.main_handler 请求 GET /file/uploadFinish，Host serverless.oneclick.video，沿用创建响应 fileId。无鉴权或仅 OAuth Bearer 返回 401，其他用户 token 返回业务码 33，预览初始化前 403，均无业务副作用。恢复后上传者普通 token 使文件 READY，OpenAPI 完成及重放仅投递一次。与 test_scf_upload_complete.py、test_route_coverage.py 合跑 25 passed，1 条 Starlette 弃用警告，Ruff 通过。未发现运行时缺陷，未改默认开关，未部署。
 
 - 2026-12-21 M137 OpenAPI 上传跨请求回归（基线 e9b69146，宿主 1718 passed、1391 skipped、0 failed，本次未全量复跑）。新增 tests/test_scf_upload_flow.py，仅离线模拟腾讯北京 SCF video-2022-backend，Host 为 serverless.oneclick.video。同一工厂应用显式启用创建并注入假签发器与内存队列。固定 ID 生成器，保留 MongoCreationWrites 对空内存视频和文件集合的实际写入。三个 POST 均经 backend_scf.main_handler，后续路径使用创建响应的 videoId。

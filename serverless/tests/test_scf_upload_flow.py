@@ -34,16 +34,20 @@ class UploadCollection(VideoCollection):
             return None
         return deepcopy(row)
 
+    def find_one_and_update(self, query, update, *, return_document):
+        assert return_document and set(query) == {"_id", "uploaderId"}
+        row = super().find_one(query)
+        if row is not None:
+            row.update(deepcopy(update["$set"]))
+        return deepcopy(row)
 
-def test_upload_flow(monkeypatch):
+
+def upload_runtime(monkeypatch, **options):
     monkeypatch.delenv("BACKEND_READ_ONLY_PREVIEW", raising=False)
     db = OpenAPIDatabase(video=UploadCollection(), file=UploadCollection())
     db.client = SimpleNamespace(topology_description=SimpleNamespace(
         has_known_servers=True, known_servers=[SimpleNamespace(server_type_name="Standalone")]))
-    db.oAuthApp.docs.append({"_id": APP_A, "status": "active"})
-    other = "2" * 32
-    for user, token in ((USER, APP_TOKEN), ("other", other)):
-        db.oAuthToken.docs.append(dict(accessToken=token, appId=str(APP_A), userId=user, expiresAt=NOW))
+    for user in (USER, "other"):
         db.user.docs.append({"_id": user, "token": "session-" + user, "createTime": NOW, "phone": "00000000000"})
 
     ids = Mock()
@@ -57,11 +61,26 @@ def test_upload_flow(monkeypatch):
         secret_key="secret", session_token="session", expiration="expiry")
     objects.metadata.return_value = SimpleNamespace(size=payload["size"], etag="etag", modified_at=NOW)
     queue = RawTaskQueue(MemoryInbox(), Mock(), lambda: NOW)
-    app = build(db, creation_base_url=BASE, openapi_video_create=True,
+    app = build(db, creation_base_url=BASE, **options,
                 upload_objects=objects, raw_completion_queue=queue)
     app.openapi_users.oauth.clock = lambda: NOW
     runtime = Mock(return_value=SimpleNamespace(application=app))
     monkeypatch.setattr(backend_scf, "get_runtime", runtime)
+
+    def snapshot():
+        return (deepcopy(db.video.docs), deepcopy(db.file.docs), deepcopy(queue.inbox.rows),
+                list(queue.delivery.mock_calls), list(objects.mock_calls), list(ids.mock_calls))
+
+    return db, objects, queue, runtime, payload, snapshot
+
+
+def test_upload_flow(monkeypatch):
+    db, objects, queue, runtime, payload, snapshot = upload_runtime(monkeypatch, openapi_video_create=True)
+
+    db.oAuthApp.docs.append({"_id": APP_A, "status": "active"})
+    other = "2" * 32
+    for user, token in ((USER, APP_TOKEN), ("other", other)):
+        db.oAuthToken.docs.append(dict(accessToken=token, appId=str(APP_A), userId=user, expiresAt=NOW))
 
     def post(path, auth=AUTH, status=200):
         response = backend_scf.main_handler({
@@ -86,10 +105,6 @@ def test_upload_flow(monkeypatch):
     assert raw["fileStatus"] == "CREATED" and raw["key"]
     credentials = f"{VIDEOS}/{video_id}/upload-credentials"
     complete = f"{VIDEOS}/{video_id}/upload-complete"
-
-    def snapshot():
-        return (deepcopy(db.video.docs), deepcopy(db.file.docs), deepcopy(queue.inbox.rows),
-                list(queue.delivery.mock_calls), list(objects.mock_calls), list(ids.mock_calls))
 
     before = snapshot()
     assert post(credentials, bearer(other))["code"] == 23
