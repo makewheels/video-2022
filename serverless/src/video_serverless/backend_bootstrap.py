@@ -70,7 +70,7 @@ from video_serverless.exception_log_application import ExceptionLogApplication
 from video_serverless.file_access_application import FILE_ACCESS_PATH, FileAccessApplication
 from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
-from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
+from video_serverless.local_transcode_application import LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
 from video_serverless.oauth_routes import OAuthRoutes
 from video_serverless.object_metadata_application import ObjectMetadataApplication
@@ -122,7 +122,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               playback_signature_secret=None, internal_base_url=None, ip_locations=None,
                               watch_notify=None, fc_watch=False, atomic_watch=False,
                               creation_base_url=None, upload_objects=None, local_cover_access_base_url=None,
-                              local_transcode_registration=False, public_comment_reads=False, comment_writes=False,
+                              local_transcode_registration=False, local_transcode_finish=None,
+                              public_comment_reads=False, comment_writes=False,
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
                               cloud_callback=None, share_links=False, playlist_crud=False,
@@ -284,12 +285,13 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         methods.update(LOCAL_COVER_METHODS)
         protected.update(LOCAL_COVER_METHODS)
     local_transcodes = None
-    if local_transcode_registration:
-        local_transcodes = LocalTranscodeApplication(LocalTranscodes(
+    if local_transcode_registration or local_transcode_finish is not None:
+        registration = LocalTranscodes(
             MongoLocalTranscodes(database_provider), upload_objects, lambda: datetime.now(UTC), display_timezone,
-        ), users.cycle)
-        methods.update(LOCAL_TRANSCODE_METHODS)
-        protected.update(LOCAL_TRANSCODE_METHODS)
+        ) if local_transcode_registration else None
+        local_transcodes = LocalTranscodeApplication(registration, users.cycle, local_transcode_finish)
+        methods.update(local_transcodes.methods)
+        protected.update(local_transcodes.methods)
     comment_queries = Comments(MongoCommentReads(database_provider))
     comment_commands = CommentWrites(MongoCommentWrites(database_provider), lambda: datetime.now(UTC))
     comments = None

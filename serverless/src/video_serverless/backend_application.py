@@ -26,7 +26,7 @@ from video_serverless.file_access_application import FILE_ACCESS_PATH, FileAcces
 from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES, FileUploadApplication
 from video_serverless.http import Response
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
-from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
+from video_serverless.local_transcode_application import LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
 from video_serverless.oauth_routes import OAUTH_EXCHANGE_PATHS, OAuthRoutes
 from video_serverless.object_metadata_application import METADATA_PATH, ObjectMetadataApplication
@@ -168,7 +168,7 @@ class BackendApplication:
             return self.comment_writes.dispatch(request, body)
         if self.local_covers is not None and request.path in LOCAL_COVER_METHODS:
             return self.local_covers.dispatch(request, body)
-        if self.local_transcodes is not None and request.path in LOCAL_TRANSCODE_METHODS:
+        if self.local_transcodes is not None and request.path in self.local_transcodes.methods:
             return self.local_transcodes.dispatch(request, body)
         if self.raw_completion is not None and request.path == RAW_COMPLETION_PATH:
             return self.raw_completion.dispatch(request, body)
