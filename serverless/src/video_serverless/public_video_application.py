@@ -9,6 +9,8 @@ from video_serverless.ports.request_identity import RequestMetadata
 from video_serverless.request_cycle import CycleResult, RequestCycle, unknown_error_response
 from video_serverless.video_responses import video_result, video_rows
 
+MY_VIDEOS = "/video/getMyVideoList"
+
 
 def _string(request, name):
     # Spring joins repeated String @RequestParam values; numeric parameters still use the first value.
@@ -65,14 +67,22 @@ class PreviewApplication(PublicVideoList):
 @dataclass(frozen=True)
 class PublicVideoApplication(PublicVideoList):
     cycle: RequestCycle
+    my_videos: bool = False
+
+    def matches(self, path):
+        return path == "/video/getPublicVideoList" or (self.my_videos and path == MY_VIDEOS)
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
-        if request.path != "/video/getPublicVideoList":
+        if not self.matches(request.path):
             return CycleResult(Response.json({"message": "Video route not found"}, 404), "not_started")
 
         def handle(metadata, identity):
             if metadata.method not in {"GET", "HEAD"}:
                 raise ValueError("Request method is not supported")
+            if metadata.path == MY_VIDEOS:
+                page = self.videos.owned_page(identity.user_id, _integer(metadata, "skip"),
+                                              _integer(metadata, "limit"), _string(metadata, "keyword"))
+                return video_result({"list": video_rows(page.videos), "total": page.total})
             return self.list_response(metadata)
 
-        return self.cycle.run(request, handle)
+        return self.cycle.run(request, handle, protected=request.path == MY_VIDEOS)

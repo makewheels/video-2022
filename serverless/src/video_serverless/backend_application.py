@@ -180,7 +180,7 @@ class BackendApplication:
             return self.viewing.dispatch(request, body)
         if self.watch is not None and request.path in PLAYLIST_ROUTES | {"/watchController/getWatchInfo"}:
             return self.watch.dispatch(request, body)
-        if request.path == "/video/getPublicVideoList":
+        if self.public_videos.matches(request.path):
             return self.public_videos.dispatch(request, body)
         if request.path in {"/search", "/category/list"}:
             return self.search.dispatch(request, body)

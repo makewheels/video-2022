@@ -26,7 +26,10 @@ _JAVA_TRIM = "".join(chr(value) for value in range(33))
 
 
 def _filter(keyword):
-    query = {"visibility": "PUBLIC"}
+    return _keyword_filter({"visibility": "PUBLIC"}, keyword)
+
+
+def _keyword_filter(query, keyword):
     # Java String.trim only removes characters <= U+0020, unlike Python str.strip().
     trimmed = keyword.strip(_JAVA_TRIM) if keyword is not None else ""
     if trimmed:
@@ -124,11 +127,11 @@ class MongoPublicVideos:
     def count(self, keyword):
         return self._collection().count_documents(_filter(keyword))
 
-    def owned_page(self, user_id, skip, limit):
-        return self._page({"uploaderId": user_id}, skip, limit)
+    def owned_page(self, user_id, skip, limit, keyword=None):
+        return self._page(_keyword_filter({"uploaderId": user_id}, keyword), skip, limit)
 
-    def owned_count(self, user_id):
-        return self._collection().count_documents({"uploaderId": user_id})
+    def owned_count(self, user_id, keyword=None):
+        return self._collection().count_documents(_keyword_filter({"uploaderId": user_id}, keyword))
 
     def _map(self, document):
         raw_watch = None if self._preview and document.get("_watchNull") else _nested(document, "watch")

@@ -82,7 +82,7 @@ from video_serverless.playlist_crud_application import METHODS as PLAYLIST_METHO
 from video_serverless.playlist_crud_application import PROTECTED as PLAYLIST_PROTECTED
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
 from video_serverless.ports.rate_limit import RateLimitStore
-from video_serverless.public_video_application import PublicVideoApplication
+from video_serverless.public_video_application import MY_VIDEOS, PublicVideoApplication
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
 from video_serverless.routing_application import RoutingApplication
 from video_serverless.search_application import SearchApplication
@@ -127,7 +127,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
                               cloud_callback=None, share_links=False, playlist_crud=False,
-                              traffic_statistics=False, video_admin=False, openapi_video_create=False,
+                              traffic_statistics=False, video_admin=False, my_videos=False, openapi_video_create=False,
                               openapi_video_patch=False, openapi_video_delete=False, object_metadata=None,
                               file_redirects=None, file_access_events=None, app_version_admin_key=None,
                               openapi_webhooks=False, task_events=False, task_event_worker=None,
@@ -265,6 +265,9 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         internal_base_url=creation_base_url, local_timezone=display_timezone,
     )
     protected = set(_PROTECTED)
+    if my_videos:
+        methods[MY_VIDEOS] = "GET"
+        protected.add(MY_VIDEOS)
     if upload is not None:
         methods["/video/create"] = "POST"
         methods["/video/getVideoStatus"] = "GET"
@@ -434,7 +437,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         webhook_routes = OpenAPIWebhookRoutes(webhooks, oauth, users.cycle)
     backfill_routes = None if backfill is None else OssAccessBackfillRoutes(backfill=backfill, cycle=users.cycle)
     routing = RoutingApplication(methods, frozenset(protected), users.cycle)
-    return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
+    return BackendApplication(users, PublicVideoApplication(videos, users.cycle, my_videos),
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
                               subscription_mutations, notifications, raw_completion, playlists, shares,

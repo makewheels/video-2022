@@ -2,6 +2,10 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M136 Android「我的视频」单接口离线验证（da9e2231，宿主全量 1741 passed、1391 skipped、0 failed，本轮未重跑全量）。仅模拟腾讯北京 SCF video-2022-backend，Host serverless.oneclick.video。合成内存数据经 backend_scf.main_handler 复现普通登录 GET /video/getMyVideoList?skip=0&limit=20 返回 404。工厂显式 my_videos=True 后按普通登录用户查询，默认仍 404，匿名 401，只读预览在获取运行时前 403，白名单未改。
+  - 复用 OpenAPI 自有视频查询及 VideoVO，按 uploaderId 隔离，含私有及未就绪视频。可选 keyword 去首尾空白后对标题、描述、标签做忽略大小写的字面匹配。按创建时间倒序，data.list 按 skip、limit 分页，data.total 为本人匹配总数。OpenAPI 仍不传关键词。
+  - test_scf_android_my_videos、test_route_coverage、test_boundaries 合跑 31 passed、0 skipped、0 failed，另跑 OpenAPI 自有列表 1 passed，各有 1 条 Starlette 弃用警告。Ruff 全目录通过。未连接真实数据库、云或 Android 真机，未打包、部署或切流，M136 整体验收仍待完成。
+
 - 2026-12-21 M137（基线 2d4dc5a5，宿主全量 1740 passed、1391 skipped，本轮未复跑全量）。仅离线模拟腾讯北京 SCF video-2022-backend，Host serverless.oneclick.video。工厂显式注入 local_transcode_finish 后，LocalTranscodeApplication 以普通登录保护 POST /transcode/local/finishTranscode?transcodeId=…，复用 LocalTranscodeFinish。仅开启登记仍 404。路由清单和 Java 拦截器门禁按实际装配核对。
   - main_handler 沿用登记返回的 720p ID。匿名 401、越权 code 23、预览获取运行时前 403。假播放列表缺分片时 HTTP 200、code 1，未误完成。补齐后登记产物并保存 FINISHED，视频 READY。串行重放成功，无重复登记、完成事件或 READY 回调，完成后仍拒绝越权。未调用整视频扫描或开放私有事件。
   - 指定 test_scf_cli_local、test_local_transcode_finish、test_route_coverage、test_boundaries 合跑 49 passed、0 skipped、0 failed，1 条 Starlette 弃用警告。Ruff 全目录通过。仅合成数据与内存依赖，未验证真实存储、数据库、转码或并发重放，未接生产、打包、部署或切流。

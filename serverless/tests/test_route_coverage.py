@@ -39,7 +39,7 @@ def backend():
         avatar_objects=Mock(), playback_signature_secret="fixture", internal_base_url="https://backend.invalid",
         ip_locations=Mock(), creation_base_url="https://backend.invalid", upload_objects=Mock(),
         local_cover_access_base_url="https://covers.invalid", local_transcode_registration=True,
-        local_transcode_finish=Mock(),
+        local_transcode_finish=Mock(), my_videos=True,
         public_comment_reads=True, comment_writes=True, video_reactions=True, subscription_reads=True,
         subscription_writes=True, notification_reads=True, notification_writes=True, raw_completion_queue=Mock(),
         cloud_callback=CloudTaskCallbackApplication(callbacks=Mock(), secret="fixture"),
@@ -73,7 +73,7 @@ SPA = {("ANY", path) for path in ("/login", "/auth/**", "/upload", "/edit/**", "
 OUTSIDE_BACKEND = SPA | {
     ("GET", "/exceptionLog"), ("GET", "/oss-log/generateOssAccessLog"), ("GET", "/healthCheck"),
     ("POST", "/transcode/aliyunCloudFunctionTranscodeCallback"),
-    ("GET", "/video/getMyVideoList"), ("GET", "/video/getRawFileDownloadUrl"),
+    ("GET", "/video/getRawFileDownloadUrl"),
 }
 SPECIAL = {("GET", "/share/s/{shortCode}"), ("GET", "/file/getOssObjectMetadataByKey")}
 STATIC = VIDEO - AUTH - OUTSIDE_BACKEND - SPECIAL
@@ -105,7 +105,7 @@ def test_assembled_methods_and_token_interceptor(backend):
     check = source.split("registry.addInterceptor(getCheckTokenInterceptor())")[1].split(";")[0]
     paths = set(re.findall(r'\.addPathPatterns\("([^"]+)"\)', check))
     assert paths - backend.routing.methods.keys() == {
-        "/save-token.html", "/video/getMyVideoList",
+        "/save-token.html",
     }
     # Existing Python-only protections are intentional boundaries of this audit.
     assert backend.routing.protected == (paths & backend.routing.methods.keys()) | {
