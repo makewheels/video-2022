@@ -61,6 +61,7 @@ from video_serverless.business.video_admin import VideoAdmin
 from video_serverless.business.video_deletion import VideoDeletion
 from video_serverless.business.video_reactions import VideoReactions
 from video_serverless.business.video_search import VideoSearch
+from video_serverless.business.video_status import VideoStatusError
 from video_serverless.business.youtube_covers import YOUTUBE_COVER_CALLBACK_PATH, YoutubeCoverCompletion
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH
 from video_serverless.comment_application import COMMENT_READ_METHODS, CommentReadApplication
@@ -81,6 +82,7 @@ from video_serverless.oss_access_backfill_routes import OssAccessBackfillRoutes
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_METHODS
 from video_serverless.playlist_crud_application import PROTECTED as PLAYLIST_PROTECTED
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
+from video_serverless.ports.file_access import FileRedirectUrls
 from video_serverless.ports.rate_limit import RateLimitStore
 from video_serverless.public_video_application import MY_VIDEOS, PublicVideoApplication
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
@@ -97,7 +99,7 @@ from video_serverless.upload_bootstrap import (
 )
 from video_serverless.user_application import _AVATAR_PATHS, _METHODS, _PROTECTED
 from video_serverless.user_bootstrap import build_user_application
-from video_serverless.video_admin_application import DELETE, INFO, SETTINGS, VideoAdminApplication
+from video_serverless.video_admin_application import DELETE, INFO, RAW_DOWNLOAD, SETTINGS, VideoAdminApplication
 from video_serverless.video_admin_application import METHODS as ADMIN_METHODS
 from video_serverless.video_reaction_application import (
     VIDEO_REACTION_METHODS,
@@ -129,6 +131,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               cloud_callback=None, share_links=False, playlist_crud=False,
                               traffic_statistics=False, video_admin=False, my_videos=False, openapi_video_create=False,
                               openapi_video_patch=False, openapi_video_delete=False, object_metadata=None,
+                              raw_download_urls: FileRedirectUrls | None = None,
                               file_redirects=None, file_access_events=None, app_version_admin_key=None,
                               openapi_webhooks=False, task_events=False, task_event_worker=None,
                               oss_access_batches=False, oss_access_log_bucket=None,
@@ -381,12 +384,18 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                 lambda video_id, step, key: logger.warning(
                     "Video deletion left an OSS object: videoId=%s step=%s key=%r", video_id, step, key),
             )
-    if video_admin:
-        admin = VideoAdminApplication(video_entities, users.cycle, covers.signed_one, display_date, deletion)
+    if video_admin or raw_download_urls is not None:
+        def download(file_id):
+            key = users.profiles.avatar_files.key_for_file(file_id) if file_id else None
+            if not key:
+                raise VideoStatusError(31, "文件不存在, fileId = " + (file_id or "null"))
+            return raw_download_urls.sign(key, 2 * 60 * 60)
+
+        admin = VideoAdminApplication(video_entities, users.cycle, covers.signed_one, display_date, deletion,
+                                      management=video_admin,
+                                      raw_download=download if raw_download_urls is not None else None)
         methods.update((path, method) for path, method in ADMIN_METHODS.items() if admin.matches(path))
-        protected.update((INFO, SETTINGS))
-        if deletion is not None:
-            protected.add(DELETE)
+        protected.update(path for path in (INFO, SETTINGS, DELETE, RAW_DOWNLOAD) if admin.matches(path))
     statistics = None
     bills = None
     if traffic_statistics:

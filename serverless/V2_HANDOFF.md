@@ -2,6 +2,9 @@
 
 ## 当前唯一新后端目标（2026-12-19）
 
+- 2026-12-21 M136 Android 原片下载单项离线回归（875a4878，宿主基线 1744 passed、1391 skipped，本轮未重跑全量）。仅模拟腾讯北京 SCF video-2022-backend，Host serverless.oneclick.video。GET /video/getRawFileDownloadUrl?videoId=… 默认 404。显式注入 raw_download_urls 后，普通登录且确认上传者本人才能按 rawFileId 查询 file.key，按 Java 的 7200 秒签名返回 data.url。Java 在控制器校验归属，Python 额外要求普通登录，路由门禁保留严格集合比对。
+  - 合成内存数据与假签名器经 backend_scf.main_handler 验证成功、匿名 401、越权 code 23、视频不存在 code 22、预览在获取运行时前 403。拒绝时未查原片 key、未签名，预览白名单未改。test_scf_android_raw_download、test_route_coverage、test_boundaries 共 31 passed、1 条 Starlette 弃用警告，Ruff 全目录通过。未接真实数据库、云或真机，未打包、部署或切流。
+
 - 2026-12-21 M136 Android「我的视频」单接口离线验证（da9e2231，宿主全量 1741 passed、1391 skipped、0 failed，本轮未重跑全量）。仅模拟腾讯北京 SCF video-2022-backend，Host serverless.oneclick.video。合成内存数据经 backend_scf.main_handler 复现普通登录 GET /video/getMyVideoList?skip=0&limit=20 返回 404。工厂显式 my_videos=True 后按普通登录用户查询，默认仍 404，匿名 401，只读预览在获取运行时前 403，白名单未改。
   - 复用 OpenAPI 自有视频查询及 VideoVO，按 uploaderId 隔离，含私有及未就绪视频。可选 keyword 去首尾空白后对标题、描述、标签做忽略大小写的字面匹配。按创建时间倒序，data.list 按 skip、limit 分页，data.total 为本人匹配总数。OpenAPI 仍不传关键词。
   - test_scf_android_my_videos、test_route_coverage、test_boundaries 合跑 31 passed、0 skipped、0 failed，另跑 OpenAPI 自有列表 1 passed，各有 1 条 Starlette 弃用警告。Ruff 全目录通过。未连接真实数据库、云或 Android 真机，未打包、部署或切流，M136 整体验收仍待完成。
