@@ -97,6 +97,7 @@ def test_fc_docs_respect_existing_rate_limit(monkeypatch):
         minute_limit=4, day_limit=2, minute_remaining=0, day_remaining=0, reset=1700000060, retry_after=2,
     )
     app = build(Database, openapi_docs=True, rate_limits=store)
+    monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "false")
     monkeypatch.setattr(backend_fc, "get_runtime", lambda: SimpleNamespace(
         application=app, base_url="https://backend.invalid",
     ))

@@ -1,3 +1,5 @@
+import hashlib
+import json
 from datetime import UTC
 from functools import cached_property
 
@@ -24,6 +26,10 @@ def _stored(fields):
             "utf-16-le", errors="replace"
         )
     return stored
+
+
+def list_app_configs(collection, app_id):
+    return [_config(doc) for doc in collection.find({"appId": app_id})]
 
 
 class MongoOpenAPIWebhooks:
@@ -64,7 +70,11 @@ class MongoOpenAPIWebhooks:
         return _config({**fields, "_id": identifier})
 
     def list_configs(self, app_id):
-        return [_config(doc) for doc in self._configs.find({"appId": app_id})]
+        return list_app_configs(self._configs, app_id)
+
+    def delete_app_config(self, app_id, config_id):
+        query = {"_id": _key(config_id), "appId": app_id}
+        return self._database_provider()["webhookConfig"].delete_one(query).deleted_count == 1
 
     def delete_config(self, config_id):
         self._configs.delete_one({"_id": _key(config_id)})
@@ -81,7 +91,20 @@ class MongoOpenAPIWebhooks:
         self._deliveries.replace_one({"_id": key}, {**_stored(fields), "_id": key}, upsert=True)
 
     def enqueue_delivery(self, fields):
-        self._recoverable_deliveries.insert_one(_stored(fields))
+        if fields["deliveryKind"] != OPENAPI_DELIVERY or fields["event"] != "video.upload.completed":
+            self._recoverable_deliveries.insert_one(_stored(fields))
+            return
+
+        from bson import ObjectId
+
+        # Replays sign a fresh timestamp. Keep the first signed payload and all recovery state.
+        video_id = json.loads(fields["payload"])["data"]["videoId"]
+        key = json.dumps([OPENAPI_DELIVERY, fields["event"], fields["webhookConfigId"], video_id],
+                         separators=(",", ":")).encode()
+        identity = ObjectId(hashlib.sha256(key).digest()[:12])
+        self._recoverable_deliveries.update_one(
+            {"_id": identity}, {"$setOnInsert": _stored(fields)}, upsert=True,
+        )
 
     def due_deliveries(self, now, limit):
         return self._recoverable_deliveries.find({

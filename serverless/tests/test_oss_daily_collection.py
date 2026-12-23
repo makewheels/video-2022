@@ -37,6 +37,7 @@ def timer(action, time):
 
 def install(monkeypatch, app):
     runtime = SimpleNamespace(application=app, recover=Mock(), base_url="https://example.invalid")
+    monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "false")
     monkeypatch.setattr(backend_fc, "get_runtime", lambda: runtime)
     return runtime
 

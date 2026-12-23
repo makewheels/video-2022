@@ -118,6 +118,7 @@ def test_redirect_persists_pending_then_private_event_delivers_original_attribut
     access.database.get_collection("video").rows["video"]["ownerId"] = "new-owner"
     access.database.get_collection("tsFile").rows[FILE]["size"] = 1
     access.clock.return_value += timedelta(seconds=2)
+    monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "false")
     monkeypatch.setattr(backend_fc, "get_runtime", lambda: SimpleNamespace(application=access.app))
     assert backend_fc.handler({"triggerName": "timer", "payload": EVENT}, None) == {
         "done": 1, "pending": 0, "failed": 0,

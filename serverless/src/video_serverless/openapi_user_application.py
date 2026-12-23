@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Callable
 from urllib.parse import unquote
 
@@ -11,28 +12,36 @@ from video_serverless.business.notifications import Notifications
 from video_serverless.business.oauth import OAuthAccess, OAuthIdentityError
 from video_serverless.business.openapi_users import OpenAPIUsers
 from video_serverless.business.public_videos import PublicVideos
+from video_serverless.business.rate_limit import application_key
 from video_serverless.business.video_admin import VideoAdmin
-from video_serverless.business.video_status import VideoStatusError
+from video_serverless.business.video_creation import CreationArgumentError, VideoCreation
+from video_serverless.business.video_deletion import VideoDeletion, VideoDeletionFailed
+from video_serverless.business.video_status import VideoStatusError, check_uploader
 from video_serverless.comment_application import _row, comment_page
 from video_serverless.comment_json import decode_openapi_comment
 from video_serverless.http import Response
 from video_serverless.notification_application import notification_page
 from video_serverless.playback_json import _spring_object
 from video_serverless.ports.playlists import Playlists
+from video_serverless.ports.rate_limit import RateLimitDecision
+from video_serverless.ports.video_creation import CreateVideo
 from video_serverless.profile_json import _string as _dto_string
 from video_serverless.public_video_application import _integer, _string
 from video_serverless.request_cycle import CycleResult, RequestCycle
+from video_serverless.upload_json import _validate
 from video_serverless.user_application import UserBindingError, UserRequestError
 from video_serverless.user_responses import _user
+from video_serverless.video_admin_application import VIDEO_METADATA, video_entity
 from video_serverless.video_responses import transcode_row, video_detail, video_rows
 
 _PREFIX = "/api/v1/users/"
 _VIDEOS = "/api/v1/videos"
 _PLAYLISTS = "/api/v1/playlists"
 _NOTIFICATIONS = "/api/v1/notifications"
+_RATE_STATUS = "/api/v1/rateLimit/status"
 
 
-def _video_route(path):
+def _video_route(path, uploads_enabled, completion_enabled):
     if path == _VIDEOS:
         return "", ""
     if not path.startswith(_VIDEOS + "/"):
@@ -40,6 +49,10 @@ def _video_route(path):
     parts = [unquote(segment.partition(";")[0]) for segment in path[len(_VIDEOS) + 1:].split("/")]
     if len(parts) == 1 and parts[0]:
         return parts[0], ""
+    if completion_enabled and len(parts) == 2 and parts[0] and parts[1] == "upload-complete":
+        return tuple(parts)
+    if uploads_enabled and len(parts) == 2 and parts[0] and parts[1] == "upload-credentials":
+        return tuple(parts)
     if len(parts) == 2 and parts[0] and parts[1] in {"transcode", "play", "comments"}:
         return tuple(parts)
     return None
@@ -93,14 +106,32 @@ class OpenAPIUserApplication:
     signed_cover: Callable[[str | None], str | None]
     comment_queries: Comments
     comment_commands: CommentWrites
+    rate_status: Callable[[str, bool, datetime], RateLimitDecision]
     playlists: Playlists | None = None
     notifications: Notifications | None = None
+    comment_delete_enabled: bool = False
+    upload_credentials: Callable[[str, str], dict] | None = None
+    upload_complete: Callable[[str], None] | None = None
+    video_creation: VideoCreation | None = None
+    video_patch: bool = False
+    video_deletion: VideoDeletion | None = None
+
+    def _video_route(self, path):
+        return _video_route(path, self.upload_credentials is not None, self.upload_complete is not None)
+
+    def _comment_id(self, path):
+        parent, _, segment = path.rpartition("/")
+        if self.comment_delete_enabled and parent == "/api/v1/comments":
+            return unquote(segment.partition(";")[0]) or None
+        return None
 
     def matches(self, path):
         parent, _, segment = path.rpartition("/")
-        return ((parent + "/" == _PREFIX and bool(segment.partition(";")[0])) or _video_route(path) is not None
+        return ((parent + "/" == _PREFIX and bool(segment.partition(";")[0]))
+                or self._video_route(path) is not None
+                or self._comment_id(path) is not None
                 or (self.playlists is not None and _playlist_route(path) is not None)
-                or (self.notifications is not None and path == _NOTIFICATIONS))
+                or path == _RATE_STATUS or (self.notifications is not None and path == _NOTIFICATIONS))
 
     def _video(self, request, identity, video_id, resource):
         if not video_id:
@@ -198,12 +229,26 @@ class OpenAPIUserApplication:
 
     def dispatch(self, request, body=b""):
         def handle(metadata, _identity):
-            video_route = _video_route(metadata.path)
+            video_route = self._video_route(metadata.path)
+            comment_id = self._comment_id(metadata.path)
             playlist_route = _playlist_route(metadata.path) if self.playlists is not None else None
             comments = video_route is not None and video_route[1] == "comments"
-            methods = ("GET", "HEAD", "POST", "OPTIONS") if comments else ("GET", "HEAD", "OPTIONS")
+            collection = metadata.path == _VIDEOS and self.video_creation is not None
+            methods = ("GET", "HEAD", "OPTIONS")
+            if comments or collection:
+                methods = ("GET", "HEAD", "POST", "OPTIONS")
+            upload = video_route is not None and video_route[1] in {"upload-credentials", "upload-complete"}
+            detail = video_route and video_route[0] and not video_route[1]
+            if detail and self.video_patch:
+                methods = ("GET", "HEAD", "PATCH", "OPTIONS")
+            if detail and self.video_deletion is not None:
+                methods = (*methods[:-1], "DELETE", "OPTIONS")
+            if upload:
+                methods = ("POST", "OPTIONS")
             if playlist_route is not None:
                 methods = playlist_route[0]
+            if comment_id is not None:
+                methods = ("DELETE", "OPTIONS")
             if metadata.method not in methods:
                 raise UserBindingError("Request method is not supported")
             try:
@@ -213,6 +258,79 @@ class OpenAPIUserApplication:
                 return Response(response.status, response.body, {"Content-Type": "application/json;charset=UTF-8"})
             if metadata.method == "OPTIONS":
                 return Response(200, b"", {"Allow": ",".join(methods), "Accept-Patch": ""})
+
+            patch = detail and metadata.method == "PATCH"
+            delete = detail and metadata.method == "DELETE"
+            create = collection and metadata.method == "POST"
+            if comment_id is not None or upload or patch or delete or create:
+                user_id = identity["userId"]
+                if user_id is None:
+                    raise UserRequestError(15, "用户未登录", "OAuth token 未关联用户")
+                if self.users.public(user_id) is None:
+                    raise UserRequestError(14, "用户不存在", "用户不存在, userId = " + user_id)
+                if create:
+                    fields = _validate(_spring_object(body, metadata.first_header("Content-Type")), {
+                        "rawFilename": "string", "size": "long", "videoType": "string", "ttl": "string",
+                    })
+                    # Java binds ttl but ordinary creation always uses permanent storage.
+                    dto = CreateVideo(fields.get("videoType"), fields.get("rawFilename"), fields.get("size"))
+                    try:
+                        created = self.video_creation.create(user_id, dto)
+                    except CreationArgumentError as error:
+                        raise UserRequestError(21, "视频创建参数不合法", str(error)) from None
+                    return _result({"videoId": created.video_id, "fileId": created.file_id,
+                                    "watchId": created.watch_id, "watchUrl": created.watch_url,
+                                    "shortUrl": created.watch_url})
+                if delete:
+                    try:
+                        self.video_deletion.delete(video_route[0], user_id)
+                    except VideoStatusError as error:
+                        message = {22: "视频不存在", 23: "视频与上传者不匹配"}[error.code]
+                        raise UserRequestError(error.code, message, error.detail) from None
+                    except VideoDeletionFailed as error:
+                        return _result({"failedStep": error.step.value}, code=1, message="删除视频失败")
+                    return _result()
+                if patch:
+                    try:
+                        fields = _validate(_spring_object(body, metadata.first_header("Content-Type")),
+                                           VIDEO_METADATA)
+                    except (ValueError, RecursionError, ArithmeticError):
+                        raise UserBindingError("Video update binding failed") from None
+                    fields.setdefault("title", None)
+                    fields.setdefault("description", None)
+                    try:
+                        doc = self.video_admin.update(video_route[0], user_id, fields, watch_settings=False)
+                    except VideoStatusError as error:
+                        message = {1: "未知错误", 22: "视频不存在", 23: "视频与上传者不匹配"}[error.code]
+                        raise UserRequestError(error.code, message, error.detail) from None
+                    return _result(video_entity(doc))
+                if upload:
+                    video_id = video_route[0]
+                    try:
+                        video = self.video_admin.get(video_id)
+                        check_uploader(video_id, video.get("uploaderId"), user_id)
+                    except VideoStatusError as error:
+                        message = {22: "视频不存在", 23: "视频与上传者不匹配"}[error.code]
+                        raise UserRequestError(error.code, message, error.detail) from None
+                    if video_route[1] == "upload-complete":
+                        self.upload_complete(video_id)
+                        return _result()
+                    if not video.get("rawFileId"):
+                        raise UserRequestError(31, "文件不存在")
+                    return _result(self.upload_credentials(user_id, video["rawFileId"]))
+                result = self.comment_commands.delete(user_id, comment_id)
+                if result.error_message is not None:
+                    return _result(code=1, message=result.error_message)
+                return _result()
+
+            if metadata.path == _RATE_STATUS:
+                key = application_key(metadata, identity["clientId"])
+                status = self.rate_status(key if key is not None else metadata.remote_addr,
+                                          key is not None, self.oauth.clock())
+                return _result(dict(allowed=True, minuteLimit=status.minute_limit,
+                                    minuteRemaining=status.minute_remaining, resetTime=status.reset,
+                                    dayLimit=status.day_limit, dayRemaining=status.day_remaining,
+                                    retryAfter=status.retry_after))
 
             if self.notifications is not None and metadata.path == _NOTIFICATIONS:
                 page = _integer(metadata, "page", 0)

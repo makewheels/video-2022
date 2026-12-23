@@ -39,10 +39,12 @@ def backend():
         avatar_objects=Mock(), playback_signature_secret="fixture", internal_base_url="https://backend.invalid",
         ip_locations=Mock(), creation_base_url="https://backend.invalid", upload_objects=Mock(),
         local_cover_access_base_url="https://covers.invalid", local_transcode_registration=True,
+        local_transcode_finish=Mock(), my_videos=True, raw_download_urls=Mock(),
         public_comment_reads=True, comment_writes=True, video_reactions=True, subscription_reads=True,
         subscription_writes=True, notification_reads=True, notification_writes=True, raw_completion_queue=Mock(),
         cloud_callback=CloudTaskCallbackApplication(callbacks=Mock(), secret="fixture"),
-        share_links=True, playlist_crud=True, traffic_statistics=True, video_admin=True, object_metadata=Mock(),
+        share_links=True, playlist_crud=True, traffic_statistics=True, video_admin=True,
+        openapi_video_create=True, openapi_video_patch=True, openapi_video_delete=True, object_metadata=Mock(),
         file_redirects=Mock(), app_version_admin_key="fixture", openapi_webhooks=True, oauth_exchange=True,
     )
 
@@ -67,11 +69,10 @@ AUTH = {(row["method"], row["path"]) for name in ("developer-account", "legacy-a
 SPA = {("ANY", path) for path in ("/login", "/auth/**", "/upload", "/edit/**", "/watch/**", "/youtube",
                                   "/statistics", "/my-videos", "/channel/**", "/settings")}
 # The inventory counts both annotations on ExceptionController.getById. The OSS controller
-# no longer exists in the Java tree. Private scan events do not expose finishTranscode.
+# no longer exists in the Java tree.
 OUTSIDE_BACKEND = SPA | {
     ("GET", "/exceptionLog"), ("GET", "/oss-log/generateOssAccessLog"), ("GET", "/healthCheck"),
-    ("POST", "/transcode/aliyunCloudFunctionTranscodeCallback"), ("POST", "/transcode/local/finishTranscode"),
-    ("GET", "/video/getMyVideoList"), ("GET", "/video/getRawFileDownloadUrl"),
+    ("POST", "/transcode/aliyunCloudFunctionTranscodeCallback"),
 }
 SPECIAL = {("GET", "/share/s/{shortCode}"), ("GET", "/file/getOssObjectMetadataByKey")}
 STATIC = VIDEO - AUTH - OUTSIDE_BACKEND - SPECIAL
@@ -103,11 +104,11 @@ def test_assembled_methods_and_token_interceptor(backend):
     check = source.split("registry.addInterceptor(getCheckTokenInterceptor())")[1].split(";")[0]
     paths = set(re.findall(r'\.addPathPatterns\("([^"]+)"\)', check))
     assert paths - backend.routing.methods.keys() == {
-        "/save-token.html", "/transcode/local/finishTranscode", "/video/getMyVideoList",
+        "/save-token.html",
     }
     # Existing Python-only protections are intentional boundaries of this audit.
     assert backend.routing.protected == (paths & backend.routing.methods.keys()) | {
-        "/video/updateWatchSettings", "/bill/getMyBillList", "/bill/getBillById",
+        "/video/getRawFileDownloadUrl", "/video/updateWatchSettings", "/bill/getMyBillList", "/bill/getBillById",
     }
 
 
@@ -173,14 +174,18 @@ def test_openapi_contract_auth(backend, default_app, default):
             expected = row["failure"]["response"]
             assert response.status == expected["status"] == 401, (method, path)
             assert json.loads(response.body) == expected["body"], (method, path)
-    assert unmapped == {
-        ("POST", "/api/v1/videos/{videoId}/upload-credentials"),
-        ("POST", "/api/v1/videos/{videoId}/upload-complete"),
-        ("DELETE", "/api/v1/comments/{commentId}"), ("GET", "/api/v1/rateLimit/status"),
-    }
-    assert rejected_methods == {
-        ("POST", "/api/v1/videos"), ("PATCH", "/api/v1/videos/{videoId}"), ("DELETE", "/api/v1/videos/{videoId}"),
-    }
+    expected_unmapped = set()
+    if default:
+        expected_unmapped.add(("POST", "/api/v1/videos/{videoId}/upload-complete"))
+        expected_unmapped.add(("POST", "/api/v1/videos/{videoId}/upload-credentials"))
+        expected_unmapped.add(("DELETE", "/api/v1/comments/{commentId}"))
+    assert unmapped == expected_unmapped
+    expected_rejected = set()
+    if default:
+        expected_rejected.add(("POST", "/api/v1/videos"))
+        expected_rejected.add(("DELETE", "/api/v1/videos/{videoId}"))
+        expected_rejected.add(("PATCH", "/api/v1/videos/{videoId}"))
+    assert rejected_methods == expected_rejected
 
 
 def test_oauth_exchange_contract(backend):
@@ -210,10 +215,7 @@ def test_developer_factory_contract():
             expected = row["failure"]["response"]
             assert response.status == expected["status"], row["path"]
             assert json.loads(response.body) == expected["body"], row["path"]
-    assert missing == {
-        ("GET", "/developer/apps/{appId}/webhooks"), ("POST", "/developer/apps/{appId}/webhooks"),
-        ("DELETE", "/developer/apps/{appId}/webhooks/{webhookId}"),
-    }
+    assert not missing
 
 
 def test_default_runtime_is_narrower_than_opt_in_factory(default_app, backend):
@@ -222,13 +224,14 @@ def test_default_runtime_is_narrower_than_opt_in_factory(default_app, backend):
     defaults.update({
         "/category/list", "/client/requestClientId", "/cover/youtubeUploadFinishCallback", "/exceptionLog/getById",
         "/heartbeat/add", "/progress/getProgress", "/search", "/session/requestSessionId",
-        "/transcode/cloudFunctionCallback", "/user/getChannel", "/user/getMyProfile", "/user/getUserById",
+        "/user/getChannel", "/user/getMyProfile", "/user/getUserById",
         "/user/getUserByToken", "/user/requestVerificationCode", "/user/submitVerificationCode", "/user/updateProfile",
-        "/video/getPublicVideoList", "/video/rawFileUploadFinish",
+        "/video/getPublicVideoList",
     })
     assert app.routing.methods == {path: backend.routing.methods[path] for path in defaults}
     assert app.routing.protected == backend.routing.protected & defaults
     for method, path in STATIC | SPECIAL | BILLS | AUTH:
         if path in defaults or path.startswith("/api/v1/"):
             continue
-        assert send(app, method, path).response.status == 404, path
+        blocked = {"/transcode/cloudFunctionCallback", "/video/rawFileUploadFinish"}
+        assert send(app, method, path).response.status == (503 if path in blocked else 404), path

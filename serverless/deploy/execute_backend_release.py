@@ -3,7 +3,7 @@
 import base64
 import json
 import os
-import secrets
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -45,7 +45,72 @@ def mongo_uri(settings):
         settings["SPRING_MONGODB_HOST"], settings.get("SPRING_MONGODB_PORT", "27017"), quote_plus(database))
 
 
+def watch_options(settings):
+    options = {}
+    base = settings.get("PUBLIC_BASE_URL", "").strip()
+    if base:
+        if base not in {"https://fc.oneclick.video", "https://fc.oneclick.video/"}:
+            raise DeploymentError("Only the fc.oneclick.video public origin may override the FC URL")
+        options["PUBLIC_BASE_URL"] = base.rstrip("/")
+    for key in ("ENABLE_WATCH_LOG", "ENABLE_FEISHU_WATCH_NOTIFY"):
+        value = settings.get(key, "false").strip().lower()
+        if value not in {"true", "false"}:
+            raise DeploymentError("Expected true or false for " + key)
+        if value != "true":
+            return options
+        if key == "ENABLE_FEISHU_WATCH_NOTIFY":
+            names = ("VIDEO_FEISHU_APP_ID", "VIDEO_FEISHU_APP_SECRET", "VIDEO_FEISHU_CHAT_ID")
+            if not all(settings.get(name, "").strip() for name in names):
+                return options
+            options.update({name: settings[name].strip() for name in names})
+        options[key] = value
+    return options
+
+
+def release_options(settings):
+    key = "BACKEND_READ_ONLY_PREVIEW"
+    value = settings.get(key, "true").strip().lower()
+    if value not in {"true", "false"}:
+        raise DeploymentError("Expected true or false for " + key)
+    if value == "true":
+        return {key: value}
+    return {key: value, **watch_options(settings)}
+
+
+def checked_origin(base):
+    parsed = urlsplit(base)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.path not in {"", "/"} or parsed.query or parsed.fragment
+            or parsed.hostname.rstrip(".") in {"oneclick.video", "www.oneclick.video"}):
+        raise DeploymentError("Invalid backend origin")
+    return base.rstrip("/")
+
+
+def playback_secret(settings):
+    secret = settings.get("V2_PLAYBACK_SIGNATURE_SECRET", "")
+    if not re.fullmatch(r"[0-9a-f]{64}", secret):
+        raise DeploymentError("V2_PLAYBACK_SIGNATURE_SECRET requires 64 lowercase hex characters")
+    return secret
+
+
+PREVIEW_KEYS = ("V2_PREVIEW_MONGODB_URI", "V2_PREVIEW_MONGODB_DATABASE", "V2_PREVIEW_COVER_BASE_URL")
+
+
+def preview_settings(settings):
+    missing = [key for key in PREVIEW_KEYS if not settings.get(key, "").strip()]
+    if missing:
+        raise DeploymentError("Missing preview configuration: " + ", ".join(missing))
+    result = {key: settings[key] for key in PREVIEW_KEYS}
+    result["V2_PREVIEW_COVER_BASE_URL"] = checked_origin(result["V2_PREVIEW_COVER_BASE_URL"])
+    return result
+
+
 def runtime_env(settings, base):
+    options = release_options(settings)
+    if options["BACKEND_READ_ONLY_PREVIEW"] == "true":
+        checked_origin(base)
+        return {**preview_settings(settings), **options, "BACKEND_HTTP_ONLY": "true"}
+    base = checked_origin(options.pop("PUBLIC_BASE_URL", base))
     return {
         "MONGODB_URI": mongo_uri(settings), "MONGODB_DATABASE": settings["SPRING_MONGODB_DATABASE"],
         "OSS_BUCKET": "video-2022-dev", "OSS_ENDPOINT": "oss-cn-beijing.aliyuncs.com",
@@ -53,10 +118,12 @@ def runtime_env(settings, base):
         "OSS_ACCESS_KEY_SECRET": settings["ALIYUN_OSS_VIDEO_SECRET_KEY"],
         "CALLBACK_SECRET": settings["CALLBACK_SECRET"],
         "PUBLIC_BASE_URL": base, "COVER_ACCESS_BASE_URL": base, "INTERNAL_BASE_URL": base,
-        "PLAYBACK_SIGNATURE_SECRET": settings["PLAYBACK_SIGNATURE_SECRET"],
+        "PLAYBACK_SIGNATURE_SECRET": playback_secret(settings),
         "TRANSCODE_CPU_URL": settings["ALIYUN_CF_TRANSCODE_CPU_URL"],
         "TRANSCODE_GPU_URL": settings["ALIYUN_CF_TRANSCODE_GPU_URL"],
         "TRANSCODE_INVOKE_SECRET": settings["ALIYUN_CF_TRANSCODE_INVOKE_SECRET"],
+        **options,
+        "BACKEND_HTTP_ONLY": "true",
         "BACKEND_TIMEZONE": "Asia/Shanghai",
     }
 
@@ -86,7 +153,7 @@ def trigger_url(functions):
     url = (existing.get("httpTrigger") or {}).get("urlInternet")
     if not url or not url.startswith("https://"):
         raise DeploymentError("FC trigger has no HTTPS internet URL")
-    return url
+    return checked_origin(url)
 
 
 def wait_active(functions, commit, sha256):
@@ -110,25 +177,39 @@ def smoke(url):
             data = response.read()
             status = response.status
     except urllib.error.HTTPError as error:
-        detail = error.read(300).decode("utf-8", "replace")
-        raise DeploymentError(f"Backend smoke HTTP {error.code}: {detail}") from None
-    if status != 200 or b'"code":0' not in data:
-        raise DeploymentError("Backend smoke failed: " + data[:300].decode("utf-8", "replace"))
+        raise DeploymentError(f"Backend smoke HTTP {error.code}") from None
+    except OSError:
+        raise DeploymentError("Backend smoke transport failed") from None
+    try:
+        result = json.loads(data)
+    except ValueError:
+        raise DeploymentError("Backend smoke invalid JSON") from None
+    code = result.get("code") if isinstance(result, dict) else None
+    page = result.get("data") if isinstance(result, dict) else None
+    if (status != 200 or type(code) is not int or code != 0 or not isinstance(page, dict)
+            or not isinstance(page.get("list"), list) or type(page.get("total")) is not int
+            or page["total"] < 0):
+        raise DeploymentError("Backend smoke response rejected")
     return status
 
 
 def execute():
+    settings = release_options(os.environ)
+    if settings["BACKEND_READ_ONLY_PREVIEW"] == "true":
+        settings.update(preview_settings(os.environ))
+    else:
+        settings["V2_PLAYBACK_SIGNATURE_SECRET"] = playback_secret(os.environ)
+        settings.update(required_env(
+            "SPRING_MONGODB_HOST", "SPRING_MONGODB_DATABASE", "SPRING_MONGODB_USERNAME",
+            "SPRING_MONGODB_PASSWORD", "ALIYUN_OSS_VIDEO_ACCESS_KEY_ID", "ALIYUN_OSS_VIDEO_SECRET_KEY",
+            "CALLBACK_SECRET", "ALIYUN_CF_TRANSCODE_CPU_URL", "ALIYUN_CF_TRANSCODE_GPU_URL",
+            "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
+        ))
     repo = Path(__file__).resolve().parents[2]
     commit = actions_commit(repo)
     required_ci(commit)
-    settings = required_env(
-        "FC_DEPLOY_AK_ID", "FC_DEPLOY_AK_SECRET", "SPRING_MONGODB_HOST", "SPRING_MONGODB_DATABASE",
-        "SPRING_MONGODB_USERNAME", "SPRING_MONGODB_PASSWORD", "ALIYUN_OSS_VIDEO_ACCESS_KEY_ID",
-        "ALIYUN_OSS_VIDEO_SECRET_KEY", "CALLBACK_SECRET", "ALIYUN_CF_TRANSCODE_CPU_URL",
-        "ALIYUN_CF_TRANSCODE_GPU_URL", "ALIYUN_CF_TRANSCODE_INVOKE_SECRET",
-    )
-    settings["PLAYBACK_SIGNATURE_SECRET"] = secrets.token_hex(32)
-    functions = Functions(settings["FC_DEPLOY_AK_ID"], settings["FC_DEPLOY_AK_SECRET"])
+    deploy = required_env("FC_DEPLOY_AK_ID", "FC_DEPLOY_AK_SECRET")
+    functions = Functions(deploy["FC_DEPLOY_AK_ID"], deploy["FC_DEPLOY_AK_SECRET"])
     root = Path(tempfile.gettempdir()).resolve()
     with tempfile.TemporaryDirectory(prefix="video-backend-release-", dir=root) as name:
         task = Path(name).resolve()
@@ -150,10 +231,8 @@ def execute():
             request = models.CreateFunctionRequest().from_map({"body": document})
             try:
                 functions.client.create_function(request)
-            except Exception as raw:
-                data = getattr(raw, "data", None) or {}
-                detail = data.get("Message") or data.get("message") or getattr(raw, "message", "")
-                raise DeploymentError("create_function rejected: " + str(detail)[:400]) from None
+            except Exception:
+                raise DeploymentError("create_function rejected") from None
     else:
         functions.call("update_function", FUNCTION, body={key: value for key, value in document.items()
                                                           if key != "functionName"})

@@ -1,4 +1,4 @@
-"""Linux candidate smoke test; a local runtime check, not an FC deployment."""
+"""Exercise unpacked release candidates locally."""
 
 import argparse
 import importlib
@@ -10,11 +10,15 @@ import sys
 import tempfile
 import time
 import urllib.request
+import warnings
+from functools import partial
 from pathlib import Path
+from unittest.mock import patch
 
 # -I ignores the script directory; add only the committed tool directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release_support import read_zip  # noqa: E402
+from preview_smoke import preview_smoke  # noqa: E402
+from release_support import ENTRYPOINTS, read_zip  # noqa: E402
 
 
 def smoke(directory: Path, flavor: str):
@@ -38,9 +42,15 @@ def smoke(directory: Path, flavor: str):
             reply = handler({"rawPath": "/_prototype/empty",
                              "headers": {"X-Prototype-Token": "isolated-build-probe"}}, None)
             assert json.loads(reply["body"]) == {"ok": True}
+        elif flavor == "scf":
+            scf_smoke(task)
         elif flavor == "backend":
-            module = importlib.import_module("video_serverless.backend_fc")
-            assert callable(module.handler)
+            try:
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", category=SyntaxWarning, module=r"oss2\.")
+                    backend_smoke()
+            except RuntimeError as error:
+                sys.exit(str(error))
             assert "fastapi" not in sys.modules
         else:
             web_smoke(task)
@@ -48,7 +58,73 @@ def smoke(directory: Path, flavor: str):
         importlib.import_module("bson._cbson")
         if flavor == "web":
             importlib.import_module("pydantic_core._pydantic_core")
-    print("Linux ZIP smoke passed: " + flavor)
+    print(f"{sys.platform} ZIP smoke passed: {flavor}")
+
+
+def scf_smoke(task):
+    if not (sys.flags.isolated and sys.flags.no_site and __debug__):
+        raise RuntimeError("Run smoke with -I -S and assertions enabled")
+
+    def deny_network(event, args):
+        if event in {"socket.connect", "socket.getaddrinfo", "socket.sendto"}:
+            raise RuntimeError("SCF smoke requires offline execution")
+
+    sys.addaudithook(deny_network)
+    sys.path.remove(str(Path(__file__).resolve().parent))
+    with patch.dict(os.environ, {"BACKEND_READ_ONLY_PREVIEW": "true"}, clear=True):
+        module = importlib.import_module("index")
+        assert Path(module.__file__) == task / "index.py"
+        for name in ("video_serverless.backend_scf", "pymongo", "dns", "bson._cbson", "pymongo._cmessage",
+                     "oss2", "Crypto.Cipher.AES"):
+            dependency = importlib.import_module(name)
+            assert Path(dependency.__file__).resolve().is_relative_to(task)
+        preview_smoke(module, scf=True)
+
+
+def backend_smoke():
+    """Exercise cold start and the public route offline. Replace only Mongo I/O."""
+    stage = "imports"
+    try:
+        import pymongo
+        from pymongo.collection import Collection
+
+        client = pymongo.MongoClient
+        module = importlib.import_module("video_serverless.backend_fc")
+        stage = "read-only preview"
+        preview_smoke(module)
+        base = "https://example.invalid"
+        config = dict.fromkeys(("OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET", "CALLBACK_SECRET",
+                                "TRANSCODE_INVOKE_SECRET", "PLAYBACK_SIGNATURE_SECRET"), "fixture")
+        config.update(dict.fromkeys(("PUBLIC_BASE_URL", "COVER_ACCESS_BASE_URL", "INTERNAL_BASE_URL",
+                                     "TRANSCODE_CPU_URL", "TRANSCODE_GPU_URL"), base))
+        config.update(BACKEND_READ_ONLY_PREVIEW="false",
+                      MONGODB_URI="mongodb://localhost:27017", MONGODB_DATABASE="fixture",
+                      OSS_BUCKET="fixture", OSS_ENDPOINT="oss-cn-beijing.aliyuncs.com")
+        event = {"requestContext": {"http": {"method": "GET", "path": "/video/getPublicVideoList"}},
+                 "rawQueryString": "skip=0&limit=1"}
+        with (patch.dict(os.environ, config, clear=True),
+              patch.object(pymongo, "MongoClient", new=partial(client, connect=False)),
+              patch.object(Collection, "find") as find,
+              patch.object(Collection, "count_documents", return_value=0) as count,
+              patch.object(Collection, "insert_one")):
+            stage = "OSS dependency"
+            importlib.import_module("oss2")
+            stage = "runtime"
+            module.get_runtime()
+            stage = "dispatch"
+            reply = module.handler(json.dumps(event).encode(), None)
+            stage = "public query"
+            find.assert_any_call({"visibility": "PUBLIC"})
+            cursor = find.return_value.sort.return_value
+            cursor.skip.assert_called_once_with(0)
+            cursor.skip.return_value.limit.assert_called_once_with(1)
+            count.assert_called_once_with({"visibility": "PUBLIC"})
+            stage = "response"
+            result = json.loads(reply["body"])
+            if reply["statusCode"] != 200 or result["code"] != 0 or result["data"] != {"list": [], "total": 0}:
+                raise ValueError
+    except Exception:
+        raise RuntimeError("Backend ZIP smoke failed at " + stage) from None
 
 
 def web_smoke(task: Path):
@@ -88,6 +164,6 @@ def web_smoke(task: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
-    parser.add_argument("--flavor", choices=["handler", "web", "backend"], required=True)
+    parser.add_argument("--flavor", choices=ENTRYPOINTS, required=True)
     args = parser.parse_args()
     smoke(args.directory, args.flavor)

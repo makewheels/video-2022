@@ -3,6 +3,11 @@ name: 部署
 on:
   push:
     branches: [ master ]
+    # SCF-only changes must not redeploy the live Java service.
+    paths-ignore:
+      - 'serverless/**'
+      - '.github/workflows/scf-package.yml'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 concurrency:

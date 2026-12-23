@@ -1,10 +1,14 @@
 """Tencent Cloud SCF entry for the integrated backend (API Gateway HTTP trigger)."""
 
 import base64
+import os
 from urllib.parse import urlencode
 
-from video_serverless.backend_runtime import get_runtime
+from video_serverless.backend_runtime import get_scf_runtime as get_runtime
+from video_serverless.backend_runtime import preview_enabled
+from video_serverless.http import Response
 from video_serverless.ports.request_identity import RequestMetadata
+from video_serverless.preview_http import legacy_host, preview_gate
 
 
 def _response(response):
@@ -20,7 +24,61 @@ def _parameters(event):
     return tuple(pairs)
 
 
+def _valid_page(query):
+    if not isinstance(query, dict):
+        return False
+    for key, minimum in (("skip", 0), ("limit", 1)):
+        value = query.get(key)
+        if isinstance(value, str) and value.isascii() and value.isdecimal():
+            try:
+                value = int(value)
+            except ValueError:
+                return False
+        # Match the public list's signed Java int range.
+        if type(value) is not int or not minimum <= value < 2**31:
+            return False
+    return True
+
+
+def _preview_gate(event):
+    denied = Response.text("Read-only preview", 403)
+    if not isinstance(event, dict) or event.keys() & {"Type", "Time", "TriggerName", "Message", "Records"}:
+        return denied
+    headers = event.get("headers", {})
+    context = event.get("requestContext", {})
+    if not isinstance(headers, dict) or not isinstance(context, dict):
+        return denied
+    hosts = {key: value for key, value in headers.items() if key.lower() in {"host", "x-forwarded-host"}}
+    strings = {key: value for key, value in hosts.items() if isinstance(value, str)}
+    if legacy_host(strings):
+        return Response.text("Misdirected request", 421)
+    if len(strings) != len(hosts):
+        return denied
+    if event.get("body") not in (None, ""):
+        return denied
+    if event.get("httpMethod") != "GET" or not event.get("path"):
+        return denied
+    if any(context.get(key, expected) != expected for key, expected in (
+        ("httpMethod", "GET"), ("method", "GET"), ("path", event["path"])
+    )):
+        return denied
+    response = preview_gate(event)
+    if response is not None:
+        return response
+    # Only the public list reaches here. SCF reads a single query source.
+    if event.keys() & {"rawQueryString", "queryStringParameters", "multiValueQueryStringParameters"}:
+        return denied
+    query = event.get("queryString")
+    if not _valid_page(query) or not isinstance(query.get("keyword", ""), str):
+        return denied
+    return None
+
+
 def main_handler(event, context=None):
+    if preview_enabled(os.environ, default="false"):
+        response = _preview_gate(event)
+        if response is not None:
+            return _response(response)
     path = event.get("path") or "/"
     if path == "/healthz":
         return {"isBase64Encoded": False, "statusCode": 200, "headers": {"Content-Type": "application/json"},

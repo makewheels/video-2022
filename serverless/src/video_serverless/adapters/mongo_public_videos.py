@@ -12,11 +12,24 @@ from video_serverless.adapters.mongo_users import _date, _long, _text
 from video_serverless.java_numbers import double_text
 from video_serverless.ports.public_videos import PublicVideo
 
+_PREVIEW_FIELDS = {
+    **dict.fromkeys((
+        "_id", "uploaderId", "title", "description", "status", "visibility", "tags", "category",
+        "createTime", "coverId", "videoType", "watch.watchCount", "watch.watchId", "watch.watchUrl",
+        "watch.shortUrl", "mediaInfo.duration", "youTube.publishTime",
+    ), 1),
+    # Dotted projection alone drops both null and missing parents. Only missing defaults to zero.
+    "_watchNull": {"$eq": [{"$type": "$watch"}, "null"]},
+}
+
 _JAVA_TRIM = "".join(chr(value) for value in range(33))
 
 
 def _filter(keyword):
-    query = {"visibility": "PUBLIC"}
+    return _keyword_filter({"visibility": "PUBLIC"}, keyword)
+
+
+def _keyword_filter(query, keyword):
     # Java String.trim only removes characters <= U+0020, unlike Python str.strip().
     trimmed = keyword.strip(_JAVA_TRIM) if keyword is not None else ""
     if trimmed:
@@ -92,7 +105,8 @@ def _video_date(value):
 
 
 class MongoPublicVideos:
-    def __init__(self, database_provider, clock):
+    def __init__(self, database_provider, clock, *, preview=False):
+        self._preview = preview
         self._database_provider = database_provider
         self._clock = clock
 
@@ -104,7 +118,8 @@ class MongoPublicVideos:
 
     def _page(self, query, skip, limit):
         # Spring Query.limit(int) treats <=0 as unlimited; negative skip is ignored by the template.
-        cursor = self._collection().find(query).sort("createTime", -1)
+        options = {"projection": _PREVIEW_FIELDS} if self._preview else {}
+        cursor = self._collection().find(query, **options).sort("createTime", -1)
         cursor = cursor.skip(max(skip, 0)).limit(max(limit, 0))
         with cursor:
             return tuple(self._map(document) for document in cursor)
@@ -112,14 +127,14 @@ class MongoPublicVideos:
     def count(self, keyword):
         return self._collection().count_documents(_filter(keyword))
 
-    def owned_page(self, user_id, skip, limit):
-        return self._page({"uploaderId": user_id}, skip, limit)
+    def owned_page(self, user_id, skip, limit, keyword=None):
+        return self._page(_keyword_filter({"uploaderId": user_id}, keyword), skip, limit)
 
-    def owned_count(self, user_id):
-        return self._collection().count_documents({"uploaderId": user_id})
+    def owned_count(self, user_id, keyword=None):
+        return self._collection().count_documents(_keyword_filter({"uploaderId": user_id}, keyword))
 
     def _map(self, document):
-        raw_watch = _nested(document, "watch")
+        raw_watch = None if self._preview and document.get("_watchNull") else _nested(document, "watch")
         watch = {} if raw_watch is None else raw_watch
         media = _nested(document, "mediaInfo")
         youtube = _nested(document, "youTube")

@@ -55,7 +55,8 @@ def verify(repo: Path, directory: Path, commit: str, expected_sha256: str) -> di
     if manifest["files"] != {name: sha256(data) for name, data in payload.items()}:
         raise ReleaseError("Archive inventory mismatch")
     expected_source = source_payload(inputs)
-    actual_source = {name: data for name, data in payload.items() if name.startswith("video_serverless/")}
+    actual_source = {name: data for name, data in payload.items()
+                     if name == "index.py" or name.startswith("video_serverless/")}
     if actual_source != expected_source:
         raise ReleaseError("Application bytes do not match the committed source")
     if flavor == "handler" and any(name.startswith(("fastapi/", "starlette/", "uvicorn/")) for name in payload):

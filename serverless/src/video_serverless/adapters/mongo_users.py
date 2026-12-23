@@ -49,7 +49,8 @@ def _date(value):
 
 
 class MongoUserReads:
-    def __init__(self, database_provider, clock=None):
+    def __init__(self, database_provider, clock=None, *, preview=False):
+        self._preview = preview
         # Reuse the composition root's existing lazy, bounded connection pool.
         self._database_provider = database_provider
         self._clock = clock if clock is not None else lambda: datetime.now(UTC)
@@ -67,7 +68,8 @@ class MongoUserReads:
         collection = self._database_provider().get_collection(
             "user", codec_options=CodecOptions(tz_aware=True, tzinfo=UTC)
         )
-        document = collection.find_one(query, max_time_ms=1_000)
+        options = {"projection": {"_id": 1, "nickname": 1, "avatarUrl": 1, "phone": 1}} if self._preview else {}
+        document = collection.find_one(query, max_time_ms=1_000, **options)
         if document is None:
             return None
         fields = {

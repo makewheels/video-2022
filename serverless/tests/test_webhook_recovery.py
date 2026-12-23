@@ -16,6 +16,11 @@ KEY = "测试-key"
 
 
 class DeliveryCollection(WebhookCollection):
+    def update_one(self, query, update, *, upsert):
+        assert upsert and query.keys() == {"_id"} and update.keys() == {"$setOnInsert"}
+        if self.find_one(query) is None:
+            self.docs.append({**query, **update["$setOnInsert"]})
+
     def create_index(self, key, *, name):
         assert key == [("deliveryKind", 1), ("status", 1), ("deadline", 1)]
 
@@ -224,3 +229,64 @@ def test_claim_returned_after_lease_expired_cannot_start_sending(isolated, monke
     assert worker.recover() == 1
     send.assert_not_called()
     assert db["webhookDelivery"].docs[0]["status"] == "failed"
+
+
+def test_upload_replay_fills_missing_subscription_without_resetting_success(isolated):
+    db, clock, build = isolated
+    event = "video.upload.completed"
+    config = db["webhookConfig"].docs[0]
+    config["events"] = [event]
+    queue = db["webhookDelivery"]
+    send = Mock(return_value=(200, "ok"))
+
+    def upload(video_id):
+        publisher = build_event_publisher(lambda: db, clock=clock, delivery=build(send))
+        publisher.publish_video_upload_completed(video_id, "u")
+
+    upload("视频")
+    assert build(send).recover() == 1
+    first = queue.docs[0].copy()
+    assert first["status"] == "success"
+    clock.advance(seconds=10)
+    db["webhookConfig"].docs.append({**config, "_id": "second"})
+    upload("视频")
+    assert len(queue.docs) == 2
+    assert queue.docs[0] == first
+    assert queue.docs[1]["webhookConfigId"] == "second"
+    pending = queue.docs[1].copy()
+    clock.advance(seconds=1)
+    upload("视频")
+    assert queue.docs == [first, pending]
+    db["video"].docs.append({"_id": "other", "apiAppId": str(APP_A)})
+    upload("other")
+    assert build(send).recover() == 3
+    assert send.call_count == 4
+
+
+def test_upload_retries_partial_enqueue_after_write_error(isolated, monkeypatch):
+    db, clock, build = isolated
+    config = db["webhookConfig"].docs[0]
+    config["events"] = ["video.upload.completed"]
+    db["webhookConfig"].docs.append({**config, "_id": "second"})
+    queue = db["webhookDelivery"]
+    write = queue.update_one
+
+    def fail_second(query, update, *, upsert):
+        if queue.docs:
+            raise RuntimeError("write failed")
+        write(query, update, upsert=upsert)
+
+    def upload():
+        publisher = build_event_publisher(lambda: db, clock=clock, delivery=build(Mock()))
+        publisher.publish_video_upload_completed("视频", "u")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(queue, "update_one", fail_second)
+        with pytest.raises(RuntimeError, match="write failed"):
+            upload()
+    first, = queue.docs
+    original = first.copy()
+    clock.advance(seconds=5)
+    upload()
+    assert [row["webhookConfigId"] for row in queue.docs] == [HOOK, "second"]
+    assert queue.docs[0] == original

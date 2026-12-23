@@ -1569,6 +1569,10 @@ web = [
 ]
 
 [package.dev-dependencies]
+backend = [
+    { name = "oss2" },
+    { name = "pycryptodome" },
+]
 deployment = [
     { name = "alibabacloud-fc20230330" },
     { name = "bcrypt" },
@@ -1590,6 +1594,10 @@ requires-dist = [
 provides-extras = ["web"]
 
 [package.metadata.requires-dev]
+backend = [
+    { name = "oss2", specifier = "==2.18.4" },
+    { name = "pycryptodome", specifier = ">=3.20,<4" },
+]
 deployment = [
     { name = "alibabacloud-fc20230330", specifier = "==4.8.3" },
     { name = "bcrypt", specifier = ">=4.1,<5" },

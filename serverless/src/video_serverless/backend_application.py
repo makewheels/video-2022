@@ -24,8 +24,9 @@ from video_serverless.comment_write_application import COMMENT_WRITE_METHODS, Co
 from video_serverless.exception_log_application import LOOKUP, ExceptionLogApplication
 from video_serverless.file_access_application import FILE_ACCESS_PATH, FileAccessApplication
 from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES, FileUploadApplication
+from video_serverless.http import Response
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
-from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
+from video_serverless.local_transcode_application import LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
 from video_serverless.oauth_routes import OAUTH_EXCHANGE_PATHS, OAuthRoutes
 from video_serverless.object_metadata_application import METADATA_PATH, ObjectMetadataApplication
@@ -115,6 +116,9 @@ class BackendApplication:
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
         # The Java servlet filter runs before routing and the MVC OAuth interceptor.
+        if (self.cloud_callback is not None and self.cloud_callback.callbacks is None
+                and request.path in {RAW_COMPLETION_PATH, CALLBACK_PATH}):
+            return CycleResult(Response(503, b"", {}), "not_started")
         return with_rate_limit(request, lambda: self._dispatch(request, body), store=self.rate_limits)
 
     def _dispatch(self, request: RequestMetadata, body: bytes) -> CycleResult:
@@ -164,7 +168,7 @@ class BackendApplication:
             return self.comment_writes.dispatch(request, body)
         if self.local_covers is not None and request.path in LOCAL_COVER_METHODS:
             return self.local_covers.dispatch(request, body)
-        if self.local_transcodes is not None and request.path in LOCAL_TRANSCODE_METHODS:
+        if self.local_transcodes is not None and request.path in self.local_transcodes.methods:
             return self.local_transcodes.dispatch(request, body)
         if self.raw_completion is not None and request.path == RAW_COMPLETION_PATH:
             return self.raw_completion.dispatch(request, body)
@@ -176,7 +180,7 @@ class BackendApplication:
             return self.viewing.dispatch(request, body)
         if self.watch is not None and request.path in PLAYLIST_ROUTES | {"/watchController/getWatchInfo"}:
             return self.watch.dispatch(request, body)
-        if request.path == "/video/getPublicVideoList":
+        if self.public_videos.matches(request.path):
             return self.public_videos.dispatch(request, body)
         if request.path in {"/search", "/category/list"}:
             return self.search.dispatch(request, body)

@@ -8,7 +8,7 @@ import pytest
 from bson import ObjectId
 from bson.decimal128 import Decimal128
 from bson.int64 import Int64
-from pymongo.errors import WriteError
+from pymongo.errors import OperationFailure
 from test_user_mongo_reads import isolated_database as isolated_database
 
 from video_serverless.adapters.mongo_watch_log import MongoWatchLogStore
@@ -143,8 +143,9 @@ def test_uppercase_hex_request_uses_canonical_event_id_and_does_not_dedup(databa
 def test_null_watch_subdocument_fails_before_ip_or_event(database):
     database.video.update_one({"_id": "fixture-video"}, {"$set": {"watch": None}})
     locations = Locations()
-    with pytest.raises(WriteError):
+    with pytest.raises(OperationFailure) as exc_info:
         use_case(database, locations).add(VISIT, "READY")
+    assert exc_info.value.code == 28  # PathNotViable
     assert locations.calls == [] and database.watchLog.count_documents({}) == 0
     assert database.video.find_one()["watch"] is None
 

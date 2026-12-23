@@ -1,0 +1,49 @@
+name: SCF 手动构建
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v8.2.0
+        with:
+          version: '0.12.2'
+          python-version: '3.12.12'
+          enable-cache: false
+      - name: 重复构建、校验来源和清单并运行 SCF 冒烟
+        id: package
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          task=$(mktemp -d "$TMPDIR/scf-package.XXXXXXXX")
+          echo "task=$task" >> "$GITHUB_OUTPUT"
+          uv run --no-project --python 3.12.12 python -B serverless/release/check_reproducible.py \
+            --flavor scf --expected-commit "$GITHUB_SHA" --output "$task/release"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: scf-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            ${{ steps.package.outputs.task }}/release/payload.zip
+            ${{ steps.package.outputs.task }}/release/manifest.json
+            ${{ steps.package.outputs.task }}/release/requirements.txt
+            ${{ steps.package.outputs.task }}/release/SHA256SUMS
+      - name: 清理构建目录
+        if: always() && steps.package.outputs.task != ''
+        env:
+          TASK: ${{ steps.package.outputs.task }}
+        run: |
+          [[ "$(realpath "$TASK")" == "$(realpath "$RUNNER_TEMP")"/scf-package.???????? ]]
+          rm -rf -- "$TASK"

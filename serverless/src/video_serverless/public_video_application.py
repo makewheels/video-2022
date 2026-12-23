@@ -6,8 +6,10 @@ from dataclasses import dataclass
 from video_serverless.business.public_videos import PublicVideos
 from video_serverless.http import Response
 from video_serverless.ports.request_identity import RequestMetadata
-from video_serverless.request_cycle import CycleResult, RequestCycle
+from video_serverless.request_cycle import CycleResult, RequestCycle, unknown_error_response
 from video_serverless.video_responses import video_result, video_rows
+
+MY_VIDEOS = "/video/getMyVideoList"
 
 
 def _string(request, name):
@@ -41,19 +43,46 @@ def _integer(request, name, default=None, *, bits=32):
 
 
 @dataclass(frozen=True)
-class PublicVideoApplication:
+class PublicVideoList:
     videos: PublicVideos
+
+    def list_response(self, metadata: RequestMetadata) -> Response:
+        page = self.videos.page(_integer(metadata, "skip"), _integer(metadata, "limit"),
+                                _string(metadata, "keyword"))
+        return video_result({"list": video_rows(page.videos), "total": page.total})
+
+
+class PreviewApplication(PublicVideoList):
+    def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
+        # The ordinary cycle persists both request and exception journals.
+        if request.method != "GET" or request.path != "/video/getPublicVideoList":
+            return CycleResult(Response.text("Read-only preview", 403), "not_started")
+        try:
+            response = self.list_response(request)
+        except Exception as error:
+            response = unknown_error_response(error)
+        return CycleResult(response, "not_started")
+
+
+@dataclass(frozen=True)
+class PublicVideoApplication(PublicVideoList):
     cycle: RequestCycle
+    my_videos: bool = False
+
+    def matches(self, path):
+        return path == "/video/getPublicVideoList" or (self.my_videos and path == MY_VIDEOS)
 
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
-        if request.path != "/video/getPublicVideoList":
+        if not self.matches(request.path):
             return CycleResult(Response.json({"message": "Video route not found"}, 404), "not_started")
 
         def handle(metadata, identity):
             if metadata.method not in {"GET", "HEAD"}:
                 raise ValueError("Request method is not supported")
-            page = self.videos.page(_integer(metadata, "skip"), _integer(metadata, "limit"),
-                                    _string(metadata, "keyword"))
-            return video_result({"list": video_rows(page.videos), "total": page.total})
+            if metadata.path == MY_VIDEOS:
+                page = self.videos.owned_page(identity.user_id, _integer(metadata, "skip"),
+                                              _integer(metadata, "limit"), _string(metadata, "keyword"))
+                return video_result({"list": video_rows(page.videos), "total": page.total})
+            return self.list_response(metadata)
 
-        return self.cycle.run(request, handle)
+        return self.cycle.run(request, handle, protected=request.path == MY_VIDEOS)

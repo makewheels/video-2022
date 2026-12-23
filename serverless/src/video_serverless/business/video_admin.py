@@ -28,11 +28,15 @@ class VideoAdmin:
         self.get(video_id)
         return self.store.transcodes(video_id)
 
-    def update(self, video_id, user_id, fields, *, watch_settings):
+    def owned(self, video_id, user_id):
         doc = self.get(video_id)
         owner = doc.get("uploaderId")
         if user_id is None or user_id != owner:
             raise VideoStatusError(23, f"视频不属于user, videoId = {video_id}, ownerId = {owner}, userId = {user_id}")
+        return doc
+
+    def update(self, video_id, user_id, fields, *, watch_settings):
+        self.owned(video_id, user_id)
         if watch_settings:
             patch = {"watch." + key: fields[key] for key in ("showUploadTime", "showWatchCount")
                      if fields.get(key) is not None}

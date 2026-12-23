@@ -17,14 +17,17 @@ class RawCompletionApplication:
     requests: RawCompletionRequests
     cycle: RequestCycle
 
+    def accept(self, video_id: str) -> None:
+        try:
+            self.requests.accept(video_id)
+        except UploadFileError as error:
+            raise UserRequestError(error.code, _ERRORS[error.code], error.detail) from None
+
     def dispatch(self, request, body=b""):
         def handle(metadata, identity):
             if metadata.method not in {"GET", "HEAD"}:
                 raise UserBindingError("Request method is not supported")
-            try:
-                self.requests.accept(_parameter(metadata, "videoId"))
-            except UploadFileError as error:
-                raise UserRequestError(error.code, _ERRORS[error.code], error.detail) from None
+            self.accept(_parameter(metadata, "videoId"))
             return video_result(None)
 
         return self.cycle.run(request, handle, protected=True)

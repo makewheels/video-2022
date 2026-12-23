@@ -17,8 +17,10 @@ DETAIL = "/video/getVideoDetail"
 INFO = "/video/updateInfo"
 SETTINGS = "/video/updateWatchSettings"
 DELETE = "/video/delete"
-METHODS = {DETAIL: "GET", INFO: "POST", SETTINGS: "POST", DELETE: "GET"}
-_INFO = {key: _VIDEO[key] for key in ("id", "title", "description", "visibility", "tags", "category")}
+RAW_DOWNLOAD = "/video/getRawFileDownloadUrl"
+METHODS = {RAW_DOWNLOAD: "GET", DETAIL: "GET", INFO: "POST", SETTINGS: "POST", DELETE: "GET"}
+VIDEO_METADATA = {key: _VIDEO[key] for key in ("title", "description", "visibility", "tags", "category")}
+_INFO = {"id": _VIDEO["id"], **VIDEO_METADATA}
 _SETTINGS = {"videoId": "string", "showWatchCount": "bool", "showUploadTime": "bool"}
 _DEFAULTS = {"status": "CREATED", "provider": "ALIYUN_OSS", "tags": [], "mediaInfo": {}, "youTube": {},
              "watch": {"watchCount": 0, "showUploadTime": True, "showWatchCount": True},
@@ -37,6 +39,10 @@ def _entity(doc, schema, defaults):
     return result
 
 
+def video_entity(doc):
+    return _entity({**doc, "id": doc["_id"]}, _VIDEO, _DEFAULTS)
+
+
 @dataclass(frozen=True)
 class VideoAdminApplication:
     admin: VideoAdmin
@@ -45,8 +51,13 @@ class VideoAdminApplication:
     display_date: Callable
     deletion: VideoDeletion | None = None
 
+    management: bool = True
+    raw_download: Callable[[str], str] | None = None
+
     def matches(self, path: str) -> bool:
-        return path in METHODS and (path != DELETE or self.deletion is not None)
+        if path == RAW_DOWNLOAD:
+            return self.raw_download is not None
+        return self.management and path in METHODS and (path != DELETE or self.deletion is not None)
 
     def dispatch(self, request, body=b""):
         detail = request.path == DETAIL
@@ -56,6 +67,9 @@ class VideoAdminApplication:
 
         def handle(metadata, identity):
             try:
+                if metadata.path == RAW_DOWNLOAD:
+                    doc = self.admin.owned(_parameter(metadata, "videoId"), identity.user_id)
+                    return video_result({"url": self.raw_download(doc.get("rawFileId"))})
                 if detail:
                     doc = self.admin.detail(_parameter(metadata, "videoId"), identity.user_id)
                     return video_result(video_detail(doc, self.signed_cover, self.display_date))
@@ -72,9 +86,9 @@ class VideoAdminApplication:
                 if video_id is None:
                     raise VideoStatusError(22, "视频不存在, videoId = null")
                 doc = self.admin.update(video_id, identity.user_id, fields, watch_settings=settings)
-                return video_result(None if settings else _entity({**doc, "id": doc["_id"]}, _VIDEO, _DEFAULTS))
+                return video_result(None if settings else video_entity(doc))
             except VideoStatusError as error:
-                message = {1: "未知错误", 22: "视频不存在", 23: "视频与上传者不匹配"}[error.code]
+                message = {1: "未知错误", 22: "视频不存在", 23: "视频与上传者不匹配", 31: "文件不存在"}[error.code]
                 raise UserRequestError(error.code, message, error.detail) from None
             except VideoDeletionFailed as error:
                 return _payload({"failedStep": error.step.value}, 1, "删除视频失败")

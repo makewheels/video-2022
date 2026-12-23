@@ -19,6 +19,7 @@ from video_serverless.adapters.mongo_openapi_webhooks import MongoOpenAPIWebhook
 from video_serverless.adapters.mongo_oss_access_batches import MongoOssAccessBatches
 from video_serverless.adapters.mongo_playlists import MongoPlaylists
 from video_serverless.adapters.mongo_public_videos import MongoPublicVideos
+from video_serverless.adapters.mongo_rate_limit import MongoRateLimitStore
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
 from video_serverless.adapters.mongo_share_links import MongoShareLinks
 from video_serverless.adapters.mongo_subscription_reads import MongoSubscriptionReads
@@ -60,6 +61,7 @@ from video_serverless.business.video_admin import VideoAdmin
 from video_serverless.business.video_deletion import VideoDeletion
 from video_serverless.business.video_reactions import VideoReactions
 from video_serverless.business.video_search import VideoSearch
+from video_serverless.business.video_status import VideoStatusError
 from video_serverless.business.youtube_covers import YOUTUBE_COVER_CALLBACK_PATH, YoutubeCoverCompletion
 from video_serverless.cloud_task_callback_application import CALLBACK_PATH
 from video_serverless.comment_application import COMMENT_READ_METHODS, CommentReadApplication
@@ -69,7 +71,7 @@ from video_serverless.exception_log_application import ExceptionLogApplication
 from video_serverless.file_access_application import FILE_ACCESS_PATH, FileAccessApplication
 from video_serverless.file_upload_application import FILE_UPLOAD_ROUTES
 from video_serverless.local_cover_application import LOCAL_COVER_METHODS, LocalCoverApplication
-from video_serverless.local_transcode_application import LOCAL_TRANSCODE_METHODS, LocalTranscodeApplication
+from video_serverless.local_transcode_application import LocalTranscodeApplication
 from video_serverless.notification_application import NotificationApplication
 from video_serverless.oauth_routes import OAuthRoutes
 from video_serverless.object_metadata_application import ObjectMetadataApplication
@@ -80,8 +82,9 @@ from video_serverless.oss_access_backfill_routes import OssAccessBackfillRoutes
 from video_serverless.playlist_crud_application import METHODS as PLAYLIST_METHODS
 from video_serverless.playlist_crud_application import PROTECTED as PLAYLIST_PROTECTED
 from video_serverless.playlist_crud_application import PlaylistCrudApplication
+from video_serverless.ports.file_access import FileRedirectUrls
 from video_serverless.ports.rate_limit import RateLimitStore
-from video_serverless.public_video_application import PublicVideoApplication
+from video_serverless.public_video_application import MY_VIDEOS, PublicVideoApplication
 from video_serverless.raw_completion_application import RAW_COMPLETION_PATH, RawCompletionApplication
 from video_serverless.routing_application import RoutingApplication
 from video_serverless.search_application import SearchApplication
@@ -96,7 +99,7 @@ from video_serverless.upload_bootstrap import (
 )
 from video_serverless.user_application import _AVATAR_PATHS, _METHODS, _PROTECTED
 from video_serverless.user_bootstrap import build_user_application
-from video_serverless.video_admin_application import DELETE, INFO, SETTINGS, VideoAdminApplication
+from video_serverless.video_admin_application import DELETE, INFO, RAW_DOWNLOAD, SETTINGS, VideoAdminApplication
 from video_serverless.video_admin_application import METHODS as ADMIN_METHODS
 from video_serverless.video_reaction_application import (
     VIDEO_REACTION_METHODS,
@@ -107,15 +110,28 @@ from video_serverless.viewing_bootstrap import build_viewing_application
 from video_serverless.watch_bootstrap import build_watch_application
 
 
+def build_public_videos(database_provider, urls, display_timezone, *, preview=False):
+    def display_date(value):
+        return None if value is None else value.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S")
+
+    covers = MongoCoverUrls(database_provider, urls, preview=preview)
+    videos = MongoPublicVideos(database_provider, lambda: datetime.now(UTC), preview=preview)
+    return PublicVideos(videos, covers, MongoUserReads(database_provider, preview=preview), display_date)
+
+
 def build_backend_application(database_provider, urls, *, profile, local_clock, display_timezone,
                               worker, datacenter, avatar_objects=None,
                               playback_signature_secret=None, internal_base_url=None, ip_locations=None,
+                              watch_notify=None, fc_watch=False, atomic_watch=False,
                               creation_base_url=None, upload_objects=None, local_cover_access_base_url=None,
-                              local_transcode_registration=False, public_comment_reads=False, comment_writes=False,
+                              local_transcode_registration=False, local_transcode_finish=None,
+                              public_comment_reads=False, comment_writes=False,
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
                               cloud_callback=None, share_links=False, playlist_crud=False,
-                              traffic_statistics=False, video_admin=False, object_metadata=None,
+                              traffic_statistics=False, video_admin=False, my_videos=False, openapi_video_create=False,
+                              openapi_video_patch=False, openapi_video_delete=False, object_metadata=None,
+                              raw_download_urls: FileRedirectUrls | None = None,
                               file_redirects=None, file_access_events=None, app_version_admin_key=None,
                               openapi_webhooks=False, task_events=False, task_event_worker=None,
                               oss_access_batches=False, oss_access_log_bucket=None,
@@ -225,18 +241,16 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     users = build_user_application(database_provider, urls, profile=profile, local_clock=local_clock,
                                    worker=worker, datacenter=datacenter, avatar_objects=avatar_objects)
 
-    def display_date(value):
-        return None if value is None else value.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S")
-
-    covers = MongoCoverUrls(database_provider, urls)
-    videos = PublicVideos(MongoPublicVideos(database_provider, lambda: datetime.now(UTC)),
-                          covers, MongoUserReads(database_provider), display_date)
+    videos = build_public_videos(database_provider, urls, display_timezone)
+    covers = videos.covers
+    display_date = videos.display_date
     search = VideoSearch(MongoVideoSearch(database_provider, lambda: datetime.now(UTC)), videos)
     watch = None if playback_signature_secret is None else build_watch_application(
         database_provider, urls, users.cycle, signature_secret=playback_signature_secret,
         internal_base_url=internal_base_url,
     )
-    viewing = build_viewing_application(database_provider, urls, users.cycle, ip_locations=ip_locations)
+    viewing = build_viewing_application(database_provider, urls, users.cycle, ip_locations=ip_locations,
+                                        notify=watch_notify, fc_watch=fc_watch, atomic_watch=atomic_watch)
     methods = {**_METHODS, "/video/getPublicVideoList": "GET", "/search": "GET", "/category/list": "GET",
                "/progress/getProgress": "GET", "/watchHistory/getMyHistory": "GET", "/watchHistory/clear": "DELETE",
                "/heartbeat/add": None, "/playback/start": "POST", "/playback/heartbeat": "POST",
@@ -254,6 +268,9 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         internal_base_url=creation_base_url, local_timezone=display_timezone,
     )
     protected = set(_PROTECTED)
+    if my_videos:
+        methods[MY_VIDEOS] = "GET"
+        protected.add(MY_VIDEOS)
     if upload is not None:
         methods["/video/create"] = "POST"
         methods["/video/getVideoStatus"] = "GET"
@@ -274,12 +291,13 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         methods.update(LOCAL_COVER_METHODS)
         protected.update(LOCAL_COVER_METHODS)
     local_transcodes = None
-    if local_transcode_registration:
-        local_transcodes = LocalTranscodeApplication(LocalTranscodes(
+    if local_transcode_registration or local_transcode_finish is not None:
+        registration = LocalTranscodes(
             MongoLocalTranscodes(database_provider), upload_objects, lambda: datetime.now(UTC), display_timezone,
-        ), users.cycle)
-        methods.update(LOCAL_TRANSCODE_METHODS)
-        protected.update(LOCAL_TRANSCODE_METHODS)
+        ) if local_transcode_registration else None
+        local_transcodes = LocalTranscodeApplication(registration, users.cycle, local_transcode_finish)
+        methods.update(local_transcodes.methods)
+        protected.update(local_transcodes.methods)
     comment_queries = Comments(MongoCommentReads(database_provider))
     comment_commands = CommentWrites(MongoCommentWrites(database_provider), lambda: datetime.now(UTC))
     comments = None
@@ -323,8 +341,12 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         )
         methods.update(notifications.methods)
     if cloud_callback is not None:
-        methods.update({CALLBACK_PATH: "POST", YOUTUBE_COVER_CALLBACK_PATH: "GET"})
+        methods[YOUTUBE_COVER_CALLBACK_PATH] = "GET"
+        if cloud_callback.callbacks is not None:
+            methods[CALLBACK_PATH] = "POST"
         if cloud_callback.youtube_covers is None:
+            if cloud_callback.callbacks is None:
+                raise ValueError("Cover completion is required without cloud task callbacks")
             cloud_callback = replace(cloud_callback, youtube_covers=YoutubeCoverCompletion(
                 MongoLocalCovers(database_provider), cloud_callback.callbacks.objects, lambda: datetime.now(UTC),
             ))
@@ -350,9 +372,9 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         methods[FILE_ACCESS_PATH] = "GET"
     admin = None
     video_entities = VideoAdmin(MongoVideoAdmin(database_provider, lambda: datetime.now(UTC)))
-    if video_admin:
+    deletion = None
+    if video_admin or openapi_video_delete:
         bucket = getattr(urls, "bucket", None)
-        deletion = None
         if bucket is not None:
             logger = logging.getLogger(__name__)
             deletion = VideoDeletion(
@@ -362,11 +384,18 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                 lambda video_id, step, key: logger.warning(
                     "Video deletion left an OSS object: videoId=%s step=%s key=%r", video_id, step, key),
             )
-        admin = VideoAdminApplication(video_entities, users.cycle, covers.signed_one, display_date, deletion)
+    if video_admin or raw_download_urls is not None:
+        def download(file_id):
+            key = users.profiles.avatar_files.key_for_file(file_id) if file_id else None
+            if not key:
+                raise VideoStatusError(31, "文件不存在, fileId = " + (file_id or "null"))
+            return raw_download_urls.sign(key, 2 * 60 * 60)
+
+        admin = VideoAdminApplication(video_entities, users.cycle, covers.signed_one, display_date, deletion,
+                                      management=video_admin,
+                                      raw_download=download if raw_download_urls is not None else None)
         methods.update((path, method) for path, method in ADMIN_METHODS.items() if admin.matches(path))
-        protected.update((INFO, SETTINGS))
-        if deletion is not None:
-            protected.add(DELETE)
+        protected.update(path for path in (INFO, SETTINGS, DELETE, RAW_DOWNLOAD) if admin.matches(path))
     statistics = None
     bills = None
     if traffic_statistics:
@@ -397,8 +426,15 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
     else:
         oauth = OAuthAccess(store=MongoOAuthAccess(database_provider), clock=oauth_clock)
     openapi_users = OpenAPIUserApplication(
+        video_patch=openapi_video_patch,
+        video_creation=upload.creation if openapi_video_create and upload is not None else None,
+        video_deletion=deletion if openapi_video_delete else None,
+        rate_status=MongoRateLimitStore(database_provider).status,
         users=OpenAPIUsers(users.users), oauth=oauth, cycle=users.cycle, videos=videos, video_admin=video_entities,
         signed_cover=covers.signed_one, comment_queries=comment_queries, comment_commands=comment_commands,
+        comment_delete_enabled=comment_writes,
+        upload_complete=raw_completion.accept if raw_completion is not None else None,
+        upload_credentials=file_uploads.credentials if file_uploads is not None else None,
         playlists=playlists.store if playlists is not None else None,
         notifications=(
             notifications.notifications if notifications is not None and notifications.reads_enabled else None
@@ -410,7 +446,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
         webhook_routes = OpenAPIWebhookRoutes(webhooks, oauth, users.cycle)
     backfill_routes = None if backfill is None else OssAccessBackfillRoutes(backfill=backfill, cycle=users.cycle)
     routing = RoutingApplication(methods, frozenset(protected), users.cycle)
-    return BackendApplication(users, PublicVideoApplication(videos, users.cycle),
+    return BackendApplication(users, PublicVideoApplication(videos, users.cycle, my_videos),
                               SearchApplication(search, users.cycle), watch, viewing, routing, upload, file_uploads,
                               local_covers, local_transcodes, comments, writes, reactions, subscriptions,
                               subscription_mutations, notifications, raw_completion, playlists, shares,

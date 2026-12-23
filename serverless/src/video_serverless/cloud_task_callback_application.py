@@ -15,7 +15,7 @@ CALLBACK_PATH = "/transcode/cloudFunctionCallback"
 
 @dataclass(frozen=True)
 class CloudTaskCallbackApplication:
-    callbacks: CloudTaskCallback
+    callbacks: CloudTaskCallback | None
 
     submissions: CloudTaskSubmission | None = None
     secret: str = field(default="", repr=False)
@@ -26,6 +26,8 @@ class CloudTaskCallbackApplication:
             if self.youtube_covers is None:
                 return CycleResult(Response(404, b"", {}), "not_started")
             return self.youtube_upload_finish(request)
+        if self.callbacks is None:
+            return CycleResult(Response(503, b"", {}), "not_started")
         if request.method == "OPTIONS":
             return CycleResult(Response(200, b"", {"Allow": "POST,OPTIONS"}), "not_started")
         if request.method != "POST":
@@ -64,6 +66,8 @@ class CloudTaskCallbackApplication:
         return CycleResult(response, "skipped")
 
     def callback(self, body):
+        if self.callbacks is None:
+            raise ValueError("Video tasks disabled")
         if self.submissions and isinstance(body, dict) and all(
                 isinstance(body.get(key), str) for key in ("taskId", "attemptId", "status")):
             row = self.submissions.inbox.get(body["taskId"])
@@ -72,6 +76,8 @@ class CloudTaskCallbackApplication:
         return self.callbacks.handle(body)
 
     def recover(self, limit=100):
+        if self.callbacks is None:
+            raise ValueError("Video tasks disabled")
         count = self.callbacks.recover(limit)
         if self.submissions is not None and self.submissions.guard is not None:
             count += self.submissions.recover(limit)

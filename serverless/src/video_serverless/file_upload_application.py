@@ -17,6 +17,17 @@ class FileUploadApplication:
     uploads: FileUploads
     cycle: RequestCycle
 
+    def credentials(self, user_id, file_id):
+        try:
+            result = self.uploads.credentials(user_id, file_id)
+            credentials = result.credentials
+            return {"bucket": credentials.bucket, "key": credentials.key, "endpoint": credentials.endpoint,
+                    "accessKeyId": credentials.access_key_id, "secretKey": credentials.secret_key,
+                    "sessionToken": credentials.session_token, "expiration": credentials.expiration,
+                    "provider": result.provider}
+        except UploadFileError as error:
+            raise UserRequestError(error.code, _ERRORS[error.code], error.detail) from None
+
     def dispatch(self, request: RequestMetadata, body: bytes = b"") -> CycleResult:
         if request.path not in FILE_UPLOAD_ROUTES:
             return CycleResult(Response.json({"message": "File upload route not found"}, 404), "not_started")
@@ -28,12 +39,7 @@ class FileUploadApplication:
             data = None
             try:
                 if metadata.path == "/file/getUploadCredentials":
-                    result = self.uploads.credentials(identity.user_id, file_id)
-                    credentials = result.credentials
-                    data = {"bucket": credentials.bucket, "key": credentials.key, "endpoint": credentials.endpoint,
-                            "accessKeyId": credentials.access_key_id, "secretKey": credentials.secret_key,
-                            "sessionToken": credentials.session_token, "expiration": credentials.expiration,
-                            "provider": result.provider}
+                    data = self.credentials(identity.user_id, file_id)
                 else:
                     self.uploads.finish(identity.user_id, file_id)
             except UploadFileError as error:

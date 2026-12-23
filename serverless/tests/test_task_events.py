@@ -277,6 +277,7 @@ def test_composition_is_opt_in_and_fc_event_uses_it(worker, monkeypatch, event):
     with pytest.raises(ValueError, match="disabled"):
         default.handle_event({"taskId": "raw-completion-a"})
     enabled = build_backend_application(database, object(), task_events=True, **options)
+    monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "false")
     monkeypatch.setattr(backend_fc, "get_runtime", lambda: SimpleNamespace(application=enabled))
     worker.queue.submit("a")
     assert backend_fc.handler(event, None) == EMPTY | {"processed": 1}
@@ -297,6 +298,7 @@ def test_mongo_cursor_uses_batch_size_without_capping_the_scan():
 def test_enabled_fc_timer_drains_raw_and_preserves_cloud_recovery(runtime, config, monkeypatch):
     config["ENABLE_TASK_EVENTS"] = "true"
     enabled = backend_runtime.build_from_env(config)
+    monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", "false")
     monkeypatch.setattr(backend_fc, "get_runtime", lambda: enabled)
     ingest = Mock(return_value=EMPTY | {"processed": 3, "recovered": 2})
     submissions = Mock(return_value=4)

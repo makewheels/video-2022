@@ -3,13 +3,15 @@
 import base64
 import binascii
 import json
+import os
 from urllib.parse import parse_qsl, urlencode
 
 from video_serverless.adapters.fc import to_fc
-from video_serverless.backend_runtime import get_runtime
+from video_serverless.backend_runtime import get_runtime, preview_enabled
 from video_serverless.business.oss_daily_collection import OSS_DAILY_ACTIONS
 from video_serverless.http import Response
 from video_serverless.ports.request_identity import RequestMetadata
+from video_serverless.preview_http import legacy_host, preview_gate
 
 
 def _http(event, runtime):
@@ -36,11 +38,22 @@ def _http(event, runtime):
 
 def handler(event, context):
     event = json.loads(event) if isinstance(event, (bytes, str)) else event
+    http_event = isinstance(event, dict) and any(
+        key in event for key in ("requestContext", "httpMethod", "method", "path", "rawPath", "headers", "body"))
+    preview = preview_enabled(os.environ)
+    if (preview or os.environ.get("BACKEND_HTTP_ONLY", "").lower() == "true") and not http_event:
+        raise ValueError("Backend accepts HTTP only")
+    if http_event:
+        if legacy_host(event.get("headers") or {}):
+            return to_fc(Response.text("Misdirected request", 421))
+        if preview:
+            response = preview_gate(event)
+            if response is not None:
+                return to_fc(response)
+        return _http(event, get_runtime())
     runtime = get_runtime()
     if event is None and runtime.application.task_events is not None:
         return runtime.application.handle_event(event)
-    if any(key in event for key in ("requestContext", "httpMethod", "method", "path", "rawPath", "headers", "body")):
-        return _http(event, runtime)
     # Replayed private events can retain timer metadata. Never discard their action or task scope.
     if ("triggerName" in event or "triggerTime" in event) and not event.keys() & {"action", "taskId", "taskIds"}:
         trigger_time = event.get("triggerTime")
@@ -63,10 +76,14 @@ def handler(event, context):
     if action == "recover" or (action == "timer" and runtime.application.task_events is not None):
         return runtime.recover(event.get("limit", 100))
     if action == "local-scan":
+        if runtime.local_scan is None:
+            raise ValueError("Video tasks disabled")
         return runtime.local_scan.scan(event["videoId"], event.get("fileId"))
     if action == "requeue" and runtime.application.task_deadlines is not None:
         row = runtime.application.task_deadlines.requeue(event["taskId"], event["reason"])
         return {"requeued": row is not None}
     if action == "consume":
+        if runtime.raw is None:
+            raise ValueError("Video tasks disabled")
         return {"consumed": bool(runtime.raw.consume(event["taskId"], event["attemptId"], event["deliveryCount"]))}
     raise ValueError("Unsupported backend event")

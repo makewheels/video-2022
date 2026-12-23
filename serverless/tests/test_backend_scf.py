@@ -2,6 +2,8 @@
 
 import base64
 
+import pytest
+
 import video_serverless.backend_scf as scf
 from video_serverless.http import Response
 from video_serverless.request_cycle import CycleResult
@@ -22,7 +24,12 @@ class StubRuntime:
         self.application = StubApplication()
 
 
-def test_scf_maps_api_gateway_event_and_response(monkeypatch):
+@pytest.mark.parametrize("flag", [None, "false"])
+def test_scf_maps_api_gateway_event_and_response(monkeypatch, flag):
+    if flag is None:
+        monkeypatch.delenv("BACKEND_READ_ONLY_PREVIEW", raising=False)
+    else:
+        monkeypatch.setenv("BACKEND_READ_ONLY_PREVIEW", flag)
     runtime = StubRuntime()
     monkeypatch.setattr(scf, "get_runtime", lambda: runtime)
     event = {
