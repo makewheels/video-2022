@@ -70,20 +70,43 @@ def set_alias(functions, alias, version, description):
         raise DeploymentError("Alias readback differs from requested version")
 
 
-def smoke(functions, version):
-    verify_no_reservations(functions)
-    config = functions.call("get_function", FUNCTION, query={"qualifier": version})
-    commit, expected_hash = parse_identity(config.get("description"))
-    verify_configuration(config, commit, expected_hash)
-    token = config["environmentVariables"]["PROTOTYPE_TOKEN"]
-    health = functions.invoke(version, {"rawPath": "/healthCheck"})
-    empty = functions.invoke(version, {"rawPath": "/_prototype/empty",
-                                       "headers": {"X-Prototype-Token": token}})
-    forbidden = functions.invoke(version, {"rawPath": "/_prototype/empty"})
-    if (health.get("statusCode") != 200 or not health.get("body", "").startswith("ok ")
-            or empty.get("statusCode") != 200 or json.loads(empty.get("body", "null")) != {"ok": True}
-            or forbidden.get("statusCode") != 403):
-        raise DeploymentError("Remote diagnostic smoke failed")
+def smoke(functions, alias, version):
+    step = "alias"
+    status = None
+    try:
+        if not isinstance(version, str) or not version.isdecimal() or alias_version(functions, alias) != version:
+            raise DeploymentError
+        step = "reservations"
+        verify_no_reservations(functions)
+        step = "configuration"
+        config = functions.call("get_function", FUNCTION, query={"qualifier": version})
+        commit, expected_hash = parse_identity(config.get("description"))
+        verify_configuration(config, commit, expected_hash)
+        token = config["environmentVariables"]["PROTOTYPE_TOKEN"]
+
+        # Read immutable configuration, but exercise the actual alias routing.
+        for step, event, expected in (
+            ("health", {"rawPath": "/healthCheck"}, 200),
+            ("authenticated", {"rawPath": "/_prototype/empty", "headers": {"X-Prototype-Token": token}}, 200),
+            ("forbidden", {"rawPath": "/_prototype/empty"}, 403),
+        ):
+            status = None
+            response = functions.invoke(alias, event)
+            status = response.get("statusCode")
+            if type(status) is not int or status != expected:
+                raise DeploymentError
+            body = response.get("body")
+            if step == "health" and not (isinstance(body, str) and body.startswith("ok ")):
+                raise DeploymentError
+            if step == "authenticated" and json.loads(body) != {"ok": True}:
+                raise DeploymentError
+
+        step, status = "alias", None
+        if alias_version(functions, alias) != version:
+            raise DeploymentError
+    except Exception:
+        detail = f" status={status}" if type(status) is int and 100 <= status <= 599 else ""
+        raise DeploymentError(f"Remote diagnostic smoke failed: {step}{detail}") from None
 
 
 def verify_remote(functions, version, commit, expected_hash):
@@ -159,10 +182,10 @@ def publish(functions, objects, directory: Path, manifest: dict, trusted_commit:
         raise DeploymentError("Publish did not return an immutable version")
     verify_remote(functions, version, trusted_commit, trusted_hash)
     set_alias(functions, "candidate", version, description)
-    smoke(functions, "candidate")
+    smoke(functions, "candidate", version)
     try:
         set_alias(functions, "dev", version, description)
-        smoke(functions, "dev")
+        smoke(functions, "dev", version)
         url = ensure_trigger(functions)
         receipt = {"schemaVersion": 1, "component": "video-serverless-api", "environment": "dev",
                    "function": FUNCTION, "commit": trusted_commit, "sha256": trusted_hash,
@@ -178,7 +201,7 @@ def publish(functions, objects, directory: Path, manifest: dict, trusted_commit:
             old_commit, old_hash = parse_identity(old.get("description"))
             verify_remote(functions, previous, old_commit, old_hash)
             set_alias(functions, "dev", previous, old["description"])
-            smoke(functions, "dev")
+            smoke(functions, "dev", previous)
         else:
             # First deployment has no old version. Remove only the just-created dev alias.
             if alias_version(functions, "dev") == version:
@@ -200,6 +223,6 @@ def rollback(functions, receipt):
     commit, expected_hash = parse_identity(config.get("description"))
     verify_remote(functions, previous, commit, expected_hash)
     set_alias(functions, "dev", previous, config["description"])
-    smoke(functions, "dev")
+    smoke(functions, "dev", previous)
     return {"function": FUNCTION, "fromVersion": current, "restoredVersion": previous,
             "commit": commit, "sha256": expected_hash, "smoke": "passed"}

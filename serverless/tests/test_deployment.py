@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy"))
 from cloud_transport import CloudError  # noqa: E402
-from deployment_service import publish, rollback, set_alias  # noqa: E402
+from deployment_service import publish, rollback, set_alias, smoke  # noqa: E402
 from execute_release import actions_commit, required_ci  # noqa: E402
 from release_plan import (  # noqa: E402
     FUNCTION,
@@ -47,6 +47,7 @@ class FakeObjects:
 class FakeFunctions:
     def __init__(self, previous=False):
         self.versions = {}
+        self.invocations = []
         self.aliases = {}
         self.latest = None
         self.archive = None
@@ -89,7 +90,8 @@ class FakeFunctions:
             version = (query or {}).get("qualifier", "LATEST")
             if version == "LATEST":
                 return copy.deepcopy(self.latest)
-            version = self.aliases.get(version, version)
+            if version in self.aliases:  # Simulate alias config returning LATEST.
+                return copy.deepcopy(self.latest)
             return copy.deepcopy(self.versions[version][0])
         if operation in {"create_function", "update_function"}:
             self.latest = copy.deepcopy(body)
@@ -124,6 +126,7 @@ class FakeFunctions:
         return self.versions[self.aliases.get(version, version)][1]
 
     def invoke(self, version, event):
+        self.invocations.append((version, event))
         target = self.aliases.get(version, version)
         if version == self.failed_alias and target != self.safe_version:
             return {"statusCode": 503, "body": "failed"}
@@ -131,6 +134,9 @@ class FakeFunctions:
             return {"statusCode": 200, "body": "ok 123"}
         if not event.get("headers"):
             return {"statusCode": self.forbidden_status, "body": "forbidden"}
+        token = self.versions[target][0]["environmentVariables"]["PROTOTYPE_TOKEN"]
+        if event["headers"].get("X-Prototype-Token") != token:
+            return {"statusCode": 403, "body": "denied"}
         return {"statusCode": 200, "body": '{"ok":true}'}
 
 
@@ -228,7 +234,14 @@ def test_unauthenticated_diagnostic_cannot_pass_as_a_valid_release(artifact):
 def test_explicit_rollback_requires_current_receipt_and_previous_verified_version(artifact):
     functions = FakeFunctions(previous=True)
     receipt = release(functions, FakeObjects(), artifact)
+    old_token = functions.versions["1"][0]["environmentVariables"]["PROTOTYPE_TOKEN"]
+    assert old_token != functions.latest["environmentVariables"]["PROTOTYPE_TOKEN"]
+    functions.invocations.clear()
+    functions.calls.clear()
     result = rollback(functions, receipt)
+    assert [alias for alias, _ in functions.invocations] == ["dev"] * 3
+    assert functions.invocations[1][1]["headers"]["X-Prototype-Token"] == old_token
+    assert all(query == {"qualifier": "1"} for op, _, _, query in functions.calls if op == "get_function")
     assert result["restoredVersion"] == "1" and functions.aliases["dev"] == "1"
     with pytest.raises(DeploymentError, match="current"):
         rollback(functions, receipt)
@@ -343,3 +356,51 @@ def test_receipt_write_failure_restores_previous_dev_release(artifact):
     with pytest.raises(DeploymentError, match='Receipt'):
         release(functions, ReceiptFailure(), artifact)
     assert functions.aliases['dev'] == '1'
+
+
+def test_smoke_rejects_misaligned_alias_before_invoke():
+    functions = FakeFunctions(previous=True)
+    with pytest.raises(DeploymentError, match="alias"):
+        smoke(functions, "dev", "2")
+    assert not functions.invocations
+
+
+@pytest.mark.parametrize("index,response,detail", [
+    (0, {"statusCode": 503, "body": "secret"}, "health status=503"),
+    (1, {"statusCode": 200, "body": "secret"}, "authenticated status=200"),
+    (2, {"statusCode": "secret"}, "forbidden"),
+    (0, None, "health"),
+])
+def test_smoke_safe_error(index, response, detail):
+    functions = FakeFunctions(previous=True)
+    invoke = functions.invoke
+
+    def fail_step(alias, event):
+        result = invoke(alias, event)
+        if len(functions.invocations) == index + 1:
+            if response is None:
+                raise CloudError("secret")
+            return response
+        return result
+
+    functions.invoke = fail_step
+    with pytest.raises(DeploymentError) as error:
+        smoke(functions, "dev", "1")
+    assert str(error.value) == "Remote diagnostic smoke failed: " + detail
+    assert len(functions.invocations) == index + 1
+
+
+def test_smoke_rejects_alias_drift_after_probes():
+    functions = FakeFunctions(previous=True)
+    invoke = functions.invoke
+
+    def move_after_forbidden(alias, event):
+        result = invoke(alias, event)
+        if result["statusCode"] == 403:
+            functions.aliases[alias] = "2"
+        return result
+
+    functions.invoke = move_after_forbidden
+    with pytest.raises(DeploymentError, match="alias$"):
+        smoke(functions, "dev", "1")
+    assert len(functions.invocations) == 3
