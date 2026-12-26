@@ -202,8 +202,9 @@ def _preview_runtime(environ):
     if database != "$external" and any(c in database for c in ' .$/\\\x00"'):
         raise ValueError("Invalid preview MongoDB database")
     urls = _preview_cover_urls(environ)
+    zone = ZoneInfo(environ.get("BACKEND_TIMEZONE", "Asia/Shanghai"))
     db = MongoPublicVideoProbe(uri, database).database
-    videos = build_public_videos(db, urls, ZoneInfo("Asia/Shanghai"), preview=True)
+    videos = build_public_videos(db, urls, zone, preview=True)
     return BackendRuntime(PreviewApplication(videos), None, None, None, None, "")
 
 

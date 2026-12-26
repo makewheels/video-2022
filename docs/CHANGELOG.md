@@ -3,6 +3,7 @@
 ## feat: 腾讯云 SCF 发布/回退流水线与只读预览 OSS 封面签名（2026-12-26）
 - 新增纯标准库 TC3 SCF 客户端与 `tencent_scf_release.py`（部署远端 SHA 校验、冒烟失败自动回退、只读预览配置与失败环境恢复，全程校验 CLS 关闭且回执不含密钥）。
 - 新增手动触发的 `deploy-scf.yml` 并加入 Java `deploy.yml` 的 `paths-ignore`；只读预览新增可选 `V2_PREVIEW_COVER_OSS_SIGNING=true` 支持私有桶签名封面。详见 [需求](requirements/2026-12-26-tencent-scf-release/README.md)。
+- 只读预览运行时的显示时区改为读取 `BACKEND_TIMEZONE`（默认仍为 Asia/Shanghai）；对齐线上 Java 容器 UTC 时间字符串，影子对照发现 8 小时偏差后修复。
 - Java `deploy.yml` 的 `paths-ignore` 增加 `docs/**`：仅文档/迁移台账变更的合并不再触发线上 Java 重建部署。
 
 ## 观看事件通知（2026-12-16）
