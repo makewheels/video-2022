@@ -7,6 +7,7 @@
 - **纯标准库 TC3-HMAC-SHA256 客户端**（`serverless/deploy/tencent_scf_api.py`）：与 `check_reproducible.py` 一致用 `python -B` 运行，无需在发布机上安装阿里云/腾讯云 SDK；网络异常统一封装为不含原始 URL 的 `ScfApiError`。
 - **固定函数与地域**（`serverless/deploy/tencent_scf_release.py`）：函数固定 `video-2022-backend`、地域 `ap-beijing`，冒烟域名强制 HTTPS 且拒绝 `oneclick.video`/`www.oneclick.video`。
 - **回退语义**：SCF `Event` 函数的自定义域名与 HTTP 触发器指向 `$LATEST`，因此回退通过把发布前下载的真实 ZIP 字节重新 `UpdateFunctionCode` 到 `$LATEST` 实现，并用远端重新下载的 SHA256 校验一致。`configure-preview` 失败时回退发布前完整环境变量（内存持有，不写日志）。
+- **大包 COS 中转**：官方 `UpdateFunctionCode` 的 `ZipFile` Base64 上限为 20M，18.9 MB 包编码后约 25 MB；`tencent_scf_api.py` 在 Base64 超过 19 MB 时改用私有空桶 `video-2022-scf-1253319037`（1 天生命周期兜底，Active 后立即删对象），其余情况内联上传。
 - **预览封面签名**：`V2_PREVIEW_COVER_OSS_SIGNING` 缺省 `false` 保持原有 `PublicCoverUrls`；为 `true` 时要求已有 `OSS_BUCKET`/`OSS_ENDPOINT`/`OSS_ACCESS_KEY_ID`/`OSS_ACCESS_KEY_SECRET` 齐全并复用 `SignedUrls`（`slash_safe=True`、7200 秒、强制 `https`），此模式不要求 `V2_PREVIEW_COVER_BASE_URL`。
 
 ## 文件变更

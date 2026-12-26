@@ -54,6 +54,7 @@ class FakeFunctions:
         self.versions = []
         self.code_updates = []
         self.env_updates = []
+        self.cleanups = 0
         self.corrupt_next_download = False
 
     def _bump(self):
@@ -97,6 +98,9 @@ class FakeFunctions:
     def publish_version(self, name, description):
         self.versions.append(description)
         return str(len(self.versions))
+
+    def cleanup_staged(self):
+        self.cleanups += 1
 
     def wait_active(self, name, *, previous_mod_time=None):
         info = self.get(name)
@@ -149,7 +153,7 @@ def test_deploy_success_backs_up_snapshots_and_writes_secret_free_receipt(releas
                          receipt_path=receipt_path, download=fns.download, request=fake_request_ok)
     assert receipt["status"] == "deployed" and receipt["sha256"] == NEW_SHA
     assert receipt["version"] == "2" and receipt["preDeployVersion"] == "1"
-    assert fns.current_zip == NEW_ZIP and len(fns.code_updates) == 1
+    assert fns.current_zip == NEW_ZIP and len(fns.code_updates) == 1 and fns.cleanups == 1
     backup_files = list((tmp_path / "backup").glob("previous-*.zip"))
     assert len(backup_files) == 1 and backup_files[0].read_bytes() == OLD_ZIP
     on_disk = receipt_path.read_text()

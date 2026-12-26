@@ -123,3 +123,80 @@ def test_download_and_http_helpers_handle_failures():
 
     assert api.http_request("https://x.invalid/a", opener=http_err) == (421, "misdirected")
     assert api.http_request("https://x.invalid/a", opener=lambda *a, **k: (_ for _ in ()).throw(OSError())) == (0, "")
+
+
+def test_large_zip_uses_cos_staging_and_cleans_up(monkeypatch):
+    monkeypatch.setattr(api, "MAX_ZIP_BASE64", 10)
+    tc_calls = []
+    client = type("C", (), {"call": lambda self, a, p: tc_calls.append((a, p)) or {}})()
+
+    class FakeCos:
+        name = "video-2022-scf-1253319037"
+        region = "ap-beijing"
+
+        def __init__(self):
+            self.buckets_ready = 0
+            self.objects = {}
+            self.deleted = []
+
+        def ensure_bucket(self):
+            self.buckets_ready += 1
+
+        def put_object(self, key, data):
+            self.objects[key] = data
+
+        def delete_object(self, key):
+            self.deleted.append(key)
+
+    cos = FakeCos()
+    fns = api.ScfFunctions(client, cos_client=cos)
+    archive = b"x" * 64
+    fns.update_code("video-2022-backend", archive)
+    assert cos.buckets_ready == 1 and len(cos.objects) == 1
+    _, payload = tc_calls[-1]
+    assert payload["CosBucketName"] == cos.name and payload["CosBucketRegion"] == "ap-beijing"
+    assert "ZipFile" not in payload and payload["CosObjectName"].startswith(api.STAGING_KEY_PREFIX)
+    fns.cleanup_staged()
+    assert cos.deleted == list(cos.objects.keys()) and fns._staged == []
+
+
+def test_cos_bucket_signs_lifecycle_with_content_md5():
+    seen = []
+
+    def opener(request, timeout=None):
+        seen.append((request.get_method(), request.full_url, dict(request.header_items()), request.data))
+        return FakeResponse(b"")
+
+    cos = api.CosBucket("video-2022-scf-1253319037", "ap-beijing", "ak", "sk",
+                        clock=lambda: 1700000000, opener=opener)
+    cos.ensure_bucket()
+    assert seen[0][0] == "PUT" and seen[0][1] == "https://video-2022-scf-1253319037.cos.ap-beijing.myqcloud.com/"
+    method, url, headers, body = seen[1]
+    assert "?lifecycle" in url and body == api.LIFECYCLE_BODY
+    assert base64.b64decode(headers["Content-md5"]) == hashlib.md5(body).digest()
+    assert headers["Authorization"].startswith("q-sign-algorithm=sha1&q-ak=ak&")
+
+
+def test_ensure_bucket_tolerates_already_owned_409_only():
+    import urllib.error
+
+    def owned_409(request, timeout=None):
+        body = b"<Error><Code>BucketAlreadyOwnedByYou</Code></Error>"
+        raise urllib.error.HTTPError(request.full_url, 409, "Conflict", {}, io.BytesIO(body))
+
+    cos = api.CosBucket("video-2022-scf-1253319037", "ap-beijing", "ak", "sk", opener=owned_409)
+    with pytest.raises(api.ScfApiError):
+        cos.ensure_bucket()  # first call PUT / gets 409 -> passes; lifecycle PUT also gets 409 -> fails
+
+    calls = []
+
+    def mixed(request, timeout=None):
+        calls.append(request.get_method() + request.full_url.split(".com")[-1])
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(request.full_url, 409, "Conflict", {},
+                                        io.BytesIO(b"<Code>BucketAlreadyOwnedByYou</Code>"))
+        return FakeResponse(b"")
+
+    cos2 = api.CosBucket("video-2022-scf-1253319037", "ap-beijing", "ak", "sk", opener=mixed)
+    cos2.ensure_bucket()
+    assert len(calls) == 2

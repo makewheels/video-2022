@@ -20,7 +20,15 @@ import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from tencent_scf_api import ScfApiError, ScfFunctions, Tc3Client, download_url, http_request
+from tencent_scf_api import (
+    STAGING_COS_BUCKET,
+    CosBucket,
+    ScfApiError,
+    ScfFunctions,
+    Tc3Client,
+    download_url,
+    http_request,
+)
 
 FUNCTION_NAME = "video-2022-backend"
 REGION = "ap-beijing"
@@ -142,6 +150,16 @@ def _wait_remote_sha(functions, expected_sha, download, sleep, attempts=10):
     raise ReleaseRejected(f"Remote $LATEST ZIP SHA256 mismatch (got {actual}, expected {expected_sha})")
 
 
+def _push_code(functions, archive, previous_mod_time):
+    functions.update_code(FUNCTION_NAME, archive, HANDLER)
+    try:
+        return functions.wait_active(FUNCTION_NAME, previous_mod_time=previous_mod_time)
+    finally:
+        cleanup = getattr(functions, "cleanup_staged", None)
+        if callable(cleanup):
+            cleanup()
+
+
 def _write_receipt(receipt, receipt_path):
     text = json.dumps(receipt, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     if receipt_path:
@@ -173,15 +191,13 @@ def deploy(functions, release_dir, expected_commit, *, base_url=DEFAULT_BASE_URL
     pre_version = functions.publish_version(
         FUNCTION_NAME, f"pre-deploy {before_mod} sha256={old_sha[:12]}")
 
-    functions.update_code(FUNCTION_NAME, archive, HANDLER)
-    after = functions.wait_active(FUNCTION_NAME, previous_mod_time=before_mod)
+    after = _push_code(functions, archive, before_mod)
     try:
         _wait_remote_sha(functions, new_sha, download, sleep)
         smoke_result = smoke(base_url, preview=preview_mode, request=request, sleep=sleep)
         version = functions.publish_version(FUNCTION_NAME, f"git={expected_commit} sha256={new_sha[:12]}")
     except Exception:
-        functions.update_code(FUNCTION_NAME, old_zip, HANDLER)
-        restored = functions.wait_active(FUNCTION_NAME, previous_mod_time=after["ModTime"])
+        restored = _push_code(functions, old_zip, after["ModTime"])
         _wait_remote_sha(functions, old_sha, download, sleep)
         smoke(base_url, preview=preview_mode, request=request, sleep=sleep)
         rollback_version = functions.publish_version(FUNCTION_NAME, f"auto-rollback sha256={old_sha[:12]}")
@@ -217,8 +233,7 @@ def rollback(functions, backup_zip, expected_sha256, *, base_url=DEFAULT_BASE_UR
     require_cls_disabled(before)
     current_env = env_dict(before)
     preview_target = _preview_from_env(current_env) if preview is None else preview
-    functions.update_code(FUNCTION_NAME, archive, HANDLER)
-    after = functions.wait_active(FUNCTION_NAME, previous_mod_time=before["ModTime"])
+    after = _push_code(functions, archive, before["ModTime"])
     _wait_remote_sha(functions, expected_sha256, download, sleep)
     smoke_result = smoke(base_url, preview=preview_target, request=request, sleep=sleep)
     version = functions.publish_version(FUNCTION_NAME, f"rollback sha256={expected_sha256[:12]}")
@@ -298,9 +313,11 @@ def main(argv=None, *, functions=None, environ=None):
     args = parser.parse_args(argv)
     try:
         if functions is None:
-            client = Tc3Client(environ.get("TENCENTCLOUD_SECRET_ID", ""),
-                               environ.get("TENCENTCLOUD_SECRET_KEY", ""), region=REGION)
-            functions = ScfFunctions(client)
+            secret_id, secret_key = (environ.get("TENCENTCLOUD_SECRET_ID", ""),
+                                     environ.get("TENCENTCLOUD_SECRET_KEY", ""))
+            client = Tc3Client(secret_id, secret_key, region=REGION)
+            cos = CosBucket(STAGING_COS_BUCKET, REGION, secret_id, secret_key)
+            functions = ScfFunctions(client, cos_client=cos)
         preview = None if args.preview == "auto" else args.preview == "true"
         if args.mode == "deploy":
             if not args.release_dir:
