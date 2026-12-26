@@ -181,7 +181,7 @@ def test_cos_bucket_signs_lifecycle_with_content_md5():
     assert headers["Authorization"].startswith("q-sign-algorithm=sha1&q-ak=ak&")
 
 
-def test_ensure_bucket_tolerates_already_owned_409_only():
+def test_ensure_bucket_tolerates_existing_bucket_409_only():
     import urllib.error
 
     def owned_409(request, timeout=None):
@@ -192,18 +192,27 @@ def test_ensure_bucket_tolerates_already_owned_409_only():
     with pytest.raises(api.ScfApiError):
         cos.ensure_bucket()  # first call PUT / gets 409 -> passes; lifecycle PUT also gets 409 -> fails
 
-    calls = []
+    for code in (b"BucketAlreadyOwnedByYou", b"BucketAlreadyExists"):
+        calls = []
 
-    def mixed(request, timeout=None):
-        calls.append(request.get_method() + request.full_url.split(".com")[-1])
-        if len(calls) == 1:
-            raise urllib.error.HTTPError(request.full_url, 409, "Conflict", {},
-                                        io.BytesIO(b"<Code>BucketAlreadyOwnedByYou</Code>"))
-        return FakeResponse(b"")
+        def mixed(request, timeout=None, code=code):
+            calls.append(request.get_method() + request.full_url.split(".com")[-1])
+            if len(calls) == 1:
+                body = b"<Error><Code>" + code + b"</Code></Error>"
+                raise urllib.error.HTTPError(request.full_url, 409, "Conflict", {}, io.BytesIO(body))
+            return FakeResponse(b"")
 
-    cos2 = api.CosBucket("video-2022-code-1253319037", "ap-beijing", "ak", "sk", opener=mixed)
-    cos2.ensure_bucket()
-    assert len(calls) == 2
+        cos2 = api.CosBucket("video-2022-code-1253319037", "ap-beijing", "ak", "sk", opener=mixed)
+        cos2.ensure_bucket()
+        assert len(calls) == 2
+
+    def other_409(request, timeout=None):
+        raise urllib.error.HTTPError(request.full_url, 409, "Conflict", {},
+                                     io.BytesIO(b"<Error><Code>OperationAborted</Code></Error>"))
+
+    cos3 = api.CosBucket("video-2022-code-1253319037", "ap-beijing", "ak", "sk", opener=other_409)
+    with pytest.raises(api.ScfApiError):
+        cos3.ensure_bucket()
 
 
 def test_publish_version_requires_version_identifier():

@@ -137,7 +137,12 @@ class CosBucket:
         try:
             self._send("PUT", "/")
         except CosHttpError as error:
-            if error.status != 409 or "BucketAlreadyOwnedByYou" not in error.body:
+            # A scoped sub-account gets BucketAlreadyExists (not BucketAlreadyOwnedByYou) when the
+            # bucket already exists; the lifecycle PUT below still proves ownership and permission.
+            already = error.status == 409 and (
+                "BucketAlreadyOwnedByYou" in error.body or "BucketAlreadyExists" in error.body
+            )
+            if not already:
                 raise
         md5_b64 = base64.b64encode(hashlib.md5(LIFECYCLE_BODY).digest()).decode("ascii")
         self._send("PUT", "/", params="lifecycle=", body=LIFECYCLE_BODY,
