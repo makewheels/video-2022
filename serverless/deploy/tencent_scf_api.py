@@ -15,7 +15,7 @@ ENDPOINTS = {"scf": "scf.tencentcloudapi.com"}
 VERSIONS = {"scf": "2018-04-16"}
 # Official inline ZipFile cap is 20M; keep base64 conservatively below it via COS staging above this.
 MAX_ZIP_BASE64 = 19_000_000
-STAGING_COS_BUCKET = "video-2022-scf-1253319037"
+STAGING_COS_BUCKET = "video-2022-code-1253319037"
 STAGING_KEY_PREFIX = "scf-release-staging/"
 LIFECYCLE_BODY = (
     '<LifecycleConfiguration><Rule><ID>expire-scf-staging</ID>'

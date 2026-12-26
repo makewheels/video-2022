@@ -7,7 +7,7 @@
 - CLS：函数 `ClsLogsetId`/`ClsTopicId` 为空、`IgnoreSysLog=true`；区域内日志主题/日志集为 0（此前独占的日志主题与日志集已删除）。发布工具在每次变更前后都校验 CLS 为空，非空直接拒绝。
 - 域名与证书：阿里云 DNS `serverless` CNAME → `1253319037.ap-beijing.tencentscf.com`（TTL 600，记录 ID `2136674007767405568`）；`@` 与 `www` 的 A 记录仍为 `101.42.94.17`。SCF 自定义域名 `serverless.oneclick.video` 绑定证书 `dRDfo8sb`（Let's Encrypt，到期 `2027-03-26 03:04:24 GMT`），映射 `video-2022-backend` `$LATEST` `/*`。
 - 证书续期：`tls-cert-manager` 修复跨主域 `DNS_APEX` 判断（提交 `1b08480`），RAM 策略 `tls-cert-manager-dns` 默认版本 `v3` 增加 `acs:alidns:*:*:domain/oneclick.video`；每日定时触发保持；实调返回 `serverless.oneclick.video: skip(90d)`。
-- 发布中转桶：`video-2022-scf-1253319037`（北京，私有 ACL，前缀 `scf-release-staging/` 配置 1 天生命周期兜底）。本次产物 10.37 MB（Base64 约 13.8 MB）低于内联阈值 19 MB，实际未触发 COS 中转；桶内长期 0 对象。未创建任何预留并发、固定规格或包年包月资源。
+- 发布中转桶：`video-2022-code-1253319037`（北京，私有 ACL，前缀 `scf-release-staging/` 配置 1 天生命周期兜底）。本次产物 10.37 MB（Base64 约 13.8 MB）低于内联阈值 19 MB，实际未触发 COS 中转；桶内长期 0 对象。未创建任何预留并发、固定规格或包年包月资源。
 
 ## 发布流水线
 
