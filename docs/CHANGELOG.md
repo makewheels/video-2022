@@ -5,6 +5,7 @@
 - 新增手动触发的 `deploy-scf.yml` 并加入 Java `deploy.yml` 的 `paths-ignore`；只读预览新增可选 `V2_PREVIEW_COVER_OSS_SIGNING=true` 支持私有桶签名封面。详见 [需求](requirements/2026-12-26-tencent-scf-release/README.md)。
 - 只读预览运行时的显示时区改为读取 `BACKEND_TIMEZONE`（默认仍为 Asia/Shanghai）；对齐线上 Java 容器 UTC 时间字符串，影子对照发现 8 小时偏差后修复。
 - Java `deploy.yml` 的 `paths-ignore` 增加 `docs/**`：仅文档/迁移台账变更的合并不再触发线上 Java 重建部署。
+- 修复 SCF `PublishVersion` 响应字段读取（`FunctionVersion`），发布回执正确记录不可变版本号。
 
 ## 观看事件通知（2026-12-16）
 - Java 观看日志支持按配置异步发送[飞书群卡片](requirements/2026-12-16-watch-notify/README.md)。

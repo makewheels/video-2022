@@ -81,7 +81,11 @@ def test_api_errors_never_leak_secret_values_or_urls():
 
 def test_functions_payload_shapes_and_size_guard(monkeypatch):
     calls = []
-    client = type("C", (), {"call": lambda self, action, payload: calls.append((action, payload)) or {"Version": 7}})()
+    def call(self, action, payload):
+        calls.append((action, payload))
+        return {"FunctionVersion": "7"}
+
+    client = type("C", (), {"call": call})()
     fns = api.ScfFunctions(client)
     fns.update_code("video-2022-backend", b"zip-bytes")
     assert calls[-1][0] == "UpdateFunctionCode"
@@ -200,3 +204,11 @@ def test_ensure_bucket_tolerates_already_owned_409_only():
     cos2 = api.CosBucket("video-2022-scf-1253319037", "ap-beijing", "ak", "sk", opener=mixed)
     cos2.ensure_bucket()
     assert len(calls) == 2
+
+
+def test_publish_version_requires_version_identifier():
+    empty = type("C", (), {"call": lambda self, action, payload: {"RequestId": "r"}})()
+    with pytest.raises(api.ScfApiError):
+        api.ScfFunctions(empty).publish_version("video-2022-backend", "snap")
+    legacy = type("C", (), {"call": lambda self, action, payload: {"Version": 3}})()
+    assert api.ScfFunctions(legacy).publish_version("video-2022-backend", "snap") == "3"
