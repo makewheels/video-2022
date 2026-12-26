@@ -6,6 +6,7 @@ on:
     # SCF-only changes must not redeploy the live Java service.
     paths-ignore:
       - 'serverless/**'
+      - 'docs/**'
       - '.github/workflows/scf-package.yml'
       - '.github/workflows/deploy.yml'
       - '.github/workflows/deploy-scf.yml'
