@@ -302,9 +302,10 @@ def test_workflows_keep_java_deploy_isolated_from_scf_changes():
     java_deploy = (workflows / "deploy.yml").read_text(encoding="utf-8")
     lines = java_deploy.splitlines()
     start = next(i for i, line in enumerate(lines) if "paths-ignore:" in line)
-    ignore_block = "\n".join(lines[start:start + 8])
+    ignore_block = "\n".join(lines[start:start + 9])
     assert "'.github/workflows/deploy-scf.yml'" in ignore_block
     assert "'serverless/**'" in ignore_block
+    assert "'docs/**'" in ignore_block
 
     scf_workflow = (workflows / "deploy-scf.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:" in scf_workflow and "\n  push:" not in scf_workflow
