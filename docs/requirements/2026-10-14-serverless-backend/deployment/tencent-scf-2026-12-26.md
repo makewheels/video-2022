@@ -28,7 +28,7 @@
 | 16:18:53 | 重新部署目标产物 B | 远端 `$LATEST` 回读 `67da1270…` | 快照 6（A）、发布 7 |
 | 16:33 | 部署合并 #313–#317 后的 master `5c02e465`（run `51922010883`，产物字节与 B 一致） | `67da1270832d047aadf2e8c6971ac33b8d18c44be19d281aaf7fdb57a37fae29` | 快照 8（B）、发布 9（最终） |
 
-最终 `$LATEST` = `5c02e465` 产物（`67da1270…`，与 `b9bcb728` 产物字节一致），`$LATEST` 与版本 1–9 均 Active。函数环境 19 个键：业务键 15 个 + `BACKEND_TIMEZONE` + 3 个预览键；无部署凭据。
+最终 `$LATEST` = `5c02e465` 产物（`67da1270…`，与 `b9bcb728` 产物字节一致），`$LATEST` 与版本 1–9 均 Active。函数环境 19 个键：业务键 14 个 + `BACKEND_TIMEZONE` + 4 个预览键（`BACKEND_READ_ONLY_PREVIEW`、`V2_PREVIEW_MONGODB_URI`、`V2_PREVIEW_MONGODB_DATABASE`、`V2_PREVIEW_COVER_OSS_SIGNING`）；无部署凭据。
 
 ## 只读预览与最小权限
 
