@@ -6,7 +6,7 @@
 
 - 详见[腾讯云 SCF 真实部署与验收](deployment/tencent-scf-2026-12-26.md)：CLS 归零、自定义域名与证书、只读预览最小权限 Mongo 用户、真实发布/回退（最终版本 11 = `2185ce76` 产物 `67da1270…`，与 `b9bcb728` 产物字节一致）、预览门禁与封面签名、冷/热/并发采样、与 Java 公开列表影子对照及 `createTimeString` 时区修复。
 - CI 发布身份：CAM 子用户 `video-2022` + 策略 `video-2022-deploy`（仅本函数发布与中转桶），密钥在 Infisical `video-2022-secrets` prod `/tencent-scf`；`deploy-scf.yml` 真实跑通（run `51924678834`，版本 11），权限负例（其他函数/`ListFunctions`）均为 `UnauthorizedOperation`。
-- 台账核销：M001/M002/M003/M005/M006 已交付；108/127，剩余 19 项。M004/M011/M084 为部分实测（真实 SCF 运行时已验证，但 base64/302/全量多域仍待测试库或授权流量）。Java 仍在线，未切流。
+- 台账核销：M001–M006 已交付（M004 于晚间以独立测试库非预览探针验收：base64 事件体、302 签名跳转、业务错误码、非 GET 方法、日志 IP 回填）；109/127，剩余 18 项。M011/M084 为部分实测（全量多域/各端仍待授权流量）。Java 仍在线，未切流。
 
 ## M036 自建 COVER 与 YouTube 封面回调（2026-12-04）
 

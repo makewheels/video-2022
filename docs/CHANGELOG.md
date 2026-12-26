@@ -1,5 +1,10 @@
 # 变更日志
 
+## fix: 腾讯云 SCF 函数 URL 事件适配（2026-12-26）
+- 兼容函数 URL 的 `queryString` 字符串形式，并对真实网关事件中全部小写的 query 键还原为 Spring MVC 驼峰参数名（`fileid`→`fileId`、`videoid`→`videoId` 等 19 个），`/file/access`、播放列表等路由在真实 SCF 可用。
+- 真实函数 URL 事件不含 `requestContext`：客户端地址回退 `x-scf-remote-addr` → `x-forwarded-for`，`requestLog` 恢复记录真实 IP。
+- 独立测试库非预览探针验收 M004（base64 事件体、302 签名跳转、错误码 31/35、非 GET 绑定错误）；版本 15（`66693057`，SHA256 `b8fbec47…`）部署后恢复只读预览，全程 CLS 为空。详见[验收记录](requirements/2026-10-14-serverless-backend/deployment/tencent-scf-2026-12-26.md)。
+
 ## feat: 腾讯云 SCF 发布/回退流水线与只读预览 OSS 封面签名（2026-12-26）
 - 新增纯标准库 TC3 SCF 客户端与 `tencent_scf_release.py`（部署远端 SHA 校验、冒烟失败自动回退、只读预览配置与失败环境恢复，全程校验 CLS 关闭且回执不含密钥）。
 - 新增手动触发的 `deploy-scf.yml` 并加入 Java `deploy.yml` 的 `paths-ignore`；只读预览新增可选 `V2_PREVIEW_COVER_OSS_SIGNING=true` 支持私有桶签名封面。详见 [需求](requirements/2026-12-26-tencent-scf-release/README.md)。

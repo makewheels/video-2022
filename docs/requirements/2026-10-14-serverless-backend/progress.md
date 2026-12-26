@@ -1,5 +1,12 @@
 # 接续记录
 
+## 2026-12-26 晚 M004 收口（SCF 函数 URL 事件适配）
+
+- 真实函数 URL 事件实测：`queryString` 是 dict 且键全部小写（`fileId`→`fileid`），值已解码；`headers` 无 `Host`；无 `requestContext`（客户端 IP 取不到）；`headers` 含 `x-scf-remote-addr`/`x-scf-request-*`。
+- PR #321（`742ae093`，版本 13）兼容 `queryString` 字符串形式；PR #322（`66693057`，版本 15，SHA256 `b8fbec47…`）在 SCF 适配器还原 19 个被网关小写的驼峰参数名、`requestContext` 缺失时用 `x-scf-remote-addr` 回填客户端地址。
+- 独立测试库 `video_2022_scf_probe` 非预览探针：base64 事件体（`Invoke` `ClientContext`）`code:0`；`/file/access` 合法签名 302 + OSS HTTPS 签名 `Location`（HEAD 302 空体）、缺文件码 31、错签名码 35、缺参/POST 为遗留绑定错误；`requestLog` 记录真实客户端 IP。探针结束恢复只读预览、19 键环境一致；测试库与测试用户随后清理。
+- 台账：M004 升为已交付；**109/127（85.8%），剩余 18 项**（M008、M011、M017、M029、M074、M082–M086、M088–M090、M102、M135–M138）。Java 仍在线，未切流。
+
 ## 2026-12-26 腾讯云 SCF 真实部署、只读预览与台账核销
 
 - 云上：`video-2022-backend` 解绑并删除独占 CLS 日志主题/日志集（区域日志资源归零）；新增阿里云 DNS `serverless` CNAME → `1253319037.ap-beijing.tencentscf.com`；签发 Let's Encrypt 证书 `dRDfo8sb` 并绑定 SCF 自定义域名 `https://serverless.oneclick.video`（`$LATEST` `/*`）；`tls-cert-manager` 修复跨主域 `DNS_APEX` 并加入续期清单（RAM 策略 `v3` 增加 `domain/oneclick.video`）。
