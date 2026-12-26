@@ -1,5 +1,14 @@
 # 接续记录
 
+## 2026-12-26 腾讯云 SCF 真实部署、只读预览与台账核销
+
+- 云上：`video-2022-backend` 解绑并删除独占 CLS 日志主题/日志集（区域日志资源归零）；新增阿里云 DNS `serverless` CNAME → `1253319037.ap-beijing.tencentscf.com`；签发 Let's Encrypt 证书 `dRDfo8sb` 并绑定 SCF 自定义域名 `https://serverless.oneclick.video`（`$LATEST` `/*`）；`tls-cert-manager` 修复跨主域 `DNS_APEX` 并加入续期清单（RAM 策略 `v3` 增加 `domain/oneclick.video`）。
+- 代码：PR #312（纯标准库 TC3 SCF 客户端、发布/回退/预览配置工具、`deploy-scf.yml`、只读预览 OSS 封面签名）、#313（Java `deploy.yml` 忽略 `docs/**`）、#314（`PublishVersion` 读取 `FunctionVersion`）、#315（预览时区遵循 `BACKEND_TIMEZONE`）均已合并。合并 #312 曾因 `docs/**` 触发 Java 部署，已在部署前取消；#313 起文档/迁移 PR 不再触发 Java 部署。
+- 真实发布：`scf-package.yml` 构建 `32ee89cb`（`afd1c215…`）与 `b9bcb728`（`67da1270…`）产物；部署 → 开启只读预览 → 设 `BACKEND_TIMEZONE=UTC` → 晋级 B → 回退 A（远端 `$LATEST` SHA 回读一致）→ 重新部署 B（版本 7）。每步预览冒烟通过；CLS 始终为空。
+- 预览最小权限：Mongo 自定义角色 `video2022PreviewRead`（仅 `video`/`cover`/`user` 的 `find`）与用户 `video2022_preview`；URI 存入 Infisical `video-2022-secrets` prod `/preview`。预览门禁实测 healthCheck/healthz/公开列表 200，写 403、非白名单 403、遗留 Host 421；私有 OSS 封面按 7200 秒 HTTPS 签名，未签名 403、现有对象签名 200。
+- 影子对照：Java 与 SCF 预览公开列表归一化后字段/排序一致；发现并修复 `createTimeString` 8 小时偏差（Java 容器 UTC vs Python 默认 Asia/Shanghai）。
+- 台账：M002/M003/M005/M006 核销为已交付，M001 保持已落地（CI 专用 CAM 子用户待控制台创建）；**108/127（85.0%），剩余 19 项**。证据与实测数据见[腾讯云 SCF 真实部署与验收](deployment/tencent-scf-2026-12-26.md)。
+
 ## 2026-12-18 隔离发布真实跑通（M001/M002）与 M003 回退尝试
 
 - `deploy-serverless.yml` 真实执行成功 [run 50234936508](https://github.com/makewheels/video-2022/actions/runs/50234936508)：commit `3a00f5e2`，OSS `release-artifacts/serverless/<commit>/` 上传与回读、FC 更新、version 1、candidate/dev 别名、trigger 创建，两轮 smoke 通过；函数环境只有 `PROTOTYPE_TOKEN`/`TZ`。M001/M002 记为已落地（M001 的“前缀外拒绝写入”未单独打点）。
