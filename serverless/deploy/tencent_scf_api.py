@@ -203,7 +203,10 @@ class ScfFunctions:
         data = self.client.call("PublishVersion", {
             "FunctionName": name, "Description": description[:256],
         })
-        return str(data.get("Version", ""))
+        version = data.get("FunctionVersion") or data.get("Version")
+        if version in (None, ""):
+            raise ScfApiError("PublishVersion returned no version identifier")
+        return str(version)
 
     def wait_active(self, name, *, previous_mod_time=None, sleep=time.sleep,
                     timeout_seconds=180, interval=3):

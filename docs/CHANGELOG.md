@@ -3,6 +3,7 @@
 ## feat: 腾讯云 SCF 发布/回退流水线与只读预览 OSS 封面签名（2026-12-26）
 - 新增纯标准库 TC3 SCF 客户端与 `tencent_scf_release.py`（部署远端 SHA 校验、冒烟失败自动回退、只读预览配置与失败环境恢复，全程校验 CLS 关闭且回执不含密钥）。
 - 新增手动触发的 `deploy-scf.yml` 并加入 Java `deploy.yml` 的 `paths-ignore`；只读预览新增可选 `V2_PREVIEW_COVER_OSS_SIGNING=true` 支持私有桶签名封面。详见 [需求](requirements/2026-12-26-tencent-scf-release/README.md)。
+- 修复 SCF `PublishVersion` 响应字段读取（`FunctionVersion`），发布回执正确记录不可变版本号。
 
 ## 观看事件通知（2026-12-16）
 - Java 观看日志支持按配置异步发送[飞书群卡片](requirements/2026-12-16-watch-notify/README.md)。
