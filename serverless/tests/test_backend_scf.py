@@ -69,6 +69,45 @@ def test_scf_maps_urlencoded_query_string_from_function_url(monkeypatch):
     assert request.url == "https://serverless.oneclick.video/file/access"
 
 
+def test_scf_restores_camel_case_query_keys_lowercased_by_function_url(monkeypatch):
+    monkeypatch.delenv("BACKEND_READ_ONLY_PREVIEW", raising=False)
+    runtime = StubRuntime()
+    monkeypatch.setattr(scf, "get_runtime", lambda: runtime)
+    # Captured from the real function URL event: dict keys are lower case, values decoded.
+    event = {
+        "httpMethod": "GET", "path": "/file/access",
+        "headers": {"x-scf-remote-addr": "203.0.113.9", "x-scf-request-id": "fixture-request"},
+        "queryString": {"videoid": "v1", "clientid": "c1", "sessionid": "s1", "resolution": "720p",
+                        "fileid": "f1", "timestamp": "123", "nonce": "n1", "sign": "a+b="},
+    }
+    reply = scf.main_handler(event, None)
+    assert reply["statusCode"] == 201
+    request, _ = runtime.application.seen[0]
+    assert request.parameters == (("videoId", "v1"), ("clientId", "c1"), ("sessionId", "s1"),
+                                  ("resolution", "720p"), ("fileId", "f1"), ("timestamp", "123"),
+                                  ("nonce", "n1"), ("sign", "a+b="))
+    assert request.first_parameter("fileId") == "f1" and request.first_parameter("sign") == "a+b="
+    assert request.raw_query == ("videoId=v1&clientId=c1&sessionId=s1&resolution=720p&fileId=f1"
+                                 "&timestamp=123&nonce=n1&sign=a%2Bb%3D")
+    assert request.remote_addr == "203.0.113.9"
+
+
+def test_scf_keeps_unknown_query_keys_and_recomputes_raw_query(monkeypatch):
+    monkeypatch.delenv("BACKEND_READ_ONLY_PREVIEW", raising=False)
+    runtime = StubRuntime()
+    monkeypatch.setattr(scf, "get_runtime", lambda: runtime)
+    event = {
+        "httpMethod": "GET", "path": "/video/getPublicVideoList",
+        "headers": {"Host": "serverless.oneclick.video"},
+        "queryString": {"skip": "0", "limit": "1", "keyword": "游泳", "customKey": "x"},
+    }
+    scf.main_handler(event, None)
+    request, _ = runtime.application.seen[0]
+    assert request.parameters == (("skip", "0"), ("limit", "1"), ("keyword", "游泳"), ("customKey", "x"))
+    assert request.raw_query == "skip=0&limit=1&keyword=%E6%B8%B8%E6%B3%B3&customKey=x"
+    assert request.remote_addr == ""
+
+
 def test_scf_healthz_does_not_build_runtime(monkeypatch):
     def explode():
         raise AssertionError("runtime must stay lazy")

@@ -16,6 +16,23 @@ def _response(response):
             "headers": response.headers, "body": response.body.decode("utf-8", "replace")}
 
 
+# The SCF function URL gateway hands over query keys in lower case ("fileid" for "fileId").
+# Restore the Spring MVC parameter names the business routes bind; names that are already
+# lower case, or unknown, keep their exact spelling.
+_QUERY_NAMES = {
+    "clientid": "clientId", "coverid": "coverId", "enddate": "endDate", "fileid": "fileId",
+    "pagesize": "pageSize", "parentid": "parentId", "playbacknonce": "playbackNonce",
+    "playbacksign": "playbackSign", "playbacktime": "playbackTime", "sessionid": "sessionId",
+    "shortcode": "shortCode", "showvideolist": "showVideoList", "sortby": "sortBy",
+    "startdate": "startDate", "starttime": "startTime", "transcodeid": "transcodeId",
+    "videoid": "videoId", "videostatus": "videoStatus", "versioncode": "versionCode",
+}
+
+
+def _parameter_name(key):
+    return _QUERY_NAMES.get(key.lower(), key)
+
+
 def _parameters(event):
     query = event.get("queryString") or {}
     if isinstance(query, str):
@@ -24,8 +41,19 @@ def _parameters(event):
     pairs = []
     for key, value in (query.items() if isinstance(query, dict) else query):
         values = value if isinstance(value, list) else [value]
-        pairs.extend((key, str(item)) for item in values)
+        pairs.extend((_parameter_name(key), str(item)) for item in values)
     return tuple(pairs)
+
+
+def _client_address(event, headers):
+    # The real function URL event has no requestContext; the gateway passes the peer address
+    # as an x-scf-* header, so look forwarding headers up case-insensitively.
+    direct = (event.get("requestContext") or {}).get("sourceIp")
+    if direct:
+        return direct
+    forwarded = {str(name).lower(): (str(value) if isinstance(value, str) else "")
+                 for name, value in headers.items()}
+    return forwarded.get("x-scf-remote-addr") or forwarded.get("x-forwarded-for") or ""
 
 
 def _valid_page(query):
@@ -96,7 +124,9 @@ def main_handler(event, context=None):
                 "body": '{"status":"ok"}'}
     headers = event.get("headers") or {}
     host = headers.get("Host") or headers.get("host") or ""
-    raw_query = urlencode(_parameters(event))
+    parameters = _parameters(event)
+    # The journal stores the re-encoded query; preserve repeated names in order.
+    raw_query = urlencode(parameters, safe=",") or None
     body = event.get("body") or ""
     if event.get("isBase64Encoded"):
         body = base64.b64decode(body)
@@ -104,7 +134,7 @@ def main_handler(event, context=None):
         body = body.encode()
     request = RequestMetadata(
         (event.get("httpMethod") or "GET").upper(), path, "https://" + host + path,
-        (event.get("requestContext") or {}).get("sourceIp") or headers.get("X-Forwarded-For", ""),
+        _client_address(event, headers),
         tuple((name, str(value)) for name, value in headers.items()),
-        _parameters(event), raw_query or None)
+        parameters, raw_query)
     return _response(get_runtime().application.dispatch(request, body).response)
