@@ -50,6 +50,25 @@ def test_scf_maps_api_gateway_event_and_response(monkeypatch, flag):
     assert request.first_header("token") == "t"
 
 
+def test_scf_maps_urlencoded_query_string_from_function_url(monkeypatch):
+    monkeypatch.delenv("BACKEND_READ_ONLY_PREVIEW", raising=False)
+    runtime = StubRuntime()
+    monkeypatch.setattr(scf, "get_runtime", lambda: runtime)
+    event = {
+        "httpMethod": "GET", "path": "/file/access",
+        "headers": {"Host": "serverless.oneclick.video"},
+        "queryString": "resolution=720p&fileId=f1&nonce=n&sign=a%2Bb%3D&timestamp=123",
+        "requestContext": {"sourceIp": "203.0.113.9"},
+    }
+    reply = scf.main_handler(event, None)
+    assert reply["statusCode"] == 201
+    request, _ = runtime.application.seen[0]
+    assert request.parameters == (("resolution", "720p"), ("fileId", "f1"), ("nonce", "n"),
+                                  ("sign", "a+b="), ("timestamp", "123"))
+    assert request.raw_query == "resolution=720p&fileId=f1&nonce=n&sign=a%2Bb%3D&timestamp=123"
+    assert request.url == "https://serverless.oneclick.video/file/access"
+
+
 def test_scf_healthz_does_not_build_runtime(monkeypatch):
     def explode():
         raise AssertionError("runtime must stay lazy")

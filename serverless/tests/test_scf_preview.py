@@ -75,7 +75,7 @@ PAGE = {"skip": "2", "limit": "1"}
 
 
 @pytest.mark.parametrize("query", [
-    None, [], "skip=0&limit=1", {}, {"skip": "0"}, {"limit": "1"},
+    None, [], "skip=0", {}, {"skip": "0"}, {"limit": "1"},
     *(PAGE | {"limit": value} for value in ("0", -1, "", "1.5", True, None, ["1", "0"], "2147483648")),
     *(PAGE | {"skip": value} for value in ("-1", "bad", [], ["2", "2"], {}, "2147483648")),
 ])
@@ -141,3 +141,27 @@ def test_preview_keyword_passthrough(monkeypatch, extra):
     query = PAGE | extra | {"other": True}
     assert backend_scf.main_handler(HEALTH | {"path": LIST, "queryString": query})["statusCode"] == 200
     assert dispatch.call_args.args[0].parameters == tuple((k, str(v)) for k, v in query.items())
+
+
+@pytest.mark.parametrize("query", [
+    "skip=0&limit=10", "limit=1&skip=2&keyword=", "skip=0&limit=1&keyword=%E4%B8%AD%E6%96%87+%E7%94%B5%E5%BD%B1",
+])
+def test_preview_accepts_urlencoded_query_string(monkeypatch, query):
+    runtime = MagicMock()
+    monkeypatch.setattr(backend_scf, "get_runtime", lambda: runtime)
+    dispatch = runtime.application.dispatch
+    dispatch.return_value.response = backend_scf.Response.text("ok", 200)
+    assert backend_scf.main_handler(HEALTH | {"path": LIST, "queryString": query})["statusCode"] == 200
+    parsed = backend_scf._parameters({"queryString": query})
+    assert dispatch.call_args.args[0].parameters == parsed
+    assert dict(parsed)["limit"] in {"10", "1"} and dict(parsed)["skip"] in {"0", "2"}
+
+
+@pytest.mark.parametrize("query", [
+    "skip=0&limit=1&skip=2", "skip=0&limit=1&limit=2", "skip=0&limit=1&keyword=a&keyword=b",
+    "skip=0", "limit=1", "skip=-1&limit=1", "skip=0&limit=0", "skip=0&limit=1&skip=2147483648",
+])
+def test_preview_rejects_ambiguous_or_invalid_urlencoded_query(monkeypatch, query):
+    monkeypatch.setattr(backend_scf, "get_runtime", lambda: pytest.fail("unexpected runtime"))
+    event = HEALTH | {"path": LIST, "queryString": query}
+    assert backend_scf.main_handler(event)["statusCode"] == 403
