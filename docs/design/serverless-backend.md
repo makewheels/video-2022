@@ -295,3 +295,9 @@ S09.i：IP缓存record/存储端口、Mongo适配、外部API与缓存组合分�
 ## S15.b.1 订阅读取（2026-10-29）
 
 [订阅读取契约](../requirements/2026-10-14-serverless-backend/user/subscription-reads.md)复用普通存储端口与统一 RequestCycle。显式工厂开关只安装两个受登录保护的旧读取路由，保持精确引用匹配和原排序/分页；不把订阅写入、通知或额外频道存在检查带入本批。
+
+## 16. 腾讯云 SCF 并存目标与发布边界（2026-12-26）
+
+用户已确认新后端部署在腾讯云北京 SCF `Event` 函数 `video-2022-backend`（`index.main_handler`），对外自定义域名为 `https://serverless.oneclick.video`；阿里云 FC 不再作为新后端载体（用户不接受其按小时最低消费），也不用 `v2` 子域。原 Java 服务、`oneclick.video`/`www.oneclick.video` 域名与 Java 源码继续在线且不被迁移 PR 改动：SCF 专用工作流 `.github/workflows/deploy-scf.yml` 仅 `workflow_dispatch`、仅 `master`、校验 `build-and-test` 通过后发布，并已加入 `deploy.yml` 的 `paths-ignore`。
+
+只读预览是默认过渡运行方式：`BACKEND_READ_ONLY_PREVIEW=true` 时入口在初始化运行时前拒绝一切写请求、非白名单路径、定时器/私有事件字段及业务主域 `Host`/`X-Forwarded-Host`。预览 Mongo 使用独立 `V2_PREVIEW_MONGODB_URI`（最小权限自定义只读角色，仅允许查询 `video`/`cover`/`user`），与共享读写账号隔离。私有 OSS 桶封面由 `V2_PREVIEW_COVER_OSS_SIGNING=true` 复用 `SignedUrls` 输出 7200 秒 HTTPS 签名 URL；关闭时保留原 `V2_PREVIEW_COVER_BASE_URL` 拼接方式。函数 CLS 日志保持解绑（计费红线）。发布/回退由纯标准库 `serverless/deploy/tencent_scf_release.py` 执行：不可变版本快照 + 远端 `$LATEST` ZIP SHA256 校验 + 冒烟失败自动恢复旧 ZIP，详见 [2026-12-26 需求](../requirements/2026-12-26-tencent-scf-release/README.md)。

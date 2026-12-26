@@ -159,16 +159,7 @@ def _validate_preview_uri(uri):
             raise ValueError("Invalid preview MongoDB URI")
 
 
-def _preview_runtime(environ):
-    keys = ("V2_PREVIEW_MONGODB_URI", "V2_PREVIEW_MONGODB_DATABASE", "V2_PREVIEW_COVER_BASE_URL")
-    missing = [key for key in keys if not environ.get(key, "").strip()]
-    if missing:
-        raise ValueError("Missing preview configuration: " + ", ".join(missing))
-    uri, database, origin = (environ[key] for key in keys)
-    _validate_preview_uri(uri)
-    # PyMongo permits the special authentication database despite the dollar sign.
-    if database != "$external" and any(c in database for c in ' .$/\\\x00"'):
-        raise ValueError("Invalid preview MongoDB database")
+def _validate_preview_origin(origin):
     if any(c.isspace() or ord(c) < 32 or c in "\x7f?#" for c in origin):
         raise ValueError("Invalid preview cover origin")
     try:
@@ -181,8 +172,38 @@ def _preview_runtime(environ):
             or parsed.path not in {"", "/"} or parsed.query or parsed.fragment
             or parsed.hostname.rstrip(".") in {"oneclick.video", "www.oneclick.video"}):
         raise ValueError("Invalid preview cover origin")
+
+
+def _preview_cover_urls(environ):
+    flag = environ.get("V2_PREVIEW_COVER_OSS_SIGNING", "false").lower()
+    if flag not in {"true", "false"}:
+        raise ValueError("Expected true or false for V2_PREVIEW_COVER_OSS_SIGNING")
+    if flag == "true":
+        oss_keys = ("OSS_BUCKET", "OSS_ENDPOINT", "OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET")
+        missing = [key for key in oss_keys if not environ.get(key, "").strip()]
+        if missing:
+            raise ValueError("Missing preview OSS signing configuration: " + ", ".join(missing))
+        return SignedUrls(_bucket(environ))
+    if not environ.get("V2_PREVIEW_COVER_BASE_URL", "").strip():
+        raise ValueError("Missing preview configuration: V2_PREVIEW_COVER_BASE_URL")
+    origin = environ["V2_PREVIEW_COVER_BASE_URL"]
+    _validate_preview_origin(origin)
+    return PublicCoverUrls(origin.rstrip("/"))
+
+
+def _preview_runtime(environ):
+    mongo_keys = ("V2_PREVIEW_MONGODB_URI", "V2_PREVIEW_MONGODB_DATABASE")
+    missing = [key for key in mongo_keys if not environ.get(key, "").strip()]
+    if missing:
+        raise ValueError("Missing preview configuration: " + ", ".join(missing))
+    uri, database = (environ[key] for key in mongo_keys)
+    _validate_preview_uri(uri)
+    # PyMongo permits the special authentication database despite the dollar sign.
+    if database != "$external" and any(c in database for c in ' .$/\\\x00"'):
+        raise ValueError("Invalid preview MongoDB database")
+    urls = _preview_cover_urls(environ)
     db = MongoPublicVideoProbe(uri, database).database
-    videos = build_public_videos(db, PublicCoverUrls(origin.rstrip("/")), ZoneInfo("Asia/Shanghai"), preview=True)
+    videos = build_public_videos(db, urls, ZoneInfo("Asia/Shanghai"), preview=True)
     return BackendRuntime(PreviewApplication(videos), None, None, None, None, "")
 
 

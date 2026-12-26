@@ -8,6 +8,7 @@ on:
       - 'serverless/**'
       - '.github/workflows/scf-package.yml'
       - '.github/workflows/deploy.yml'
+      - '.github/workflows/deploy-scf.yml'
   workflow_dispatch:
 
 concurrency:
