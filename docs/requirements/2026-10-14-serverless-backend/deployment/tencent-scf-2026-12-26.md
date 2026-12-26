@@ -25,9 +25,10 @@
 | 16:08 | `BACKEND_TIMEZONE` `Asia/Shanghai` → `UTC` | 对齐 Java 容器 UTC 时间字符串 | — |
 | 16:18:13 | 部署 `b9bcb728`（run `51920614618`，10,369,947 B） | `67da1270832d047aadf2e8c6971ac33b8d18c44be19d281aaf7fdb57a37fae29` | 快照 3（A）、发布 4 |
 | 16:18:33 | 回退到产物 A（`previous-afd1c215d721.zip`） | 远端 `$LATEST` 回读 `afd1c215…` | 发布 5 |
-| 16:18:53 | 重新部署目标产物 B | 远端 `$LATEST` 回读 `67da1270…` | 快照 6（A）、发布 7（最终） |
+| 16:18:53 | 重新部署目标产物 B | 远端 `$LATEST` 回读 `67da1270…` | 快照 6（A）、发布 7 |
+| 16:33 | 部署合并 #313–#317 后的 master `5c02e465`（run `51922010883`，产物字节与 B 一致） | `67da1270832d047aadf2e8c6971ac33b8d18c44be19d281aaf7fdb57a37fae29` | 快照 8（B）、发布 9（最终） |
 
-最终 `$LATEST` = `b9bcb728` 产物（`67da1270…`），`$LATEST` 与版本 1–7 均 Active。函数环境 19 个键：业务键 15 个 + `BACKEND_TIMEZONE` + 3 个预览键；无部署凭据。
+最终 `$LATEST` = `5c02e465` 产物（`67da1270…`，与 `b9bcb728` 产物字节一致），`$LATEST` 与版本 1–9 均 Active。函数环境 19 个键：业务键 15 个 + `BACKEND_TIMEZONE` + 3 个预览键；无部署凭据。
 
 ## 只读预览与最小权限
 
@@ -41,7 +42,7 @@
 - **M003（已交付）**：产物 B 晋级 → 回退到产物 A（远端 `$LATEST` SHA 回读一致）→ 重新部署 B；每一步预览冒烟（healthCheck、healthz、写 403、非白名单 403、遗留 Host 421、公开列表 200）全部通过。
 - **M004（部分，仍待做）**：真实 SCF 运行时已验 GET JSON/文本、403/421、原生依赖（pymongo/bson/oss2 签名）可用；请求体 base64、302 与业务非 GET 方法在只读预览下按设计直接 403，需独立测试库/非预览探针补验。
 - **M005（已交付）**：SCF 真实连接 `101.42.140.207:27017`（`authSource=video-2022`），只读用户鉴权与查询成功；客户端超时与连接池参数（`serverSelectionTimeoutMS=3000`、`connectTimeoutMS=3000`、`socketTimeoutMS=3000`、`waitQueueTimeoutMS=1000`、`maxPoolSize=5`、`maxIdleTimeMS=60000`）由 `test_mongo_adapter.py` 覆盖；沿用现有 Mongo 与网络路径（无 TLS，与 Java 相同），未迁库、未开放新公网入口、未新增固定费用。
-- **M006（已交付）**：配置 `ap-beijing` / Python 3.12 / 1024 MB / 60 s / 版本 7。热请求公开列表 15 次：0 错误，min 69.5 / p50 99.5 / p95 139.9 / max 156.5 ms；`/healthz` 10 次：0 错误，p50 61.3 / p95 70.2 ms。10 并发共 20 次公开列表：0 错误，p50 101.4 / p95 2677.7 / max 2743.9 ms（突发冷实例）。受控配置刷新后首请求 `/healthz` 1640.6 ms、第二次 92.8 ms；首请求公开列表 990.4 ms、随后 1102.2 ms，之后 6 次 72.7–143.7 ms。未设性能门槛、未保活、未开预留并发；CLS 关闭（计费红线）故无初始化日志。
+- **M006（已交付）**：配置 `ap-beijing` / Python 3.12 / 1024 MB / 60 s / 版本 9（采样时版本 7，产物字节相同）。热请求公开列表 15 次：0 错误，min 69.5 / p50 99.5 / p95 139.9 / max 156.5 ms；`/healthz` 10 次：0 错误，p50 61.3 / p95 70.2 ms。10 并发共 20 次公开列表：0 错误，p50 101.4 / p95 2677.7 / max 2743.9 ms（突发冷实例）。受控配置刷新后首请求 `/healthz` 1640.6 ms、第二次 92.8 ms；首请求公开列表 990.4 ms、随后 1102.2 ms，之后 6 次 72.7–143.7 ms。未设性能门槛、未保活、未开预留并发；CLS 关闭（计费红线）故无初始化日志。
 - **M084（部分，仍待做）**：Java 与 SCF 预览公开列表影子对照：`skip=0&limit=3/50`、`skip=3&limit=3`、`skip=100&limit=3`、`limit=1000`、空 keyword、中文 keyword 与无结果 keyword 均 `code=0`，归一化（`coverUrl` 去除签名参数）后字段与排序完全一致。首次对照发现 `createTimeString` 相差 8 小时（Java 容器 UTC，Python 预览硬编码 Asia/Shanghai），经 `BACKEND_TIMEZONE=UTC` 与 PR #315 修复后归一化相等。非法分页（`skip=-1`、`limit=0`、非数字、缺参）预览返回 403 属门禁设计，与 Java 的 200（默认或 `code=1`）不同；全量多域影子与副作用证明待后续授权。
 
 ## 剩余 19 项
