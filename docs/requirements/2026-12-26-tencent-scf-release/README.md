@@ -6,4 +6,4 @@
 
 关联当前设计：[serverless-backend.md](../../design/serverless-backend.md)。
 
-状态：**执行中**（代码、离线测试与流水线就绪；CI 专用腾讯云身份待用户在控制台创建 CAM 子用户后写入 Infisical；本地真实部署与云端验收在后续验收 PR 记录）。
+状态：**已完成**（代码、离线测试与流水线就绪；CI 专用 CAM 子用户 `video-2022` 与 Infisical `video-2022-secrets` prod `/tencent-scf` 已就绪，`deploy-scf.yml` 真实跑通 run `51924678834`；云端验收见[验收记录](../2026-10-14-serverless-backend/deployment/tencent-scf-2026-12-26.md)）。

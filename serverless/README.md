@@ -190,6 +190,6 @@ V2_PREVIEW_MONGODB_URI=... V2_PREVIEW_MONGODB_DATABASE=video-2022 \
 
 ### GitHub Actions `deploy-scf.yml`
 
-仅支持在 `master` 手动触发（`workflow_dispatch`），先校验该提交 `build-and-test` 门禁通过再构建可重现 SCF 包。发布使用 Infisical OIDC（身份 `322a3702-73a7-4bbe-8f55-ebd6376e15d4`）读取 `video-2022-secrets` / `prod` / `/tencent-scf` 下的 `TENCENTCLOUD_SECRET_ID` 与 `TENCENTCLOUD_SECRET_KEY`。**该专用 CAM 子用户（按 infra 命名约定为服务 slug `video-2022`）须在腾讯云控制台创建（API 创建会触发风控短信/锁定），仓库不把主账号 AK 写入 CI 取密路径。** 制品与部署前备份以 `scf-tencent-<run_id>` 构件保留 7 天，可用于手动回退。
+仅支持在 `master` 手动触发（`workflow_dispatch`），先校验该提交 `build-and-test` 门禁通过再构建可重现 SCF 包。发布使用 Infisical OIDC（身份 `322a3702-73a7-4bbe-8f55-ebd6376e15d4`）读取 `video-2022-secrets` / `prod` / `/tencent-scf` 下的 `TENCENTCLOUD_SECRET_ID` 与 `TENCENTCLOUD_SECRET_KEY`。**专用 CAM 子用户按 infra 约定为服务 slug `video-2022`（Uin `100056944612`，仅程序访问），挂最小权限策略 `video-2022-deploy`（仅 `video-2022-backend` 的 `GetFunction`/`GetFunctionAddress`/`UpdateFunctionCode`/`PublishVersion` 与中转桶 `video-2022-code-1253319037` 的 `PutObject`/`DeleteObject`/`PutBucket`/`PutBucketLifecycle`），仓库不把主账号 AK 写入 CI 取密路径。** 制品与部署前备份以 `scf-tencent-<run_id>` 构件保留 7 天，可用于手动回退。
 
 大于内联阈值（Base64 19 MB，官方 `ZipFile` 上限 20 MB）的 SCF 包会自动走私有临时中转桶 `video-2022-code-1253319037`（北京，默认私有 ACL，前缀 `scf-release-staging/` 配置 1 天生命周期自动删除兜底）：上传后通过 `CosBucketName`/`CosObjectName` 触发更新，`$LATEST` 变为 Active 后立即删除中转对象，桶内长期保持 0 对象，不产生持续存储费用。

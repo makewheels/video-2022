@@ -11,10 +11,10 @@
 
 ## 发布流水线
 
-- 代码：PR #312（纯标准库 TC3 客户端 `serverless/deploy/tencent_scf_api.py`、发布/回退/预览工具 `tencent_scf_release.py`、`deploy-scf.yml`、只读预览 OSS 封面签名）、PR #313（Java `deploy.yml` 忽略 `docs/**`）、PR #314（`PublishVersion` 读取 `FunctionVersion`）、PR #315（预览时区遵循 `BACKEND_TIMEZONE`）。
+- 代码：PR #312（纯标准库 TC3 客户端 `serverless/deploy/tencent_scf_api.py`、发布/回退/预览工具 `tencent_scf_release.py`、`deploy-scf.yml`、只读预览 OSS 封面签名）、PR #313（Java `deploy.yml` 忽略 `docs/**`）、PR #314（`PublishVersion` 读取 `FunctionVersion`）、PR #315（预览时区遵循 `BACKEND_TIMEZONE`）、PR #319（受限子账号初始化已存在中转桶时容忍 409 `BucketAlreadyExists`）。
 - 合并 #312 时因改动 `docs/**` 触发了 Java `deploy.yml`（run `51918859084`），在“部署到服务器”前已取消，Java 未受影响；#313 合并后（`c59eb526`）与 #314/#315 合并后均只触发 CI，不再触发 Java 部署。
 - 制品由 `scf-package.yml` 在 `master` 上可重现构建，再由 `tencent_scf_release.py --mode deploy` 部署；部署前保存旧 ZIP 与不可变 `PublishVersion` 快照，部署后重新下载远端 `$LATEST` 包核对 SHA256 并做 HTTP 冒烟，失败自动恢复旧代码。
-- CI `deploy-scf.yml` 约定从 Infisical `video-2022-secrets`（prod）`/tencent-scf` 读取 `TENCENTCLOUD_SECRET_ID`/`TENCENTCLOUD_SECRET_KEY`。专用 CAM 子用户需在腾讯云控制台创建（API `AddUser` 会触发风控短信/锁号），尚未创建；本次真实部署在本地受控进程内使用账号凭据，未写入仓库、日志或函数环境。
+- CI `deploy-scf.yml` 从 Infisical `video-2022-secrets`（prod）`/tencent-scf` 读取 `TENCENTCLOUD_SECRET_ID`/`TENCENTCLOUD_SECRET_KEY`。专用 CAM 子用户 `video-2022`（Uin `100056944612`，仅程序访问、无控制台登录）已按 infra 约定创建，挂自定义最小权限策略 `video-2022-deploy`（`299456428`）：仅 `video-2022-backend` 的 `GetFunction`/`GetFunctionAddress`/`UpdateFunctionCode`/`PublishVersion` 与中转桶 `video-2022-code-1253319037` 的 `PutObject`/`DeleteObject`/`PutBucket`/`PutBucketLifecycle`。实测对其他函数（`parcel-tracker`）的 `GetFunction`/`UpdateFunctionCode`/`PublishVersion` 与 `ListFunctions` 均为 `UnauthorizedOperation`；中转桶 put/delete 与 lifecycle 设置可用。密钥只在创建时进入本机进程内存并直接写入 Infisical（未进仓库、日志、回执或函数环境）；创建时回显的首把密钥已立即删除并重建。工作流已真实跑通（run `51924678834`，部署 master `2185ce76`，版本 11）。
 
 ## 真实发布记录
 
@@ -26,9 +26,10 @@
 | 16:18:13 | 部署 `b9bcb728`（run `51920614618`，10,369,947 B） | `67da1270832d047aadf2e8c6971ac33b8d18c44be19d281aaf7fdb57a37fae29` | 快照 3（A）、发布 4 |
 | 16:18:33 | 回退到产物 A（`previous-afd1c215d721.zip`） | 远端 `$LATEST` 回读 `afd1c215…` | 发布 5 |
 | 16:18:53 | 重新部署目标产物 B | 远端 `$LATEST` 回读 `67da1270…` | 快照 6（A）、发布 7 |
-| 16:33 | 部署合并 #313–#317 后的 master `5c02e465`（run `51922010883`，产物字节与 B 一致） | `67da1270832d047aadf2e8c6971ac33b8d18c44be19d281aaf7fdb57a37fae29` | 快照 8（B）、发布 9（最终） |
+| 16:33 | 部署合并 #313–#317 后的 master `5c02e465`（run `51922010883`，产物字节与 B 一致） | `67da1270832d047aadf2e8c6971ac33b8d18c44be19d281aaf7fdb57a37fae29` | 快照 8（B）、发布 9 |
+| 16:55 | CI 工作流 `deploy-scf.yml`（run `51924678834`）以专用子用户 `video-2022` 部署合并 #318/#319 后的 master `2185ce76` | `67da1270832d047aadf2e8c6971ac33b8d18c44be19d281aaf7fdb57a37fae29` | 快照 10、发布 11（最终） |
 
-最终 `$LATEST` = `5c02e465` 产物（`67da1270…`，与 `b9bcb728` 产物字节一致），`$LATEST` 与版本 1–9 均 Active。函数环境 19 个键：业务键 14 个 + `BACKEND_TIMEZONE` + 4 个预览键（`BACKEND_READ_ONLY_PREVIEW`、`V2_PREVIEW_MONGODB_URI`、`V2_PREVIEW_MONGODB_DATABASE`、`V2_PREVIEW_COVER_OSS_SIGNING`）；无部署凭据。
+最终 `$LATEST` = `2185ce76` 产物（`67da1270…`，与 `b9bcb728` 产物字节一致），`$LATEST` 与版本 1–11 均 Active。函数环境 19 个键：业务键 14 个 + `BACKEND_TIMEZONE` + 4 个预览键（`BACKEND_READ_ONLY_PREVIEW`、`V2_PREVIEW_MONGODB_URI`、`V2_PREVIEW_MONGODB_DATABASE`、`V2_PREVIEW_COVER_OSS_SIGNING`）；无部署凭据。
 
 ## 只读预览与最小权限
 
@@ -38,11 +39,11 @@
 
 ## 里程碑实测结论
 
-- **M001 / M002（腾讯云 SCF 口径）**：可重现工作流产物真实部署到 SCF，commit、ZIP SHA256、回执、函数版本一致；运行环境无部署凭据；发布工具拒绝 CLS 非空与错误目标。CI 专用子用户待控制台创建。
+- **M001 / M002（已交付）**：可重现工作流产物真实部署到 SCF，commit、ZIP SHA256、回执、函数版本一致；运行环境无部署凭据；发布工具拒绝 CLS 非空与错误目标。CI 专用子用户 `video-2022` 与策略 `video-2022-deploy` 已创建，`deploy-scf.yml` 以该身份真实部署成功（run `51924678834`，版本 11），`M001` 升为已交付。
 - **M003（已交付）**：产物 B 晋级 → 回退到产物 A（远端 `$LATEST` SHA 回读一致）→ 重新部署 B；每一步预览冒烟（healthCheck、healthz、写 403、非白名单 403、遗留 Host 421、公开列表 200）全部通过。
 - **M004（部分，仍待做）**：真实 SCF 运行时已验 GET JSON/文本、403/421、原生依赖（pymongo/bson/oss2 签名）可用；请求体 base64、302 与业务非 GET 方法在只读预览下按设计直接 403，需独立测试库/非预览探针补验。
 - **M005（已交付）**：SCF 真实连接 `101.42.140.207:27017`（`authSource=video-2022`），只读用户鉴权与查询成功；客户端超时与连接池参数（`serverSelectionTimeoutMS=3000`、`connectTimeoutMS=3000`、`socketTimeoutMS=3000`、`waitQueueTimeoutMS=1000`、`maxPoolSize=5`、`maxIdleTimeMS=60000`）由 `test_mongo_adapter.py` 覆盖；沿用现有 Mongo 与网络路径（无 TLS，与 Java 相同），未迁库、未开放新公网入口、未新增固定费用。
-- **M006（已交付）**：配置 `ap-beijing` / Python 3.12 / 1024 MB / 60 s / 版本 9（采样时版本 7，产物字节相同）。热请求公开列表 15 次：0 错误，min 69.5 / p50 99.5 / p95 139.9 / max 156.5 ms；`/healthz` 10 次：0 错误，p50 61.3 / p95 70.2 ms。10 并发共 20 次公开列表：0 错误，p50 101.4 / p95 2677.7 / max 2743.9 ms（突发冷实例）。受控配置刷新后首请求 `/healthz` 1640.6 ms、第二次 92.8 ms；首请求公开列表 990.4 ms、随后 1102.2 ms，之后 6 次 72.7–143.7 ms。未设性能门槛、未保活、未开预留并发；CLS 关闭（计费红线）故无初始化日志。
+- **M006（已交付）**：配置 `ap-beijing` / Python 3.12 / 1024 MB / 60 s / 版本 11（采样时为版本 9/7，产物字节相同）。热请求公开列表 15 次：0 错误，min 69.5 / p50 99.5 / p95 139.9 / max 156.5 ms；`/healthz` 10 次：0 错误，p50 61.3 / p95 70.2 ms。10 并发共 20 次公开列表：0 错误，p50 101.4 / p95 2677.7 / max 2743.9 ms（突发冷实例）。受控配置刷新后首请求 `/healthz` 1640.6 ms、第二次 92.8 ms；首请求公开列表 990.4 ms、随后 1102.2 ms，之后 6 次 72.7–143.7 ms。未设性能门槛、未保活、未开预留并发；CLS 关闭（计费红线）故无初始化日志。
 - **M084（部分，仍待做）**：Java 与 SCF 预览公开列表影子对照：`skip=0&limit=3/50`、`skip=3&limit=3`、`skip=100&limit=3`、`limit=1000`、空 keyword、中文 keyword 与无结果 keyword 均 `code=0`，归一化（`coverUrl` 去除签名参数）后字段与排序完全一致。首次对照发现 `createTimeString` 相差 8 小时（Java 容器 UTC，Python 预览硬编码 Asia/Shanghai），经 `BACKEND_TIMEZONE=UTC` 与 PR #315 修复后归一化相等。非法分页（`skip=-1`、`limit=0`、非数字、缺参）预览返回 403 属门禁设计，与 Java 的 200（默认或 `code=1`）不同；全量多域影子与副作用证明待后续授权。
 
 ## 剩余 19 项
