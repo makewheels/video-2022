@@ -135,7 +135,7 @@ def test_large_zip_uses_cos_staging_and_cleans_up(monkeypatch):
     client = type("C", (), {"call": lambda self, a, p: tc_calls.append((a, p)) or {}})()
 
     class FakeCos:
-        name = "video-2022-scf-1253319037"
+        name = "video-2022-code-1253319037"
         region = "ap-beijing"
 
         def __init__(self):
@@ -171,10 +171,10 @@ def test_cos_bucket_signs_lifecycle_with_content_md5():
         seen.append((request.get_method(), request.full_url, dict(request.header_items()), request.data))
         return FakeResponse(b"")
 
-    cos = api.CosBucket("video-2022-scf-1253319037", "ap-beijing", "ak", "sk",
+    cos = api.CosBucket("video-2022-code-1253319037", "ap-beijing", "ak", "sk",
                         clock=lambda: 1700000000, opener=opener)
     cos.ensure_bucket()
-    assert seen[0][0] == "PUT" and seen[0][1] == "https://video-2022-scf-1253319037.cos.ap-beijing.myqcloud.com/"
+    assert seen[0][0] == "PUT" and seen[0][1] == "https://video-2022-code-1253319037.cos.ap-beijing.myqcloud.com/"
     method, url, headers, body = seen[1]
     assert "?lifecycle" in url and body == api.LIFECYCLE_BODY
     assert base64.b64decode(headers["Content-md5"]) == hashlib.md5(body).digest()
@@ -188,7 +188,7 @@ def test_ensure_bucket_tolerates_already_owned_409_only():
         body = b"<Error><Code>BucketAlreadyOwnedByYou</Code></Error>"
         raise urllib.error.HTTPError(request.full_url, 409, "Conflict", {}, io.BytesIO(body))
 
-    cos = api.CosBucket("video-2022-scf-1253319037", "ap-beijing", "ak", "sk", opener=owned_409)
+    cos = api.CosBucket("video-2022-code-1253319037", "ap-beijing", "ak", "sk", opener=owned_409)
     with pytest.raises(api.ScfApiError):
         cos.ensure_bucket()  # first call PUT / gets 409 -> passes; lifecycle PUT also gets 409 -> fails
 
@@ -201,7 +201,7 @@ def test_ensure_bucket_tolerates_already_owned_409_only():
                                         io.BytesIO(b"<Code>BucketAlreadyOwnedByYou</Code>"))
         return FakeResponse(b"")
 
-    cos2 = api.CosBucket("video-2022-scf-1253319037", "ap-beijing", "ak", "sk", opener=mixed)
+    cos2 = api.CosBucket("video-2022-code-1253319037", "ap-beijing", "ak", "sk", opener=mixed)
     cos2.ensure_bucket()
     assert len(calls) == 2
 
