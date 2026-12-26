@@ -7,6 +7,8 @@
 - Java `deploy.yml` 的 `paths-ignore` 增加 `docs/**`：仅文档/迁移台账变更的合并不再触发线上 Java 重建部署。
 - 修复 SCF `PublishVersion` 响应字段读取（`FunctionVersion`），发布回执正确记录不可变版本号。
 - SCF 大包中转桶改名为 `video-2022-code-1253319037`，遵循 infra `<slug>-code-<APPID>` 命名约定。
+- 创建 CI 专用 CAM 子用户 `video-2022` 与最小权限策略 `video-2022-deploy`（仅 `video-2022-backend` 发布动作与中转桶操作），密钥写入 Infisical `video-2022-secrets` prod `/tencent-scf`；`deploy-scf.yml` 真实部署成功（run `51924678834`，版本 11）。
+- 修复受限子账号初始化已存在的中转桶时 COS 返回 409 `BucketAlreadyExists` 导致大包发布失败的问题（同时容忍 `BucketAlreadyOwnedByYou`）。
 
 ## 观看事件通知（2026-12-16）
 - Java 观看日志支持按配置异步发送[飞书群卡片](requirements/2026-12-16-watch-notify/README.md)。

@@ -7,7 +7,8 @@
 - 真实发布：`scf-package.yml` 构建 `32ee89cb`（`afd1c215…`）与 `b9bcb728`（`67da1270…`）产物；部署 → 开启只读预览 → 设 `BACKEND_TIMEZONE=UTC` → 晋级 B → 回退 A（远端 `$LATEST` SHA 回读一致）→ 重新部署 B（版本 7）→ 合并 #313–#317 后再次部署 master `5c02e465`（产物字节一致，版本 9）。每步预览冒烟通过；CLS 始终为空。
 - 预览最小权限：Mongo 自定义角色 `video2022PreviewRead`（仅 `video`/`cover`/`user` 的 `find`）与用户 `video2022_preview`；URI 存入 Infisical `video-2022-secrets` prod `/preview`。预览门禁实测 healthCheck/healthz/公开列表 200，写 403、非白名单 403、遗留 Host 421；私有 OSS 封面按 7200 秒 HTTPS 签名，未签名 403、现有对象签名 200。
 - 影子对照：Java 与 SCF 预览公开列表归一化后字段/排序一致；发现并修复 `createTimeString` 8 小时偏差（Java 容器 UTC vs Python 默认 Asia/Shanghai）。
-- 台账：M002/M003/M005/M006 核销为已交付，M001 保持已落地（CI 专用 CAM 子用户待控制台创建）；**108/127（85.0%），剩余 19 项**。证据与实测数据见[腾讯云 SCF 真实部署与验收](deployment/tencent-scf-2026-12-26.md)。
+- CI 身份与真实工作流：按 infra 约定创建 CAM 子用户 `video-2022`（Uin `100056944612`，仅程序访问）与最小权限策略 `video-2022-deploy`（`299456428`，仅 `video-2022-backend` 的发布动作与中转桶操作；对其他函数调用均为 `UnauthorizedOperation`），密钥写入 Infisical `video-2022-secrets` prod `/tencent-scf`；修复受限子账号初始化已存在中转桶的 409 `BucketAlreadyExists`（PR #319）。`deploy-scf.yml` 真实跑通（run `51924678834`，部署 master `2185ce76`，版本 11，冒烟全通过）。
+- 台账：M001/M002/M003/M005/M006 核销为已交付（M001 在 CI 身份真实跑通后由已落地升级）；**108/127（85.0%），剩余 19 项**。证据与实测数据见[腾讯云 SCF 真实部署与验收](deployment/tencent-scf-2026-12-26.md)。
 
 ## 2026-12-18 隔离发布真实跑通（M001/M002）与 M003 回退尝试
 
