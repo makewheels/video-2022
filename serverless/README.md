@@ -158,3 +158,36 @@ consume 事件需要 taskId、attemptId、deliveryCount。HTTP body 仅作为路
 `build_backend_application(..., task_events=True)` 需要传入既有 `raw_completion_queue`
 及 `task_event_worker`。集成 FC 可用 `ENABLE_TASK_EVENTS=true` 显式启用，默认关闭。
 消费在单次调用中同步完成。恢复由外部定时或私有恢复事件触发，原片意图保存在既有 Mongo 收件箱。
+
+## 腾讯云 SCF 发布、回退与只读预览（2026-12-26）
+
+目标为腾讯云北京 SCF `Event` 函数 `video-2022-backend`（入口 `index.main_handler`），自定义域名 `https://serverless.oneclick.video`。与线上 Java（`oneclick.video`）并存，不改切流、不停 Java、不触发 Java 的 `.github/workflows/deploy.yml`。需求与设计见 [2026-12-26-tencent-scf-release](../docs/requirements/2026-12-26-tencent-scf-release/README.md)。
+
+### 只读预览环境变量
+
+| 变量 | 说明 |
+|---|---|
+| `BACKEND_READ_ONLY_PREVIEW=true` | 开启预览门禁：仅放行 `/healthCheck`、`/healthz` 和带合法分页参数的 `GET /video/getPublicVideoList`；写请求与非白名单返回 403，遗留 `Host`/`X-Forwarded-Host` 为 `oneclick.video` 时返回 421 |
+| `V2_PREVIEW_MONGODB_URI` / `V2_PREVIEW_MONGODB_DATABASE` | 专用只读 Mongo 连接与库名，不回退使用共享读写 `MONGODB_URI` |
+| `V2_PREVIEW_COVER_OSS_SIGNING` | 默认 `false`；设为 `true` 时复用函数上的 `OSS_BUCKET`/`OSS_ENDPOINT`/`OSS_ACCESS_KEY_ID`/`OSS_ACCESS_KEY_SECRET` 生成 7200 秒 `https` OSS 签名封面 URL（私有桶必须开启） |
+| `V2_PREVIEW_COVER_BASE_URL` | 仅 `V2_PREVIEW_COVER_OSS_SIGNING=false` 时使用的前缀地址（必须是 HTTPS 非业务主域） |
+
+### 本地或受控环境运行发布工具（纯标准库）
+
+凭据只从环境变量 `TENCENTCLOUD_SECRET_ID` / `TENCENTCLOUD_SECRET_KEY` 读取。制品须先经 `serverless/release/check_reproducible.py --flavor scf --expected-commit <SHA> --output <dir>` 生成并自带 `manifest.json`。
+
+```bash
+python3 -B serverless/deploy/tencent_scf_release.py --mode deploy \
+  --release-dir <dir> --expected-commit <SHA> --backup-dir <备份目录> --receipt <回执.json>
+python3 -B serverless/deploy/tencent_scf_release.py --mode rollback \
+  --backup-zip <previous-xxx.zip> --expected-sha256 <zip的sha256>
+# 预览配置默认 dry-run；确认后加 --apply-preview-config（V2_PREVIEW_MONGODB_URI 从环境或取密系统注入）
+V2_PREVIEW_MONGODB_URI=... V2_PREVIEW_MONGODB_DATABASE=video-2022 \
+  python3 -B serverless/deploy/tencent_scf_release.py --mode configure-preview --apply-preview-config
+```
+
+安全约束：目标函数/地域固定；CLS 日志集或主题非空时拒绝任何操作，更新后也会复查 CLS 仍为空；部署前保存不可变 `PublishVersion` 与旧 ZIP，部署后重新下载远端 `$LATEST` 包核对 SHA256 并做冒烟，失败自动恢复旧代码；回执只记录元数据和环境变量键名。
+
+### GitHub Actions `deploy-scf.yml`
+
+仅支持在 `master` 手动触发（`workflow_dispatch`），先校验该提交 `build-and-test` 门禁通过再构建可重现 SCF 包。发布使用 Infisical OIDC（身份 `322a3702-73a7-4bbe-8f55-ebd6376e15d4`）读取 `video-2022-secrets` / `prod` / `/tencent-scf` 下的 `TENCENTCLOUD_SECRET_ID` 与 `TENCENTCLOUD_SECRET_KEY`。**该专用 CAM 子用户须在腾讯云控制台创建（API 创建会触发风控短信/锁定），仓库不把主账号 AK 写入 CI 取密路径。** 制品与部署前备份以 `scf-tencent-<run_id>` 构件保留 7 天，可用于手动回退。

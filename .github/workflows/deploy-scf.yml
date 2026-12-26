@@ -1,0 +1,128 @@
+name: 腾讯云 SCF 发布
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'deploy 发布当前 master；rollback 回退到指定历史运行保存的备份包'
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+        required: true
+      rollback_run_id:
+        description: 'mode=rollback 时必填：先前成功 deploy-scf 运行的 run_id'
+        type: string
+        default: ''
+
+concurrency:
+  group: tencent-scf-video-2022-backend
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  checks: read
+  actions: read
+  id-token: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v8.2.0
+        with:
+          version: '0.12.2'
+          python-version: '3.12.12'
+          enable-cache: false
+      - name: 确认当前 master 完整 CI 门禁
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          uv run --no-project --python 3.12.12 python -B - <<'PY'
+          import sys
+          sys.path.insert(0, 'serverless/deploy')
+          from pathlib import Path
+          from execute_release import actions_commit, required_ci
+          required_ci(actions_commit(Path.cwd()))
+          PY
+      - name: 准备可重现 SCF 制品（仅 deploy）
+        if: inputs.mode == 'deploy'
+        id: package
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          task=$(mktemp -d "$TMPDIR/scf-tencent-release.XXXXXXXX")
+          echo "task=$task" >> "$GITHUB_OUTPUT"
+          uv run --no-project --python 3.12.12 python -B serverless/release/check_reproducible.py \
+            --flavor scf --expected-commit "$GITHUB_SHA" --output "$task/release"
+      - name: 下载待回退运行的备份制品（仅 rollback）
+        id: restore
+        if: inputs.mode == 'rollback'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLLBACK_RUN_ID: ${{ inputs.rollback_run_id }}
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          [[ "$ROLLBACK_RUN_ID" =~ ^[0-9]+$ ]]
+          task=$(mktemp -d "$TMPDIR/scf-tencent-rollback.XXXXXXXX")
+          gh run download "$ROLLBACK_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "scf-tencent-$ROLLBACK_RUN_ID" --dir "$task"
+          echo "task=$task" >> "$GITHUB_OUTPUT"
+      - name: 从 Infisical 读取腾讯云 SCF 部署身份
+        uses: Infisical/secrets-action@v1.0.16
+        with:
+          method: oidc
+          identity-id: 322a3702-73a7-4bbe-8f55-ebd6376e15d4
+          oidc-audience: ${{ vars.INFISICAL_OIDC_AUDIENCE }}
+          domain: ${{ vars.INFISICAL_DOMAIN }}
+          project-slug: video-2022-secrets
+          env-slug: prod
+          secret-path: /tencent-scf
+          recursive: false
+      - name: 发布或回退 video-2022-backend（含冒烟与自动回退）
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          RECEIPT: ${{ runner.temp }}/scf-tencent-receipt.json
+          RELEASE_DIR: ${{ steps.package.outputs.task }}/release
+          BACKUP_DIR: ${{ steps.package.outputs.task }}/backup
+          RESTORE_DIR: ${{ steps.restore.outputs.task }}
+        run: |
+          if [[ "${{ inputs.mode }}" == "deploy" ]]; then
+            uv run --no-project --python 3.12.12 python -B serverless/deploy/tencent_scf_release.py \
+              --mode deploy --release-dir "$RELEASE_DIR" --expected-commit "$GITHUB_SHA" \
+              --backup-dir "$BACKUP_DIR" --receipt "$RECEIPT"
+          else
+            uv run --no-project --python 3.12.12 python -B - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "serverless/deploy")
+          import tencent_scf_release as rel
+          root = Path(os.environ["RESTORE_DIR"])
+          receipt = json.loads((root / "receipt.json").read_text())
+          sha = receipt["previousSha256"]
+          zips = list((root / "backup").glob("previous-*.zip"))
+          if len(zips) != 1 or not rel.sha256_hex(zips[0].read_bytes()) == sha:
+              raise SystemExit("Backup artifact does not match receipt previousSha256")
+          rel.main(["--mode", "rollback", "--backup-zip", str(zips[0]),
+                    "--expected-sha256", sha, "--receipt", os.environ["RECEIPT"]])
+          PY
+          fi
+      - name: 保存 SCF 发布回执与旧版本备份
+        if: always() && inputs.mode == 'deploy'
+        uses: actions/upload-artifact@v6
+        with:
+          name: scf-tencent-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 7
+          path: |
+            ${{ steps.package.outputs.task }}/release/manifest.json
+            ${{ steps.package.outputs.task }}/release/SHA256SUMS
+            ${{ steps.package.outputs.task }}/backup/*.zip
+            ${{ runner.temp }}/scf-tencent-receipt.json
