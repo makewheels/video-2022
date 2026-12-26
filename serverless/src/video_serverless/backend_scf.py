@@ -2,7 +2,7 @@
 
 import base64
 import os
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 from video_serverless.backend_runtime import get_scf_runtime as get_runtime
 from video_serverless.backend_runtime import preview_enabled
@@ -17,8 +17,12 @@ def _response(response):
 
 
 def _parameters(event):
+    query = event.get("queryString") or {}
+    if isinstance(query, str):
+        # Real SCF function URLs deliver the query as a URL-encoded string.
+        query = parse_qsl(query, keep_blank_values=True)
     pairs = []
-    for key, value in (event.get("queryString") or {}).items():
+    for key, value in (query.items() if isinstance(query, dict) else query):
         values = value if isinstance(value, list) else [value]
         pairs.extend((key, str(item)) for item in values)
     return tuple(pairs)
@@ -69,6 +73,13 @@ def _preview_gate(event):
     if event.keys() & {"rawQueryString", "queryStringParameters", "multiValueQueryStringParameters"}:
         return denied
     query = event.get("queryString")
+    if isinstance(query, str):
+        # Real SCF function URLs deliver the query as a URL-encoded string.
+        # Reject ambiguous duplicates before parsing into the gate's mapping form.
+        names = [name for name, _ in parse_qsl(query, keep_blank_values=True)]
+        if len(names) != len(set(names)):
+            return denied
+        query = dict(parse_qsl(query, keep_blank_values=True))
     if not _valid_page(query) or not isinstance(query.get("keyword", ""), str):
         return denied
     return None
