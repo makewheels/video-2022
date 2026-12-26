@@ -99,3 +99,26 @@ def test_oss_signing_does_not_require_plain_cover_origin():
 def test_plain_cover_origin_still_validated_without_signing(origin):
     with pytest.raises(ValueError, match="Invalid preview cover origin"):
         backend_runtime._preview_cover_urls({**BASE_ENV, "V2_PREVIEW_COVER_BASE_URL": origin})
+
+
+def test_preview_display_timezone_follows_backend_timezone(public_db, monkeypatch):
+    from datetime import UTC, datetime
+
+    video, _ = public_db
+    cursor = video.find.return_value.sort.return_value.skip.return_value.limit.return_value
+    cursor.__iter__.return_value = [{
+        "_id": "v1", "coverId": "c1", "visibility": "PUBLIC",
+        "createTime": datetime(2026, 9, 16, 1, 42, 39, 660000, tzinfo=UTC),
+    }]
+    for key, value in {**BASE_ENV, **OSS_ENV}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv("BACKEND_TIMEZONE", raising=False)
+    reply = backend_scf.main_handler(LIST_EVENT, None)
+    assert json.loads(reply["body"])["data"]["list"][0]["createTimeString"] == "2026-09-16 09:42:39"
+
+    monkeypatch.setenv("BACKEND_TIMEZONE", "UTC")
+    backend_runtime._runtime = None
+    reply = backend_scf.main_handler(LIST_EVENT, None)
+    row = json.loads(reply["body"])["data"]["list"][0]
+    assert row["createTimeString"] == "2026-09-16 01:42:39"
+    assert row["createTime"] == "2026-09-16T01:42:39.660Z"
