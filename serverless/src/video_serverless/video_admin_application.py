@@ -53,8 +53,11 @@ class VideoAdminApplication:
 
     management: bool = True
     raw_download: Callable[[str], str] | None = None
+    detail: bool = False
 
     def matches(self, path: str) -> bool:
+        if path == DETAIL and (self.management or self.detail):
+            return True
         if path == RAW_DOWNLOAD:
             return self.raw_download is not None
         return self.management and path in METHODS and (path != DELETE or self.deletion is not None)

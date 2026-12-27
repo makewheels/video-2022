@@ -113,7 +113,7 @@ class BackendRuntime:
 _FLAGS = ("public_comment_reads", "comment_writes", "video_reactions", "subscription_reads",
           "subscription_writes", "notification_reads", "notification_writes", "task_events", "task_deadlines",
           "openapi_rate_limit", "openapi_docs", "paid_task_guard", "cloud_task_timeout_retry", "oauth_exchange",
-          "youtube_raw_handoff", "watch_log", "feishu_watch_notify")
+          "youtube_raw_handoff", "watch_log", "feishu_watch_notify", "video_detail")
 
 
 def _playback_env(environ):
@@ -316,7 +316,8 @@ def _build_runtime(environ, *, on_ready, paid_task_lookup=None, atomic_watch=Fal
                                     internal_base_url=internal_base or None, file_redirects=file_redirects,
                                     raw_completion_queue=queue, cloud_callback=callback,
                                     task_event_worker=raw_worker, rate_limits=rate_limits,
-                                    paid_task_lookup=paid_task_lookup, **flags)
+                                    paid_task_lookup=paid_task_lookup, video_detail=flags.pop("video_detail"),
+                                    **flags)
     if on_ready is None:
         return BackendRuntime(app, None, None, None, None, base)
     submissions = app.cloud_callback.submissions

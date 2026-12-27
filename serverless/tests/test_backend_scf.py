@@ -1,6 +1,9 @@
 """Tencent Cloud SCF shell: API Gateway event mapping and response passthrough."""
 
 import base64
+import glob
+import re
+from pathlib import Path
 
 import pytest
 
@@ -106,6 +109,54 @@ def test_scf_keeps_unknown_query_keys_and_recomputes_raw_query(monkeypatch):
     assert request.parameters == (("skip", "0"), ("limit", "1"), ("keyword", "游泳"), ("customKey", "x"))
     assert request.raw_query == "skip=0&limit=1&keyword=%E6%B8%B8%E6%B3%B3&customKey=x"
     assert request.remote_addr == ""
+
+
+@pytest.mark.parametrize("path,query,expected", [
+    ("/watchController/getWatchInfo", "watchid=2UCFQ8&clientid=c1&sessionid=s1&token=t",
+     (("watchId", "2UCFQ8"), ("clientId", "c1"), ("sessionId", "s1"), ("token", "t"))),
+    ("/watchController/getM3u8Content.m3u8",
+     "videoid=v1&clientid=c1&sessionid=s1&transcodeid=tr1&resolution=720p&playbacktime=1&playbacknonce=n&playbacksign=s",
+     (("videoId", "v1"), ("clientId", "c1"), ("sessionId", "s1"), ("transcodeId", "tr1"),
+      ("resolution", "720p"), ("playbackTime", "1"), ("playbackNonce", "n"), ("playbackSign", "s"))),
+    ("/watchController/addWatchLog", "videoid=v1&clientid=c1&sessionid=s1&videostatus=READY",
+     (("videoId", "v1"), ("clientId", "c1"), ("sessionId", "s1"), ("videoStatus", "READY"))),
+    ("/comment/getCommentList", "videoid%5B%5D=v1&parentid%5B%5D=p1&pagesize=20",
+     (("videoId[]", "v1"), ("parentId[]", "p1"), ("pageSize", "20"))),
+    ("/exceptionLog/getById", "exceptionlogid%5B%5D=e1", (("exceptionLogId[]", "e1"),)),
+    ("/bill/getMyBillList", "starttime=1&endtime=2", (("startTime", "1"), ("endTime", "2"))),
+    ("/user/getUserById", "userid=u1&token=t", (("userId", "u1"), ("token", "t"))),
+    ("/video/getVideoDetail", "videoid=v1", (("videoId", "v1"),)),
+])
+def test_scf_restores_all_camel_case_query_keys_from_function_url(monkeypatch, path, query, expected):
+    monkeypatch.delenv("BACKEND_READ_ONLY_PREVIEW", raising=False)
+    runtime = StubRuntime()
+    monkeypatch.setattr(scf, "get_runtime", lambda: runtime)
+    event = {
+        "httpMethod": "GET", "path": path,
+        "headers": {"x-scf-remote-addr": "203.0.113.9"},
+        "queryString": query,
+    }
+    scf.main_handler(event, None)
+    request, _ = runtime.application.seen[0]
+    assert request.parameters == expected
+
+
+def test_scf_query_name_map_covers_all_camel_case_route_parameters():
+    """Every camelCase query parameter bound by the backend must survive SCF's key lowercasing."""
+    root = Path(__file__).resolve().parents[1] / "src" / "video_serverless"
+    names = set()
+    for file in glob.glob(str(root / "*.py")):
+        source = Path(file).read_text()
+        for match in re.finditer(
+            r'(?:first_parameter|_parameter|_integer|_string|_time_parameter|_required|_request_param_name)'
+            r'\s*\([^)]*?["\']([A-Za-z0-9_\[\]]+)["\']', source
+        ):
+            names.add(match.group(1))
+        for match in re.finditer(r'for name in \((.*?)\)', source, re.S):
+            names.update(re.findall(r'["\']([A-Za-z0-9_\[\]]+)["\']', match.group(1)))
+    camel = {name for name in names if any(char.isupper() for char in name)}
+    missing = {name for name in camel if name.removesuffix("[]").lower() not in scf._QUERY_NAMES}
+    assert missing == set()
 
 
 def test_scf_healthz_does_not_build_runtime(monkeypatch):

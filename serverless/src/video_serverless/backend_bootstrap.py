@@ -129,7 +129,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                               video_reactions=False, subscription_reads=False, subscription_writes=False,
                               notification_reads=False, notification_writes=False, raw_completion_queue=None,
                               cloud_callback=None, share_links=False, playlist_crud=False,
-                              traffic_statistics=False, video_admin=False, my_videos=False, openapi_video_create=False,
+                              traffic_statistics=False, video_admin=False, video_detail=False, my_videos=False,
+                              openapi_video_create=False,
                               openapi_video_patch=False, openapi_video_delete=False, object_metadata=None,
                               raw_download_urls: FileRedirectUrls | None = None,
                               file_redirects=None, file_access_events=None, app_version_admin_key=None,
@@ -384,7 +385,7 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
                 lambda video_id, step, key: logger.warning(
                     "Video deletion left an OSS object: videoId=%s step=%s key=%r", video_id, step, key),
             )
-    if video_admin or raw_download_urls is not None:
+    if video_admin or raw_download_urls is not None or video_detail:
         def download(file_id):
             key = users.profiles.avatar_files.key_for_file(file_id) if file_id else None
             if not key:
@@ -393,7 +394,8 @@ def build_backend_application(database_provider, urls, *, profile, local_clock, 
 
         admin = VideoAdminApplication(video_entities, users.cycle, covers.signed_one, display_date, deletion,
                                       management=video_admin,
-                                      raw_download=download if raw_download_urls is not None else None)
+                                      raw_download=download if raw_download_urls is not None else None,
+                                      detail=video_detail)
         methods.update((path, method) for path, method in ADMIN_METHODS.items() if admin.matches(path))
         protected.update(path for path in (INFO, SETTINGS, DELETE, RAW_DOWNLOAD) if admin.matches(path))
     statistics = None
