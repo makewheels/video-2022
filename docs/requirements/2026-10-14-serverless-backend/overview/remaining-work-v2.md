@@ -243,7 +243,7 @@ PR #292 另含 M013/M021/M022 三个补验提交，不重复计数。
 
 - 版本 20（`45577ba3`，`2b15f870…`）上以独立测试库 + 本机 Chrome/Playwright 跑通 Web 首页、观看页、HLS 主/子清单与 `/file/access` 302 签名跳转、临时测试分片真播放、两路心跳、播放会话 start/heartbeat/exit（含 sendBeacon）、观看历史与评论读；CLI `watch info/start/heartbeat/exit/progress/history` 同步通过。详见[腾讯云 SCF 验收记录](../deployment/tencent-scf-2026-12-26.md)。
 - PR #324 补全函数 URL 小写化的全部驼峰 query 参数映射与 `[]` 回退，并新增可选只读 `ENABLE_VIDEO_DETAIL`；PR #325 兼容 Mongo 中 Java 旧 Long `{high,low,unsigned}` 文档。两处均为真实探针暴露的线上兼容缺陷，已修复并部署。
-- **M011 / M102 / M135 / M137 未升为已交付的原因**：SCF 使用 `video-2022-dev` 桶，历史封面与 TS 对象位于生产数据桶，历史对象在 dev 桶返回 `NoSuchKey`（签名 URL 有效期 7200 秒与私有桶 403/200 权限已验证）；Android 尚缺真机实测；M135/M137 还依赖切流后的最终验收。探针已恢复只读预览 19 键并清理测试库/用户/OSS 分片/本地凭据。
+- **M011 / M102 / M135 / M137 未升为已交付的原因**：此前 dev 桶 `NoSuchKey` 的根因已查明并修复——`video-2022-dev` 的 37 天 `Expiration` 生命周期规则删除了历史对象（`video-2022-prod` 也有 135 天规则且为空桶），与 SCF 桶配置无关；已从两桶规则移除 `Expiration`（保留 IA 转储与 `AbortMultipartUpload`），历史已删字节不可恢复。随后用桶内仍存在的真实视频 `v_3068438100001168`（`watchId=2Y9X0N`，2 档转码、474 个 tsFile、真实封面）在独立测试库上经真实 SCF 复验通过：getWatchInfo、真实封面签名 200、主/子清单、`/file/access` 302 → OSS 签名 200，Chrome/video.js 实际播放（`readyState=4, currentTime=10.74s, error=null`），未上传临时分片；探针后恢复只读预览 19 键并清理测试库/用户/本地凭据。剩余缺口为 Android 真机实测；M135/M137 还依赖切流后的最终验收。
 
 ## 估算口径
 
@@ -255,4 +255,4 @@ PR #292 另含 M013/M021/M022 三个补验提交，不重复计数。
 真实验收类                 无法估，取决于 M001 与云资源授权
 ```
 
-18 项待做里：M011/M084 已有腾讯云 SCF 部分实测证据（见验收记录），余下需独立测试库或各端真实环境；M008/M017/M029/M074 涉及付费或真实上传/转码，需单独授权；M082–M086 的切流部分与 M088–M090（含 Java 退役）需用户明确确认。
+18 项待做里：M011/M084 已有腾讯云 SCF 真实存量媒体与全链路实测证据（见验收记录），余下需独立测试库或各端真实环境；M008/M017/M029/M074 涉及付费或真实上传/转码，需单独授权；M082–M086 的切流部分与 M088–M090（含 Java 退役）需用户明确确认。

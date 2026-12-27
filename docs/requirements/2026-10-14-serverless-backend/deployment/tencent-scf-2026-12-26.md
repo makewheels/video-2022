@@ -41,7 +41,7 @@
 
 - Mongo 只读角色 `video2022PreviewRead`：仅 `find` 权限，资源限定 `video-2022` 的 `video`、`cover`、`user` 三个集合；用户 `video2022_preview` 仅挂该角色。`connectionStatus(showPrivileges)` 回读确认仅 `find`。密码与 URI 仅写入 Infisical `video-2022-secrets` prod `/preview`（键 `V2_PREVIEW_MONGODB_URI`），未打印。
 - 预览门禁实测：`GET /healthz` 200 `{"status":"ok"}`；`GET /healthCheck` 200 `ok <ms>`；`GET /video/getPublicVideoList?skip=0&limit=3` 200 `code=0`；`POST /video/getPublicVideoList` 403；`GET /video/getMyVideoList?...` 403；`X-Forwarded-Host: oneclick.video` 421。手工设置 `Host: oneclick.video` 在网关层返回 400（未到函数）。
-- 私有 OSS 封面签名：公开列表返回的 `coverUrl` 为 `https` 且带 `Expires`/`OSSAccessKeyId`/`Signature`，路径与签名参数结构与 Java 一致；未签名访问私有桶返回 403；样例 6 条公开视频中有封面的 3 条，签名访问返回 404 `NoSuchKey`（对象在 dev 桶中本就不存在，Java 签名 URL 同样 404）；用桶内现有对象验证签名 URL 返回 200。签名有效期 7200 秒。
+- 私有 OSS 封面签名：公开列表返回的 `coverUrl` 为 `https` 且带 `Expires`/`OSSAccessKeyId`/`Signature`，路径与签名参数结构与 Java 一致；未签名访问私有桶返回 403；样例 6 条公开视频中有封面的 3 条，签名访问返回 404 `NoSuchKey`（历史对象已被桶级生命周期规则删除，Java 签名 URL 同样 404，根因与修复见下节）；用桶内现有对象验证签名 URL 返回 200。签名有效期 7200 秒。
 
 ## 里程碑实测结论
 
@@ -76,8 +76,27 @@
 - CLI（`VIDEO_CLI_BASE_URL=https://serverless.oneclick.video`）：`watch info`、`watch start`、`watch heartbeat`、`watch exit`、`watch progress`、`watch history` 全部成功；会话落库并 `exitType=CLOSE_TAB`。Android 仅调用 `/heartbeat/add`，与 Web 共用同一已验路由。
 - 签名与私有桶：封面签名 URL 有效期 `Expires` 与当前时间差 7200 秒、HTTPS；未签名 OSS 访问私有桶返回 403 `AccessDenied`；签名 URL 对桶内真实对象返回 200（用测试 TS 分片验证）。
 
-**仍存的环境限制（对应台账项保留待做，不计入已交付）**：当前 SCF 使用 `video-2022-dev` 桶，历史媒体与封面对象位于生产数据桶，dev 桶中这些历史 key 返回 `NoSuchKey`（Java 签名 URL 同样 404），因此历史封面图片/原片真实字节展示与 Android 真机、全量多域影子对照仍待后续授权或桶归属确认；`ENABLE_WATCH_LOG` 仅在探针期间开启，线上仍保持关闭（standalone Mongo 无多文档事务，飞书通知亦未启用）。
+**环境限制更正（2026-12-27）**：此前记录的“历史媒体对象位于生产数据桶”不成立。线上 Java（`SPRING_PROFILES_ACTIVE=dev`）与 SCF 均指向 `video-2022-dev`，历史记录里的对象 key 也在该桶；`NoSuchKey` 的根因是该桶启用了 37 天 `Expiration` 生命周期规则，历史对象已被 OSS 删除（`video-2022-prod` 为空桶且同样有 135 天过期规则），不是 SCF 桶配置错误。详见下节。`ENABLE_WATCH_LOG` 仅在探针期间开启，线上仍保持关闭（standalone Mongo 无多文档事务，飞书通知亦未启用）。
+
+## 2026-12-27 根因修复：OSS 生命周期过期删除导致 `NoSuchKey`
+
+**根因确认**：
+
+- 用主阿里云账号读取桶生命周期：`video-2022-dev` 规则 `817e4a12-4f61-4257-b9fe-5dd29a2a61c8`（Enabled，全桶）为 7 天转 IA、**37 天 `Expiration` 删除**、7 天 `AbortMultipartUpload`；`video-2022-prod` 规则 `b9498f79-8a24-4623-82d4-2c9fea5be918` 为 10 天访问时间转 IA、**135 天 `Expiration` 删除**、3 天 `AbortMultipartUpload`。两桶均未开启版本控制（versioning 状态为空），历史对象被生命周期删除后无法恢复。
+- 修复前 `video-2022-dev` 仅剩 936 个对象，全部在 `videos/u_2666589900001710/` 下，最后修改日期只有 2026-11-21、2026-12-06、2026-12-15 三批；其余 1800+ 条视频记录对应的历史原片/转码/封面对象已不在桶内。Java 对同一历史 key 的签名 URL 同样 404，属平台级数据保留问题，不是迁移回归。`video-2022-prod` 列举 0 对象。
+
+**修复**：
+
+- 已从 `video-2022-dev` 与 `video-2022-prod` 的生命周期规则中移除 `Expiration`（保留 IA 转储与 `AbortMultipartUpload`；prod 的 `AtimeBase` 节点按 OSS 校验要求随 `Expiration` 一并移除，回读由服务端重新生成）。PUT 均返回 200，GET 回读确认两条规则已无 `Expiration`。后续上传/转码对象不再因桶规则被定期删除；已删除的历史字节不可恢复，公开列表中仍存在指向已删对象的旧记录（与 Java 行为一致，未擅自清理业务数据）。
+- 原规则 XML 已备份留档（本地临时备份，含无秘密配置）；变更记录同步到 infra `aliyun/changelog/2026-12-27-video-2022-oss-lifecycle-retention.md`。
+
+**真实存量媒体复验（不伪造分片）**：
+
+- 选取桶内仍存在的真实视频 `v_3068438100001168`（`watchId=2Y9X0N`，`READY`，2 档转码 `tr_fc_..._720p/1080p`，474 条 `tsFile`、1 张封面、原片 110,890,169 B，对象均在 `video-2022-dev`）。
+- 在独立测试库 `video_2022_realprobe`（独立用户 `video2022_realprobe`）复制该视频的 `video`/`cover`/`user`/`transcode`/`tsFile`/`file` 文档；临时将 SCF 切到该库并开启 `ENABLE_VIDEO_DETAIL`、`ENABLE_PUBLIC_COMMENT_READS`、`ENABLE_WATCH_LOG`，**未向 OSS 上传任何临时文件**。
+- 经真实 SCF 实测：`/watchController/getWatchInfo?watchId=2Y9X0N` 返回 `code:0`；封面签名 URL GET 200（`image/jpeg`，141,395 B）；主清单 200（1,033 B，2 个清晰度）；1080p 子清单 200（89,588 B，237 个分片）；首个分片 `/file/access` 返回 302，`Location` 为 `video-2022-dev` OSS 签名 URL，跟随 GET 返回 200（509,104 B）。本机 Chrome/video.js 实际解码播放：`readyState=4`、`currentTime=10.74s`、`duration=1419.75s`、`paused=false`、`error=null`，无控制台错误。
+- 探针后已恢复只读预览：函数环境与备份 19 键逐键一致、`BACKEND_READ_ONLY_PREVIEW=true`、CLS 为空；`/healthz` 200、公开列表 `code:0`、POST 403；测试库 `video_2022_realprobe` 与用户 `video2022_realprobe` 已删除，本地测试 URI/密钥/临时脚本已清理。
 
 ## 剩余 18 项
 
-M008、M011、M017、M029、M074、M082–M086、M088–M090、M102、M135–M138。其中切流与 Java 退役（M082–M086 的域名切换部分、M088–M090）需用户明确确认；付费平台实验/真实上传转码（M008、M017、M029、M074）需单独授权；M011/M084/M102/M135–M138 已有 Web/CLI 真实云网络探针证据（见上节），但历史媒体真实对象展示、Android 真机与全量多域影子对照仍依赖测试库/桶归属与各端真实环境。
+M008、M011、M017、M029、M074、M082–M086、M088–M090、M102、M135–M138。其中切流与 Java 退役（M082–M086 的域名切换部分、M088–M090）需用户明确确认；付费平台实验/真实上传转码（M008、M017、M029、M074）需单独授权；M011/M084/M102/M135–M138 已有 Web/CLI 真实云网络与真实存量媒体证据（见上两节），剩余缺口主要是 Android 真机实测与全量多域影子对照/切流后最终验收。
