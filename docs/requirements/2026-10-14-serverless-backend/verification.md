@@ -500,3 +500,7 @@ Java旧HTTP/BSON14passed/0skipped，Maven/Checkstyle通过；完整Python516pass
 ## 2026-10-16 S09.i（09/14）
 
 旧IP实际Mongo6项+既有IpService4项共10passed/0skipped、Checkstyle通过；完整Python581passed/0skipped/1既有warning，17项新增实际Mongo/本机HTTP，Ruff/500行/空白通过。首轮独享Java mongod关闭TTL监视器，最终默认开启并显式隔离presence测试索引也10项通过；索引metadata不代表物理过期删除；外部IP全替代，无真实收费/生产缓存写入。详见[IP与缓存](playback/watch-log.md)。
+
+## 2026-12-27 真实 SCF Web/CLI 端到端探针（版本 20）
+
+本机 Chrome（Playwright）经同源代理访问真实 `https://serverless.oneclick.video`，后端临时指向独立测试库 `video_2022_webprobe`（真实公开视频 `v_2924793900001485` / `watchId=2UCFQ8`、720p 完成转码与 19 个 tsFile 种子）。所有 API 经真实函数 URL（query 键全小写）返回 `code:0`：公开列表、资料、clientId/sessionId、getWatchInfo、getVideoDetail、addWatchLog、评论读、playback/start|heartbeat|exit、heartbeat/add、getMyHistory。主清单 → 子清单 → `/file/access` 302 → OSS 签名 URL → 临时 TS 分片，video.js 实际解码播放（`readyState=2, currentTime≈1.96s, error=null`）；测试库写入 heartbeat 3、playbackSession 4、watchLog 3、requestLog 72。CLI `watch info/start/heartbeat/exit/progress/history` 同步通过。封面签名有效期 7200 秒、私有桶未签名 403、签名对象 200。探针后恢复只读预览 19 键、CLS 空，并删除测试库/用户/OSS 分片/本地凭据。历史媒体对象位于生产数据桶、dev 桶为 `NoSuchKey`；Android 真机未验，故 M011/M102/M135/M137 仍未升为已交付。详见[腾讯云 SCF 验收记录](../deployment/tencent-scf-2026-12-26.md)。

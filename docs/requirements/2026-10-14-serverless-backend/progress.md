@@ -630,3 +630,7 @@ S03发布权限/S04云网络仍阻塞，不沿用已结束的夜间时间授权�
 本地播放相关 64 项实际通过、Ruff 通过，包含真实临时 Mongo 与 JDK 帧率算术核对。
 主/子清单业务能力尚未注册 HTTP，生产入口不变。下一阶段是 HTTP 合约、
 file/access 的重定向与可靠计费写入；OSS 权限和实际 FC/Mongo 网络验收仍待解决。
+
+## 2026-12-27 Web/CLI 真实云网络探针与兼容修复
+
+PR #324（版本 18）补全 SCF 函数 URL 小写 query 参数映射（含 `watchId` 等与 `[]` 后缀），新增可选只读 `ENABLE_VIDEO_DETAIL`；PR #325（版本 20）兼容 Mongo 中 Java 旧 Long `{high,low,unsigned}` 文档。独立测试库 `video_2022_webprobe` + 本机 Chrome 对真实 SCF 跑通首页、观看页、HLS 主/子清单与 `/file/access` 302 签名跳转、临时测试分片真播放、两路心跳、播放会话 start/heartbeat/exit（含 sendBeacon）、观看历史与 CLI watch 命令；探针结束恢复只读预览 19 键并清理测试库/用户/OSS 分片/凭据。台账仍为 109/127、剩余 18 项；历史媒体在 dev 桶缺对象与 Android 真机实测仍待后续。
