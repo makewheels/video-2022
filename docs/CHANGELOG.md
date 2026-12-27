@@ -1,5 +1,10 @@
 # 变更日志
 
+## feat: SCF 运行时装配头像 OSS/STS 路由并完成 M008 真实闭环（2026-12-27）
+- PR #328（`f709c998`，SCF 版本 22，SHA256 `c84574a4…`）：`AVATAR_ROLE_ARN` 非空时用现有 `OSS_*` 构造 `OssAvatars` 并装配三条头像旧路由，未配置时保持 404；函数环境新增非敏感键 `AVATAR_ROLE_ARN`（共 20 键）。
+- 真实 SCF HTTP + 独立测试库 `video_2022_avatarprobe` 完成创建文件 → 真实 STS 临时凭证（3 小时）→ 客户端直传 `video-2022-dev` → `avatarUploadFinish` 绑定 → `getMyProfile` 24 小时签名头像 GET 200；缺对象/缺文件 31、错用户 33、坏 role 34、删除后完成 31；测试对象/测试库/用户与本地凭据已清理，只读预览开启、CLS 空。
+- 台账 M008 升为已交付：110/127（86.6%），剩余 17 项。详见[验收记录](requirements/2026-10-14-serverless-backend/deployment/tencent-scf-2026-12-26.md)。
+
 ## fix: 移除 OSS 生命周期过期规则，修复历史媒体 `NoSuchKey`（2026-12-27）
 - 根因：`video-2022-dev` 生命周期规则含 37 天 `Expiration`（`video-2022-prod` 含 135 天），两桶未开启版本控制，历史原片/转码/封面对象已被 OSS 删除；线上 Java 与 SCF 均指向 `video-2022-dev`，`NoSuchKey` 不是迁移配置问题。
 - 修复：从两桶生命周期规则移除 `Expiration`（保留 IA 转储与 `AbortMultipartUpload`），GET 回读确认；历史已删对象不可恢复，未擅自清理公开列表旧记录。

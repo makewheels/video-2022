@@ -2,6 +2,13 @@
 
 日期：2026-10-14。状态：用户已确认开始，P1 隔离原型开发和本地验证；尚未部署 FC 原型、修改生产配置或切换业务流量。
 
+## 腾讯云 SCF M008 头像真实 STS/OSS 闭环（2026-12-27）
+
+- PR #328（`f709c998`，SCF 版本 22，SHA256 `c84574a4…`）新增 `AVATAR_ROLE_ARN` 环境变量装配头像 `OssAvatars` 与 `/user/createAvatarFile`、`/user/getAvatarUploadCredentials`、`/user/avatarUploadFinish` 三条旧路由；默认不配置时保持 404。
+- 真实 SCF HTTP + 独立测试库 `video_2022_avatarprobe`（用户 `u_avatar_probe`）验证：创建头像文件（`fileType=AVATAR`、`key=avatar/u_avatar_probe/<fileId>`）→ 获取真实 STS AssumeRole 临时凭证（`video-2022-dev`、`oss-cn-beijing.aliyuncs.com`、`expiration` 约 3 小时）→ 用临时凭证直传 35 B 测试对象 → `avatarUploadFinish` 绑定 `avatarFileId` 且 file 文档不变、旧 `avatarUrl` 保留 → `getMyProfile` 返回 `video-2022-dev` HTTPS 签名头像 URL（`Expires` 差约 86400 秒），GET 200 且字节一致。
+- 失败路径：未上传对象完成 code 31、缺失 fileId code 31、另一用户取凭证 code 33、坏 role 取凭证 code 34；删除对象后完成 code 31。测试对象（前缀 `avatar/u_avatar_probe/`）与测试库/用户已删除，本地 RSA/URI/临时脚本已清理；SCF 函数环境恢复 20 键（新增非敏感 `AVATAR_ROLE_ARN`）、只读预览开启、CLS 空，`/healthz` 200、公开列表 `code:0`、POST 与头像路由预览 403。
+- 台账：M008 升为已交付；110/127（86.6%），剩余 17 项。
+
 ## 腾讯云 SCF 真实部署与只读预览（2026-12-26）
 
 - 详见[腾讯云 SCF 真实部署与验收](deployment/tencent-scf-2026-12-26.md)：CLS 归零、自定义域名与证书、只读预览最小权限 Mongo 用户、真实发布/回退（最终版本 11 = `2185ce76` 产物 `67da1270…`，与 `b9bcb728` 产物字节一致）、预览门禁与封面签名、冷/热/并发采样、与 Java 公开列表影子对照及 `createTimeString` 时区修复。
