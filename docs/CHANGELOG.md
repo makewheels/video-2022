@@ -1,5 +1,10 @@
 # 变更日志
 
+## fix: SCF 全量 query 参数还原、Java 旧 Long 兼容与 Web/CLI 真实云网络验收（2026-12-27）
+- PR #324（版本 18）：按后端全部驼峰 query 参数生成 SCF 函数 URL 小写键还原表（补齐 `watchId` 等 15 项与 `[]` 后缀回退），新增源码覆盖测试；新增可选只读 `ENABLE_VIDEO_DETAIL`，仅装配 `/video/getVideoDetail` 供 Web 观看页使用，不放开管理/删除写路由。
+- PR #325（版本 20）：`_long()` 兼容 Mongo 中 Java 旧 Long `{high, low, unsigned}` 文档，避免公开列表因历史 `duration`/`watchCount` 格式整页 `code:1`；严格校验键集合与类型，其他未验证 BSON 仍显式拒绝。
+- 独立测试库 + 本机 Chrome 对真实 SCF 做 Web/CLI 端到端实测：首页、观看页、HLS 主/子清单与 `/file/access` 302 签名跳转、测试分片真播放、两路心跳、播放会话 start/heartbeat/exit（含 sendBeacon）、观看历史与 CLI watch 命令全部通过；签名 URL 有效期 7200 秒、私有桶未签名 403。探针后已恢复只读预览 19 键并清理测试库、用户、临时 OSS 分片与本地凭据；CLS 始终为空。详见[腾讯云 SCF 验收记录](requirements/2026-10-14-serverless-backend/deployment/tencent-scf-2026-12-26.md)。
+
 ## fix: 腾讯云 SCF 函数 URL 事件适配（2026-12-26）
 - 兼容函数 URL 的 `queryString` 字符串形式，并对真实网关事件中全部小写的 query 键还原为 Spring MVC 驼峰参数名（`fileid`→`fileId`、`videoid`→`videoId` 等 19 个），`/file/access`、播放列表等路由在真实 SCF 可用。
 - 真实函数 URL 事件不含 `requestContext`：客户端地址回退 `x-scf-remote-addr` → `x-forwarded-for`，`requestLog` 恢复记录真实 IP。

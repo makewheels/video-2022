@@ -29,9 +29,13 @@
 | 16:33 | 部署合并 #313–#317 后的 master `5c02e465`（run `51922010883`，产物字节与 B 一致） | `67da1270832d047aadf2e8c6971ac33b8d18c44be19d281aaf7fdb57a37fae29` | 快照 8（B）、发布 9 |
 | 16:55 | CI 工作流 `deploy-scf.yml`（run `51924678834`）以专用子用户 `video-2022` 部署合并 #318/#319 后的 master `2185ce76` | `67da1270832d047aadf2e8c6971ac33b8d18c44be19d281aaf7fdb57a37fae29` | 快照 10、发布 11（最终） |
 | 17:36 | CI 工作流 `deploy-scf.yml`（run `51929041296`）部署合并 #321 后的 master `742ae093`（queryString 兼容 + 预览门禁 URL 编码串解析） | `98739edf0a9d459bbd51d4bb68d23a3e572e6825d2bb1a8b36091132deec0632` | 快照 12、发布 13 |
-| 17:52 | CI 工作流 `deploy-scf.yml`（run `51930708185`）部署合并 #322 后的 master `66693057`（SCF 函数 URL 小写 query 键还原、客户端地址回退） | `b8fbec47578d3aafa12f198f49b16dcf37e2173b6671787e1ea2668e74a39175` | 快照 14、发布 15（最终） |
+| 17:52 | CI 工作流 `deploy-scf.yml`（run `51930708185`）部署合并 #322 后的 master `66693057`（SCF 函数 URL 小写 query 键还原、客户端地址回退） | `b8fbec47578d3aafa12f198f49b16dcf37e2173b6671787e1ea2668e74a39175` | 快照 14、发布 15 |
+| 2026-12-27 10:34 | run `52045025907` 部署合并 #324 后的 master `ce285447`（补全全部驼峰 query 参数映射与 `[]` 回退；可选只读 `ENABLE_VIDEO_DETAIL`） | `67f08e86326d2ed102bd5b2d6cd2eed010cdc064a27ac13a133952b1bb2576ee` | 快照 17、发布 18 |
+| 2026-12-27 10:49 | run `52046645459` 部署合并 #325 后的 master `45577ba3`（兼容 Mongo 中 Java 旧 Long `{high,low,unsigned}` 文档） | `2b15f870d48022c513a0126638cfe6413d90c105c90e13b31f176b59ad3da3c0` | 快照 19、发布 20（最终） |
 
-最终 `$LATEST` = `66693057` 产物（`b8fbec47…`），`$LATEST` 与版本 1–15 均 Active。函数环境 19 个键：业务键 14 个 + `BACKEND_TIMEZONE` + 4 个预览键（`BACKEND_READ_ONLY_PREVIEW`、`V2_PREVIEW_MONGODB_URI`、`V2_PREVIEW_MONGODB_DATABASE`、`V2_PREVIEW_COVER_OSS_SIGNING`）；无部署凭据。
+> run `52044684720` 曾在探针临时非预览环境尚未恢复时触发，部署后冒烟因公开列表返回 `code:1` 在 5 次尝试后失败，自动回退到版本 15；恢复只读预览 19 键后由 run `52045025907` 成功发布。该次失败未改动线上预览配置，CLS 始终为空。
+
+最终 `$LATEST` = `45577ba3` 产物（`2b15f870…`），版本 20 Active；只读预览开启，CLS 关闭。函数环境 19 个键：业务键 14 个 + `BACKEND_TIMEZONE` + 4 个预览键（`BACKEND_READ_ONLY_PREVIEW`、`V2_PREVIEW_MONGODB_URI`、`V2_PREVIEW_MONGODB_DATABASE`、`V2_PREVIEW_COVER_OSS_SIGNING`）；无部署凭据。
 
 ## 只读预览与最小权限
 
@@ -54,6 +58,26 @@
 - **M006（已交付）**：配置 `ap-beijing` / Python 3.12 / 1024 MB / 60 s / 版本 11（采样时为版本 9/7，产物字节相同）。热请求公开列表 15 次：0 错误，min 69.5 / p50 99.5 / p95 139.9 / max 156.5 ms；`/healthz` 10 次：0 错误，p50 61.3 / p95 70.2 ms。10 并发共 20 次公开列表：0 错误，p50 101.4 / p95 2677.7 / max 2743.9 ms（突发冷实例）。受控配置刷新后首请求 `/healthz` 1640.6 ms、第二次 92.8 ms；首请求公开列表 990.4 ms、随后 1102.2 ms，之后 6 次 72.7–143.7 ms。未设性能门槛、未保活、未开预留并发；CLS 关闭（计费红线）故无初始化日志。
 - **M084（部分，仍待做）**：Java 与 SCF 预览公开列表影子对照：`skip=0&limit=3/50`、`skip=3&limit=3`、`skip=100&limit=3`、`limit=1000`、空 keyword、中文 keyword 与无结果 keyword 均 `code=0`，归一化（`coverUrl` 去除签名参数）后字段与排序完全一致。首次对照发现 `createTimeString` 相差 8 小时（Java 容器 UTC，Python 预览硬编码 Asia/Shanghai），经 `BACKEND_TIMEZONE=UTC` 与 PR #315 修复后归一化相等。非法分页（`skip=-1`、`limit=0`、非数字、缺参）预览返回 403 属门禁设计，与 Java 的 200（默认或 `code=1`）不同；全量多域影子与副作用证明待后续授权。
 
+## 2026-12-27 Web / CLI 真实浏览器与云网络端到端探针
+
+在版本 20（`45577ba3`，`2b15f870…`）上，用本机 Chrome（Playwright）加载已构建的 Web 静态产物，经本地同源代理转发到真实 `https://serverless.oneclick.video`，后端临时指向独立测试库 `video_2022_webprobe`（由真实公开视频 `v_2924793900001485` / `watchId=2UCFQ8`、1 条 720p 完成转码、19 个 `tsFile`、1 张封面与 1 位用户种子构成），并临时开启 `ENABLE_WATCH_LOG`、`ENABLE_VIDEO_DETAIL`、`ENABLE_PUBLIC_COMMENT_READS`。Go/Java 服务与老域名全程未动；探针结束后函数环境 19 键恢复一致、`video_2022_webprobe` 库与用户删除、临时 OSS 分片与本地凭据全部清理。
+
+**该探针暴露并修复的两处真实兼容问题**：
+
+- **PR #324（版本 18）**：SCF 函数 URL 还会小写化 `watchId`、`endTime`、`userId`、`playlistId`、`billId`、`commentId`、`exceptionLogId[]`、`tsIndex`、`fileType` 等驼峰 query 参数；原 19 项映射只覆盖 `/file/access` 相关参数，导致 Web 观看页 `/watchController/getWatchInfo` 报 `Watch request binding failed`。现按后端所有驼峰 query 参数生成还原表并支持 Spring MVC 的 `[]` 后缀回退，新增源码覆盖测试防止后续漏配；同时新增可选只读 `ENABLE_VIDEO_DETAIL` 旗标，仅装配 `/video/getVideoDetail`（不开放管理/删除/原片下载写路由），供 Web 观看页使用。
+- **PR #325（版本 20）**：生产 Mongo 的 `video.mediaInfo.duration` / `watch.watchCount` 存在 Java 旧 Long 序列化文档 `{high, low, unsigned}`，`_long()` 此前只接受 int/float/数字字符串，遇到该类文档抛 `UserMappingError` 导致公开列表整页 `code:1`。现按高低位还原 64 位整数（含 `unsigned` 与负数），其他未验证 BSON 文档仍显式拒绝且不泄露值；新增参数化测试。
+
+**实测结果（全部请求经真实 SCF 函数 URL，无静态桩）**：
+
+- 首页：`GET /video/getPublicVideoList?skip=0&limit=24` → `code:0`（6 条公开视频），`GET /user/getMyProfile` → `code:0`；页面正常展示视频卡片与观看数。
+- 观看页：`GET /client/requestClientId`、`GET /session/requestSessionId`、`GET /watchController/getWatchInfo?watchId=2UCFQ8&...`、`GET /video/getVideoDetail?videoId=...`、`GET /watchController/addWatchLog`、`GET /comment/getByVideoId?...&sortBy=createTime`、`POST /playback/start` 均 `code:0`。
+- HLS 真播放链：主清单 → 子清单 → `/file/access`（合法签名 302 指向 `video-2022-dev` OSS HTTPS 签名 URL）→ 临时上传的 19 个测试 TS 分片 → Chrome video.js 实际解码播放（`readyState=2`、`currentTime≈1.96s`、`duration≈120.17s`、`paused=false`、`error=null`）。测试分片在验收后全部删除并确认 `NoSuchKey`。
+- 心跳与会话：`POST /heartbeat/add`、`POST /playback/heartbeat` 均 `code:0`；`POST /playback/exit` 由 `navigator.sendBeacon` 以 `application/json` 发出（base64 事件体解码正常）。测试库落库：`heartbeat` 3 条、`playbackSession` 4 条（含 `heartbeatCount=1`、`exitType=CLOSE_TAB`、`totalPlayDurationMs≈19545`）、`watchLog` 3 条（含真实客户端 IP）、`requestLog` 72 条、`client`/`session` 各 5 条；观看历史由 `watchLog` 派生，页面展示 3 条记录。Web 心跳 `playerStatus=PLAYING`（大写）不写入 `progress`，与 Java `ProgressService` 要求小写 `playing` 的行为一致（Web 续播依赖 localStorage）。
+- CLI（`VIDEO_CLI_BASE_URL=https://serverless.oneclick.video`）：`watch info`、`watch start`、`watch heartbeat`、`watch exit`、`watch progress`、`watch history` 全部成功；会话落库并 `exitType=CLOSE_TAB`。Android 仅调用 `/heartbeat/add`，与 Web 共用同一已验路由。
+- 签名与私有桶：封面签名 URL 有效期 `Expires` 与当前时间差 7200 秒、HTTPS；未签名 OSS 访问私有桶返回 403 `AccessDenied`；签名 URL 对桶内真实对象返回 200（用测试 TS 分片验证）。
+
+**仍存的环境限制（对应台账项保留待做，不计入已交付）**：当前 SCF 使用 `video-2022-dev` 桶，历史媒体与封面对象位于生产数据桶，dev 桶中这些历史 key 返回 `NoSuchKey`（Java 签名 URL 同样 404），因此历史封面图片/原片真实字节展示与 Android 真机、全量多域影子对照仍待后续授权或桶归属确认；`ENABLE_WATCH_LOG` 仅在探针期间开启，线上仍保持关闭（standalone Mongo 无多文档事务，飞书通知亦未启用）。
+
 ## 剩余 18 项
 
-M008、M011、M017、M029、M074、M082–M086、M088–M090、M102、M135–M138。其中切流与 Java 退役（M082–M086 的域名切换部分、M088–M090）需用户明确确认；付费平台实验/真实上传转码（M008、M017、M029、M074）需单独授权；M011/M084/M102/M135–M138 依赖测试库或各端真实环境。
+M008、M011、M017、M029、M074、M082–M086、M088–M090、M102、M135–M138。其中切流与 Java 退役（M082–M086 的域名切换部分、M088–M090）需用户明确确认；付费平台实验/真实上传转码（M008、M017、M029、M074）需单独授权；M011/M084/M102/M135–M138 已有 Web/CLI 真实云网络探针证据（见上节），但历史媒体真实对象展示、Android 真机与全量多域影子对照仍依赖测试库/桶归属与各端真实环境。
