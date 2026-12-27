@@ -20,17 +20,22 @@ def _response(response):
 # Restore the Spring MVC parameter names the business routes bind; names that are already
 # lower case, or unknown, keep their exact spelling.
 _QUERY_NAMES = {
-    "clientid": "clientId", "coverid": "coverId", "enddate": "endDate", "fileid": "fileId",
-    "pagesize": "pageSize", "parentid": "parentId", "playbacknonce": "playbackNonce",
-    "playbacksign": "playbackSign", "playbacktime": "playbackTime", "sessionid": "sessionId",
-    "shortcode": "shortCode", "showvideolist": "showVideoList", "sortby": "sortBy",
-    "startdate": "startDate", "starttime": "startTime", "transcodeid": "transcodeId",
-    "videoid": "videoId", "videostatus": "videoStatus", "versioncode": "versionCode",
+    name.lower(): name
+    for name in (
+        "billId", "channelUserId", "clientId", "commentId", "coverId", "endDate", "endTime",
+        "exceptionLogId", "fileId", "fileType", "getMyPlaylistByPage", "getPlayItemListDetail",
+        "getPlaylistById", "getPlaylistByPage", "getPlaylistByVideoId", "pageSize", "parentId",
+        "playbackNonce", "playbackSign", "playbackTime", "playlistId", "sessionId", "shortCode",
+        "showVideoList", "sortBy", "startDate", "startTime", "tsIndex", "transcodeId", "userId",
+        "versionCode", "videoId", "videoStatus", "watchId",
+    )
 }
 
 
 def _parameter_name(key):
-    return _QUERY_NAMES.get(key.lower(), key)
+    # Spring MVC falls back to the bracketed name ("videoId[]") when the plain name is absent.
+    base, suffix = (key[:-2], "[]") if key.endswith("[]") else (key, "")
+    return _QUERY_NAMES.get(base.lower(), base) + suffix
 
 
 def _parameters(event):
