@@ -1,5 +1,10 @@
 # 变更日志
 
+## fix: 移除 OSS 生命周期过期规则，修复历史媒体 `NoSuchKey`（2026-12-27）
+- 根因：`video-2022-dev` 生命周期规则含 37 天 `Expiration`（`video-2022-prod` 含 135 天），两桶未开启版本控制，历史原片/转码/封面对象已被 OSS 删除；线上 Java 与 SCF 均指向 `video-2022-dev`，`NoSuchKey` 不是迁移配置问题。
+- 修复：从两桶生命周期规则移除 `Expiration`（保留 IA 转储与 `AbortMultipartUpload`），GET 回读确认；历史已删对象不可恢复，未擅自清理公开列表旧记录。
+- 复验：用桶内仍存在的真实视频 `v_3068438100001168`（`watchId=2Y9X0N`，2 档转码、474 个 tsFile、真实封面）在独立测试库上经真实 SCF 跑通 getWatchInfo、封面签名 200、主/子清单、`/file/access` 302 → OSS 签名 200 与 Chrome/video.js 真播放（`readyState=4`、`currentTime=10.74s`、`error=null`），未上传临时分片；探针后环境恢复 19 键一致、只读预览开启、CLS 空，测试库/用户与本地凭据已删除。详见[验收记录](requirements/2026-10-14-serverless-backend/deployment/tencent-scf-2026-12-26.md)。
+
 ## fix: SCF 全量 query 参数还原、Java 旧 Long 兼容与 Web/CLI 真实云网络验收（2026-12-27）
 - PR #324（版本 18）：按后端全部驼峰 query 参数生成 SCF 函数 URL 小写键还原表（补齐 `watchId` 等 15 项与 `[]` 后缀回退），新增源码覆盖测试；新增可选只读 `ENABLE_VIDEO_DETAIL`，仅装配 `/video/getVideoDetail` 供 Web 观看页使用，不放开管理/删除写路由。
 - PR #325（版本 20）：`_long()` 兼容 Mongo 中 Java 旧 Long `{high, low, unsigned}` 文档，避免公开列表因历史 `duration`/`watchCount` 格式整页 `code:1`；严格校验键集合与类型，其他未验证 BSON 仍显式拒绝。

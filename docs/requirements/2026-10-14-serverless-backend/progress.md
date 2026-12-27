@@ -1,5 +1,12 @@
 # 接续记录
 
+## 2026-12-27 修复 OSS 生命周期导致的 NoSuchKey 并用真实存量媒体复验
+
+- 根因：`video-2022-dev` 生命周期规则 `817e4a12…` 含 37 天 `Expiration`，`video-2022-prod` 规则 `b9498f79…` 含 135 天 `Expiration`，两桶均未开启版本控制；历史原片/转码/封面对象已被 OSS 删除，Java 与 SCF 指向同一 dev 桶，`NoSuchKey` 不是迁移配置错误。修复前 dev 桶仅剩 936 个对象（2026-11-21/12-06/12-15 三批，均在 `videos/u_2666589900001710/`），prod 桶为空。
+- 修复：从两桶生命周期规则移除 `Expiration`（保留 IA 转储与 `AbortMultipartUpload`），PUT 200、GET 回读无 `Expiration`；历史已删字节不可恢复，公开列表旧记录未擅自清理。
+- 复验：用桶内仍存在的真实视频 `v_3068438100001168`（`watchId=2Y9X0N`，2 档转码、474 个 tsFile、真实封面）在独立测试库 `video_2022_realprobe` 上经真实 SCF 验证：getWatchInfo `code:0`、封面签名 200（141,395 B）、主/子清单 200、`/file/access` 302 → OSS 签名 GET 200（509,104 B），Chrome/video.js 真播放 `readyState=4, currentTime=10.74s, duration=1419.75s, error=null`；未上传任何临时 OSS 分片。探针后环境恢复 19 键一致、只读预览开启、CLS 空，测试库/用户与本地凭据已删除。
+- 台账仍为 109/127（85.8%），剩余 18 项；M011/M102/M135/M137 仍未升交付，缺口为 Android 真机与切流后最终验收。详见[验收记录](deployment/tencent-scf-2026-12-26.md)。
+
 ## 2026-12-26 晚 M004 收口（SCF 函数 URL 事件适配）
 
 - 真实函数 URL 事件实测：`queryString` 是 dict 且键全部小写（`fileId`→`fileid`），值已解码；`headers` 无 `Host`；无 `requestContext`（客户端 IP 取不到）；`headers` 含 `x-scf-remote-addr`/`x-scf-request-*`。
@@ -633,4 +640,4 @@ file/access 的重定向与可靠计费写入；OSS 权限和实际 FC/Mongo 网
 
 ## 2026-12-27 Web/CLI 真实云网络探针与兼容修复
 
-PR #324（版本 18）补全 SCF 函数 URL 小写 query 参数映射（含 `watchId` 等与 `[]` 后缀），新增可选只读 `ENABLE_VIDEO_DETAIL`；PR #325（版本 20）兼容 Mongo 中 Java 旧 Long `{high,low,unsigned}` 文档。独立测试库 `video_2022_webprobe` + 本机 Chrome 对真实 SCF 跑通首页、观看页、HLS 主/子清单与 `/file/access` 302 签名跳转、临时测试分片真播放、两路心跳、播放会话 start/heartbeat/exit（含 sendBeacon）、观看历史与 CLI watch 命令；探针结束恢复只读预览 19 键并清理测试库/用户/OSS 分片/凭据。台账仍为 109/127、剩余 18 项；历史媒体在 dev 桶缺对象与 Android 真机实测仍待后续。
+PR #324（版本 18）补全 SCF 函数 URL 小写 query 参数映射（含 `watchId` 等与 `[]` 后缀），新增可选只读 `ENABLE_VIDEO_DETAIL`；PR #325（版本 20）兼容 Mongo 中 Java 旧 Long `{high,low,unsigned}` 文档。独立测试库 `video_2022_webprobe` + 本机 Chrome 对真实 SCF 跑通首页、观看页、HLS 主/子清单与 `/file/access` 302 签名跳转、临时测试分片真播放、两路心跳、播放会话 start/heartbeat/exit（含 sendBeacon）、观看历史与 CLI watch 命令；探针结束恢复只读预览 19 键并清理测试库/用户/OSS 分片/凭据。台账仍为 109/127、剩余 18 项；后续已修复 dev/prod 桶生命周期 `Expiration` 并用真实存量媒体复验，见上一节；Android 真机实测仍待后续。
