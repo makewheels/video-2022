@@ -45,6 +45,17 @@ def _bucket(config):
     return oss2.Bucket(auth, config["OSS_ENDPOINT"], config["OSS_BUCKET"])
 
 
+def _avatar_objects(environ):
+    role_arn = (environ.get("AVATAR_ROLE_ARN") or "").strip()
+    if not role_arn:
+        return None
+    from video_serverless.adapters.oss_avatars import OssAvatars
+
+    return OssAvatars(bucket=environ["OSS_BUCKET"], endpoint=environ["OSS_ENDPOINT"],
+                      access_key_id=environ["OSS_ACCESS_KEY_ID"],
+                      secret_key=environ["OSS_ACCESS_KEY_SECRET"], role_arn=role_arn)
+
+
 class SignedUrls:
     def __init__(self, bucket):
         self.bucket = bucket
@@ -256,6 +267,7 @@ def _build_runtime(environ, *, on_ready, paid_task_lookup=None, atomic_watch=Fal
 
     db = MongoPublicVideoProbe(environ["MONGODB_URI"], environ["MONGODB_DATABASE"]).database
     bucket = _bucket(environ)
+    avatar_objects = _avatar_objects(environ)
     base = environ["PUBLIC_BASE_URL"].rstrip("/")
     playback_secret, internal_base = _playback_env(environ)
     file_redirects = None
@@ -310,6 +322,7 @@ def _build_runtime(environ, *, on_ready, paid_task_lookup=None, atomic_watch=Fal
     notifier = configured_notifier(environ, base) if watch_enabled and notify_enabled else None
     app = build_backend_application(db, SignedUrls(bucket), profile="prod", local_clock=local_clock,
                                     display_timezone=zone, worker=worker, datacenter=datacenter,
+                                    avatar_objects=avatar_objects,
                                     ip_locations=ReadOnlyLocations(db) if watch_enabled else None,
                                     watch_notify=notifier, fc_watch=watch_enabled, atomic_watch=atomic_watch,
                                     playback_signature_secret=playback_secret or None,
