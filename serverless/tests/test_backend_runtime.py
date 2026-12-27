@@ -49,17 +49,6 @@ def test_missing_configuration(config):
         backend_runtime.build_from_env(config)
 
 
-def test_video_detail_flag_is_opt_in_and_read_only(runtime, config):
-    from video_serverless.video_admin_application import DETAIL, INFO, RAW_DOWNLOAD, SETTINGS, DELETE
-
-    assert DETAIL not in runtime.application.routing.methods
-    config["ENABLE_VIDEO_DETAIL"] = "true"
-    enabled = backend_runtime.build_from_env(config).application
-    assert enabled.routing.methods.get(DETAIL) == "GET"
-    assert enabled.routing.protected.isdisjoint({DETAIL, INFO, SETTINGS, DELETE, RAW_DOWNLOAD})
-    assert not enabled.routing.methods.keys() & {INFO, SETTINGS, DELETE, RAW_DOWNLOAD}
-
-
 def test_routes_and_domain_wiring(runtime, config):
     app = runtime.application
     assert app.routing.methods[RAW_COMPLETION_PATH] == "GET"

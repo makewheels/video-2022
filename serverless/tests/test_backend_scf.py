@@ -4,12 +4,15 @@ import base64
 import glob
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+import video_serverless.backend_runtime as backend_runtime
 import video_serverless.backend_scf as scf
 from video_serverless.http import Response
 from video_serverless.request_cycle import CycleResult
+from video_serverless.video_admin_application import DELETE, DETAIL, INFO, RAW_DOWNLOAD, SETTINGS
 
 
 class StubApplication:
@@ -157,6 +160,25 @@ def test_scf_query_name_map_covers_all_camel_case_route_parameters():
     camel = {name for name in names if any(char.isupper() for char in name)}
     missing = {name for name in camel if name.removesuffix("[]").lower() not in scf._QUERY_NAMES}
     assert missing == set()
+
+
+def test_video_detail_flag_is_opt_in_and_read_only(monkeypatch):
+    monkeypatch.setattr(backend_runtime, "_bucket", lambda env: object())
+    db = SimpleNamespace(with_options=lambda **options: object())
+    monkeypatch.setattr(backend_runtime.MongoPublicVideoProbe, "database", lambda self: db)
+    config = dict(BACKEND_READ_ONLY_PREVIEW="false", MONGODB_URI="mongodb://localhost", MONGODB_DATABASE="fixture",
+                  OSS_BUCKET="fixture", OSS_ENDPOINT="https://objects.invalid", OSS_ACCESS_KEY_ID="fixture",
+                  OSS_ACCESS_KEY_SECRET="fixture", CALLBACK_SECRET="fixture",
+                  PUBLIC_BASE_URL="https://backend.invalid", COVER_ACCESS_BASE_URL="https://covers.invalid",
+                  TRANSCODE_CPU_URL="https://cpu.invalid", TRANSCODE_GPU_URL="https://gpu.invalid",
+                  TRANSCODE_INVOKE_SECRET="fixture")
+    default = backend_runtime.build_from_env(config).application
+    assert DETAIL not in default.routing.methods
+    config["ENABLE_VIDEO_DETAIL"] = "true"
+    enabled = backend_runtime.build_from_env(config).application
+    assert enabled.routing.methods.get(DETAIL) == "GET"
+    assert enabled.routing.protected.isdisjoint({DETAIL, INFO, SETTINGS, DELETE, RAW_DOWNLOAD})
+    assert not enabled.routing.methods.keys() & {INFO, SETTINGS, DELETE, RAW_DOWNLOAD}
 
 
 def test_scf_healthz_does_not_build_runtime(monkeypatch):
