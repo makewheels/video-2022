@@ -33,6 +33,17 @@ def _long(value):
         result = int(value)
     elif isinstance(value, str) and re.fullmatch(r"[+-]?[0-9]+", value):
         result = int(value)
+    elif isinstance(value, dict) and set(value) == {"high", "low", "unsigned"}:
+        # Legacy Java Long/BigInteger documents in existing MongoDB data.
+        high, low, unsigned = value["high"], value["low"], value["unsigned"]
+        if (not isinstance(high, int) or isinstance(high, bool)
+                or not isinstance(low, int) or isinstance(low, bool)
+                or not isinstance(unsigned, bool)
+                or not 0 <= high < 2**32 or not 0 <= low < 2**32):
+            raise UserMappingError("User counter conversion is not verified for this BSON type")
+        result = (high << 32) | low
+        if not unsigned and result >= 2**63:
+            result -= 2**64
     else:
         raise UserMappingError("User counter conversion is not verified for this BSON type")
     if not -(2**63) <= result < 2**63:
