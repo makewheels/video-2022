@@ -1,5 +1,11 @@
 # 接续记录
 
+## 2026-12-27 M008 头像真实 STS/OSS 闭环（SCF 版本 22）
+
+- 代码 PR #328（`f709c998`，版本 22，SHA256 `c84574a4…`）：`backend_runtime.py` 在 `AVATAR_ROLE_ARN` 非空时用现有 `OSS_*` 构造 `OssAvatars` 并装配三条头像旧路由；未配置时保持 404。函数环境新增非敏感键 `AVATAR_ROLE_ARN=acs:ram::1618784280874658:role/role-oss-video-2022`（共 20 键），只读预览保持开启。
+- 独立测试库 `video_2022_avatarprobe` + 真实 SCF HTTP：`createAvatarFile` → `getAvatarUploadCredentials`（真实 STS，3 小时凭证）→ 客户端直传 `video-2022-dev` → `avatarUploadFinish`（绑定 `avatarFileId`，file 文档不变、旧 `avatarUrl` 保留）→ `getMyProfile` 返回 24 小时签名头像 URL 且 GET 200 字节一致；失败路径缺对象/缺文件 code 31、错用户 code 33、坏 role code 34；删除对象后完成 code 31。测试对象、测试库/用户与本地凭据已清理；恢复后 `/healthz` 200、公开列表 `code:0`、POST 与头像路由预览 403、CLS 空。
+- 台账：M008 升为已交付；**110/127（86.6%），剩余 17 项**（M011、M017、M029、M074、M082–M086、M088–M090、M102、M135–M138）。
+
 ## 2026-12-27 修复 OSS 生命周期导致的 NoSuchKey 并用真实存量媒体复验
 
 - 根因：`video-2022-dev` 生命周期规则 `817e4a12…` 含 37 天 `Expiration`，`video-2022-prod` 规则 `b9498f79…` 含 135 天 `Expiration`，两桶均未开启版本控制；历史原片/转码/封面对象已被 OSS 删除，Java 与 SCF 指向同一 dev 桶，`NoSuchKey` 不是迁移配置错误。修复前 dev 桶仅剩 936 个对象（2026-11-21/12-06/12-15 三批，均在 `videos/u_2666589900001710/`），prod 桶为空。

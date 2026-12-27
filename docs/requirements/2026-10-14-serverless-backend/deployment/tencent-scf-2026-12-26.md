@@ -31,11 +31,12 @@
 | 17:36 | CI 工作流 `deploy-scf.yml`（run `51929041296`）部署合并 #321 后的 master `742ae093`（queryString 兼容 + 预览门禁 URL 编码串解析） | `98739edf0a9d459bbd51d4bb68d23a3e572e6825d2bb1a8b36091132deec0632` | 快照 12、发布 13 |
 | 17:52 | CI 工作流 `deploy-scf.yml`（run `51930708185`）部署合并 #322 后的 master `66693057`（SCF 函数 URL 小写 query 键还原、客户端地址回退） | `b8fbec47578d3aafa12f198f49b16dcf37e2173b6671787e1ea2668e74a39175` | 快照 14、发布 15 |
 | 2026-12-27 10:34 | run `52045025907` 部署合并 #324 后的 master `ce285447`（补全全部驼峰 query 参数映射与 `[]` 回退；可选只读 `ENABLE_VIDEO_DETAIL`） | `67f08e86326d2ed102bd5b2d6cd2eed010cdc064a27ac13a133952b1bb2576ee` | 快照 17、发布 18 |
-| 2026-12-27 10:49 | run `52046645459` 部署合并 #325 后的 master `45577ba3`（兼容 Mongo 中 Java 旧 Long `{high,low,unsigned}` 文档） | `2b15f870d48022c513a0126638cfe6413d90c105c90e13b31f176b59ad3da3c0` | 快照 19、发布 20（最终） |
+| 2026-12-27 10:49 | run `52046645459` 部署合并 #325 后的 master `45577ba3`（兼容 Mongo 中 Java 旧 Long `{high,low,unsigned}` 文档） | `2b15f870d48022c513a0126638cfe6413d90c105c90e13b31f176b59ad3da3c0` | 快照 19、发布 20 |
+| 2026-12-27 18:50 | run `52097339231` 部署合并 #328 后的 master `f709c998`（`AVATAR_ROLE_ARN` 装配头像 OSS/STS 路由） | `c84574a4705e71b020124187ba62495576595e7dcbaf873cf936e59ef32382e0` | 快照 21、发布 22（最终） |
 
 > run `52044684720` 曾在探针临时非预览环境尚未恢复时触发，部署后冒烟因公开列表返回 `code:1` 在 5 次尝试后失败，自动回退到版本 15；恢复只读预览 19 键后由 run `52045025907` 成功发布。该次失败未改动线上预览配置，CLS 始终为空。
 
-最终 `$LATEST` = `45577ba3` 产物（`2b15f870…`），版本 20 Active；只读预览开启，CLS 关闭。函数环境 19 个键：业务键 14 个 + `BACKEND_TIMEZONE` + 4 个预览键（`BACKEND_READ_ONLY_PREVIEW`、`V2_PREVIEW_MONGODB_URI`、`V2_PREVIEW_MONGODB_DATABASE`、`V2_PREVIEW_COVER_OSS_SIGNING`）；无部署凭据。
+最终 `$LATEST` = `f709c998` 产物（`c84574a4…`），版本 22 Active；只读预览开启，CLS 关闭。函数环境 20 个键：业务键 14 个 + `AVATAR_ROLE_ARN`（非敏感角色 ARN）+ `BACKEND_TIMEZONE` + 4 个预览键（`BACKEND_READ_ONLY_PREVIEW`、`V2_PREVIEW_MONGODB_URI`、`V2_PREVIEW_MONGODB_DATABASE`、`V2_PREVIEW_COVER_OSS_SIGNING`）；无部署凭据。
 
 ## 只读预览与最小权限
 
@@ -97,6 +98,17 @@
 - 经真实 SCF 实测：`/watchController/getWatchInfo?watchId=2Y9X0N` 返回 `code:0`；封面签名 URL GET 200（`image/jpeg`，141,395 B）；主清单 200（1,033 B，2 个清晰度）；1080p 子清单 200（89,588 B，237 个分片）；首个分片 `/file/access` 返回 302，`Location` 为 `video-2022-dev` OSS 签名 URL，跟随 GET 返回 200（509,104 B）。本机 Chrome/video.js 实际解码播放：`readyState=4`、`currentTime=10.74s`、`duration=1419.75s`、`paused=false`、`error=null`，无控制台错误。
 - 探针后已恢复只读预览：函数环境与备份 19 键逐键一致、`BACKEND_READ_ONLY_PREVIEW=true`、CLS 为空；`/healthz` 200、公开列表 `code:0`、POST 403；测试库 `video_2022_realprobe` 与用户 `video2022_realprobe` 已删除，本地测试 URI/密钥/临时脚本已清理。
 
-## 剩余 18 项
+## 2026-12-27 M008 头像真实 STS/OSS 闭环
 
-M008、M011、M017、M029、M074、M082–M086、M088–M090、M102、M135–M138。其中切流与 Java 退役（M082–M086 的域名切换部分、M088–M090）需用户明确确认；付费平台实验/真实上传转码（M008、M017、M029、M074）需单独授权；M011/M084/M102/M135–M138 已有 Web/CLI 真实云网络与真实存量媒体证据（见上两节），剩余缺口主要是 Android 真机实测与全量多域影子对照/切流后最终验收。
+- **代码与部署**：PR #328（`f709c998`，版本 22，SHA256 `c84574a4…`）在 `backend_runtime.py` 增加 `AVATAR_ROLE_ARN` 开关：非空时用现有 `OSS_BUCKET`/`OSS_ENDPOINT`/`OSS_ACCESS_KEY_ID`/`OSS_ACCESS_KEY_SECRET` 构造 `OssAvatars` 并传入 `build_backend_application`，装配 `/user/createAvatarFile`、`/user/getAvatarUploadCredentials`、`/user/avatarUploadFinish`；未配置时三条路由保持 404。函数环境新增非敏感键 `AVATAR_ROLE_ARN=acs:ram::1618784280874658:role/role-oss-video-2022`（共 20 键，只读预览保持开启）。
+- **真实 SCF HTTP + 独立测试库 `video_2022_avatarprobe`**（用户 `u_avatar_probe`，真实 `video-2022-dev` 桶与 `role-oss-video-2022`）：
+  - `GET /user/createAvatarFile`（`token` 头）→ `code:0`，`fileId=f_...`，`key=avatar/u_avatar_probe/<fileId>`，`file` 文档为 `fileType=AVATAR`、`uploaderId`、`fileStatus=CREATED`、`provider=ALIYUN_OSS`、`deleted=false`、`hasLink=false`。
+  - `GET /user/getAvatarUploadCredentials?fileId=...` → `code:0`，返回 `bucket=video-2022-dev`、`endpoint=oss-cn-beijing.aliyuncs.com`、临时 STS `accessKeyId/secretKey/sessionToken/expiration`（约 3 小时）与 `fileId`；用临时凭证客户端直传 35 B 测试对象成功。
+  - `GET /user/avatarUploadFinish?fileId=...` → `code:0`，用户 `avatarFileId` 绑定该文件，`file` 文档逐字段不变、旧 `avatarUrl` 保留；`GET /user/getMyProfile` 返回 `video-2022-dev` HTTPS 签名头像 URL（`Expires` 差约 86400 秒），GET 200 且字节一致。
+  - 失败路径：未上传对象完成 `code:31`、缺失 fileId `code:31`、另一用户取凭证 `code:33`、坏 role 取凭证 `code:34`；删除对象后完成 `code:31`。
+  - 测试对象（`avatar/u_avatar_probe/` 前缀）与测试库/用户已删除，本地 RSA/URI/临时脚本已清理；SCF 环境恢复 20 键、只读预览开启、CLS 空，`/healthz` 200、公开列表 `code:0`、POST 与头像路由预览 403。
+- **台账**：M008 由待做升为已交付；**110/127（86.6%），剩余 17 项**。
+
+## 剩余 17 项
+
+M011、M017、M029、M074、M082–M086、M088–M090、M102、M135–M138。其中切流与 Java 退役（M082–M086 的域名切换部分、M088–M090）需用户明确确认；付费平台实验/真实上传转码（M017、M029、M074）需单独授权；M011/M084/M102/M135–M138 已有 Web/CLI 真实云网络与真实存量媒体证据（见上节），剩余缺口主要是 Android 真机实测与全量多域影子对照/切流后最终验收。
