@@ -279,6 +279,19 @@ def test_provider_error_is_propagated_and_initialization_is_lazy():
         users.by_token("fixture-token")
 
 
+@pytest.mark.parametrize("document,expected", [
+    ({"high": 0, "low": 4102688, "unsigned": False}, 4102688),
+    ({"high": 0, "low": 120154, "unsigned": True}, 120154),
+    ({"high": 4294967295, "low": 4294967295, "unsigned": False}, -1),
+])
+def test_legacy_java_long_documents_are_converted_without_loss(database, document, expected):
+    base = golden_document()
+    base["videoCount"] = document
+    database.user.insert_one(base)
+    user = MongoUserReads(lambda: database).find_by_token(base["token"])
+    assert user.video_count == expected
+
+
 def test_unverified_bson_is_an_explicit_mapping_error_without_value_disclosure(database):
     database.user.insert_one({"_id": "fixture-unverified", "token": "fixture-token",
                               "subscriberCount": {"fixture-private-value": "do-not-log"}})
