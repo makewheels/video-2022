@@ -11,6 +11,10 @@ from test_watch_info import Urls
 
 from video_serverless.adapters.user_asgi import create_user_asgi
 from video_serverless.backend_bootstrap import build_backend_application
+from video_serverless.http import Response
+from video_serverless.ports.request_identity import RequestMetadata
+from video_serverless.request_cycle import CycleResult
+from video_serverless.routing_application import RoutingApplication
 
 CASES = json.loads((ROOT / "contracts/cors-options/cases.json").read_text(encoding="utf-8"))
 
@@ -71,6 +75,33 @@ def test_same_origin_client_has_no_added_cross_origin_headers(composed):
     database, application, client = composed
     response = client.get("/client/requestClientId", headers={"Origin": "http://testserver"})
     assert response.json()["code"] == 0 and "access-control-allow-origin" not in response.headers
+
+
+@pytest.mark.parametrize("path", [
+    "/watchController/getMultivariantPlaylist.m3u8",
+    "/watchController/getM3u8Content.m3u8",
+    "/file/access",
+])
+def test_cross_origin_playback_reads_receive_cors_headers(path):
+    routing = RoutingApplication({}, frozenset(), None)
+    request = RequestMetadata(
+        "GET", path, "https://serverless.oneclick.video" + path, "",
+        (("Origin", "https://web.example"),), (), None,
+    )
+    result = routing.client_cors(request, CycleResult(Response.text("ok"), "saved"))
+    assert result.response.headers["Access-Control-Allow-Origin"] == "*"
+    assert result.response.headers["Vary"] == "Origin, Access-Control-Request-Method, Access-Control-Request-Headers"
+
+
+def test_same_origin_playback_reads_do_not_receive_cors_headers():
+    routing = RoutingApplication({}, frozenset(), None)
+    request = RequestMetadata(
+        "GET", "/watchController/getMultivariantPlaylist.m3u8",
+        "https://serverless.oneclick.video/watchController/getMultivariantPlaylist.m3u8", "",
+        (("Origin", "https://serverless.oneclick.video"),), (), None,
+    )
+    result = routing.client_cors(request, CycleResult(Response.text("ok"), "saved"))
+    assert "Access-Control-Allow-Origin" not in result.response.headers
 
 
 def test_head_uses_get_handler_and_journals_head_without_error(composed):

@@ -9,6 +9,11 @@ from video_serverless.request_cycle import CycleResult, RequestCycle
 
 _ALL = "GET, HEAD, POST, PUT, DELETE, OPTIONS, TRACE, PATCH"
 _VARY = "Origin, Access-Control-Request-Method, Access-Control-Request-Headers"
+_CROSS_ORIGIN_READS = frozenset({
+    "/watchController/getMultivariantPlaylist.m3u8",
+    "/watchController/getM3u8Content.m3u8",
+    "/file/access",
+})
 
 
 def _cross_origin(request):
@@ -42,6 +47,13 @@ class RoutingApplication:
                     names = metadata.first_header("Access-Control-Request-Headers")
                     if names:
                         headers["Access-Control-Allow-Headers"] = names
+                elif metadata.path in _CROSS_ORIGIN_READS and wanted in {"GET", "HEAD"}:
+                    headers.update({"Vary": _VARY, "Access-Control-Allow-Origin": "*",
+                                    "Access-Control-Allow-Methods": "GET, HEAD",
+                                    "Access-Control-Max-Age": "1800"})
+                    names = metadata.first_header("Access-Control-Request-Headers")
+                    if names:
+                        headers["Access-Control-Allow-Headers"] = names
             else:
                 method = self.methods[metadata.path]
                 allowed = "GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS" if method is None else (
@@ -57,8 +69,8 @@ class RoutingApplication:
         return result
 
     def client_cors(self, request: RequestMetadata, result: CycleResult) -> CycleResult:
-        if (request.path == "/client/requestClientId" and request.method in {"GET", "HEAD"}
-                and _cross_origin(request)):
+        if (request.method in {"GET", "HEAD"} and _cross_origin(request)
+                and request.path in {"/client/requestClientId", *_CROSS_ORIGIN_READS}):
             response = result.response
             return CycleResult(Response(response.status, response.body,
                                         {**response.headers, "Vary": _VARY, "Access-Control-Allow-Origin": "*"}),
