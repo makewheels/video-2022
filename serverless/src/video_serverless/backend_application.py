@@ -119,7 +119,8 @@ class BackendApplication:
         if (self.cloud_callback is not None and self.cloud_callback.callbacks is None
                 and request.path in {RAW_COMPLETION_PATH, CALLBACK_PATH}):
             return CycleResult(Response(503, b"", {}), "not_started")
-        return with_rate_limit(request, lambda: self._dispatch(request, body), store=self.rate_limits)
+        result = with_rate_limit(request, lambda: self._dispatch(request, body), store=self.rate_limits)
+        return result if self.routing is None else self.routing.client_cors(request, result)
 
     def _dispatch(self, request: RequestMetadata, body: bytes) -> CycleResult:
         if self.oauth_exchange is not None and request.method == "POST" and request.path in OAUTH_EXCHANGE_PATHS:
@@ -184,5 +185,4 @@ class BackendApplication:
             return self.public_videos.dispatch(request, body)
         if request.path in {"/search", "/category/list"}:
             return self.search.dispatch(request, body)
-        result = self.users.dispatch(request, body)
-        return result if self.routing is None else self.routing.client_cors(request, result)
+        return self.users.dispatch(request, body)
