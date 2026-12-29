@@ -25,7 +25,7 @@ CONTRACTS = ROOT / "serverless/contracts"
 
 def routes():
     for section in INVENTORY.read_text(encoding="utf-8").split("\n## ")[1:]:
-        module = re.search(r"\[server/(\w+)/", section)[1]
+        module = re.search(r"\[archive/java/(\w+)/", section)[1]
         for method, path in re.findall(r"^\| ([A-Z]+)[^|]*\| `([^`]+)`", section, re.M):
             yield module, method, path
 
@@ -88,18 +88,18 @@ def test_inventory_matches_contracts_by_module():
 
 
 def test_inventory_controller_sources():
-    declared = set(re.findall(r"\[(server/[^\]]+Controller\.java)\]", INVENTORY.read_text(encoding="utf-8")))
+    declared = set(re.findall(r"\[(archive/java/[^\]]+Controller\.java)\]", INVENTORY.read_text(encoding="utf-8")))
     current = {path.relative_to(ROOT).as_posix() for module in ("video", "youtube")
-               for path in (ROOT / "server" / module / "src/main/java").rglob("*Controller.java")}
+               for path in (ROOT / "archive/java" / module / "src/main/java").rglob("*Controller.java")}
     assert declared - current == {
-        "server/video/src/main/java/com/github/makewheels/video2022/oss/osslog/OssLogController.java",
+        "archive/java/video/src/main/java/com/github/makewheels/video2022/oss/osslog/OssLogController.java",
     }
     assert current <= declared
 
 
 def test_assembled_methods_and_token_interceptor(backend):
     assert {(method or "ANY", path) for path, method in backend.routing.methods.items()} == STATIC | BILLS
-    java = ROOT / "server/video/src/main/java/com/github/makewheels/video2022/springboot/interceptor"
+    java = ROOT / "archive/java/video/src/main/java/com/github/makewheels/video2022/springboot/interceptor"
     source = (java / "InterceptorConfiguration.java").read_text(encoding="utf-8")
     check = source.split("registry.addInterceptor(getCheckTokenInterceptor())")[1].split(";")[0]
     paths = set(re.findall(r'\.addPathPatterns\("([^"]+)"\)', check))

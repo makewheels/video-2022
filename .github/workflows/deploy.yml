@@ -48,7 +48,7 @@ jobs:
           cache: maven
 
       - name: 后端测试
-        working-directory: server
+        working-directory: archive/java
         run: >-
           mvn test -pl video -Pspringboot
           --batch-mode --no-transfer-progress

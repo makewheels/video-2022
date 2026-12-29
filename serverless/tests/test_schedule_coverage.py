@@ -12,7 +12,7 @@ from video_serverless import backend_fc
 from video_serverless.adapters.mongo_rate_limit import MongoRateLimitStore
 
 ROOT = Path(__file__).resolve().parents[2]
-JAVA = ROOT / "server/video/src/main/java/com/github/makewheels/video2022"
+JAVA = ROOT / "archive/java/video/src/main/java/com/github/makewheels/video2022"
 AUDIT = ROOT / "docs/requirements/2026-10-14-serverless-backend/overview/audit.md"
 
 # Keep the historical inventory separate from what is still scheduled in Java.

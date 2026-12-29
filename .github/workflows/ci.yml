@@ -160,7 +160,7 @@ jobs:
           cache: maven
 
       - name: Run Checkstyle
-        working-directory: server
+        working-directory: archive/java
         run: mvn -q checkstyle:check --batch-mode --no-transfer-progress
 
       - name: Set up pnpm
@@ -209,7 +209,7 @@ jobs:
           cache: maven
 
       - name: Run backend tests
-        working-directory: server
+        working-directory: archive/java
         run: >-
           mvn test -pl video -Pspringboot
           --batch-mode --no-transfer-progress
@@ -273,7 +273,7 @@ jobs:
         run: pnpm install --frozen-lockfile && pnpm run build
 
       - name: Build backend
-        working-directory: server
+        working-directory: archive/java
         run: >-
           mvn clean package -pl video -Pspringboot
           -Dmaven.test.skip=true
@@ -283,14 +283,14 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: backend-jar
-          path: server/video/target/video-0.0.1-SNAPSHOT.jar
+          path: archive/java/video/target/video-0.0.1-SNAPSHOT.jar
           retention-days: 1
 
       - name: Upload frontend build
         uses: actions/upload-artifact@v6
         with:
           name: frontend-build
-          path: server/video/src/main/resources/static
+          path: archive/java/video/src/main/resources/static
           retention-days: 1
 
   api-e2e-tests:
@@ -338,10 +338,10 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: backend-jar
-          path: server/video/target
+          path: archive/java/video/target
 
       - name: Start backend
-        working-directory: server/video/target
+        working-directory: archive/java/video/target
         run: |
           java -jar video-0.0.1-SNAPSHOT.jar &
           for i in $(seq 1 60); do
@@ -404,16 +404,16 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: backend-jar
-          path: server/video/target
+          path: archive/java/video/target
 
       - name: Download frontend build
         uses: actions/download-artifact@v7
         with:
           name: frontend-build
-          path: server/video/src/main/resources/static
+          path: archive/java/video/src/main/resources/static
 
       - name: Start backend
-        working-directory: server/video/target
+        working-directory: archive/java/video/target
         run: |
           java -jar video-0.0.1-SNAPSHOT.jar &
           for i in $(seq 1 60); do
