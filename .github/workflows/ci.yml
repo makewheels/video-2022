@@ -33,7 +33,11 @@ jobs:
         run: uv run --no-project --python 3.12.12 python -B serverless/release/check_reproducible.py
 
   serverless-prototype-tests:
-    name: Serverless API 原型测试
+    name: Serverless API / Python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.12.12', '3.13.11', '3.15.3']
     runs-on: ubuntu-latest
     services:
       mongodb:
@@ -49,7 +53,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v8.2.0
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python }}
           enable-cache: false
       - name: Test isolated Python API adapters
         shell: bash
@@ -64,8 +68,8 @@ jobs:
           export UV_PROJECT_ENVIRONMENT="$task_dir/venv"
           export UV_CACHE_DIR="$task_dir/cache"
           export PYTHONDONTWRITEBYTECODE=1
-          uv run --locked --project serverless --extra web --group deployment ruff check serverless --no-cache
-          uv run --locked --project serverless --extra web --group deployment pytest serverless/tests -p no:cacheprovider -q
+          uv run --locked --project serverless --python "${{ matrix.python }}" --extra web --group deployment ruff check serverless --no-cache
+          uv run --locked --project serverless --python "${{ matrix.python }}" --extra web --group deployment pytest serverless/tests -p no:cacheprovider -q
 
   transcode-worker-tests:
     name: 转码 Worker 原型测试

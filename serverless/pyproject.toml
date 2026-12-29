@@ -1,7 +1,7 @@
 [project]
 name = "video-serverless"
 version = "0.1.0"
-description = "Isolated FC API prototype for video-2022; not production"
+description = "Video 2022 Python backend for Tencent SCF and compatibility testing"
 requires-python = ">=3.12"
 dependencies = [
     "pymongo>=4.11,<5",
