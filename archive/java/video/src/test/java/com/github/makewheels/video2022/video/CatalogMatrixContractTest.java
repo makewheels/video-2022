@@ -296,7 +296,7 @@ class CatalogMatrixContractTest extends BaseIntegrationTest {
             Files.createDirectories(directory);
             Files.writeString(directory.resolve("catalog.json"), text, StandardCharsets.UTF_8);
         } else {
-            Path fixed = Path.of("..", "..", "serverless", "contracts", "catalog-matrix", "catalog.json");
+            Path fixed = Path.of("..", "..", "..", "serverless", "contracts", "catalog-matrix", "catalog.json");
             JSONArray expected = JSON.parseArray(Files.readString(fixed, StandardCharsets.UTF_8));
             JSONArray actual = JSON.parseArray(text);
             assertEquals(expected.size(), actual.size());

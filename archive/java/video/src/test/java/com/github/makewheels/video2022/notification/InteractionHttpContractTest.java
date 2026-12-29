@@ -223,7 +223,7 @@ class InteractionHttpContractTest extends BaseIntegrationTest {
             Files.writeString(Path.of(output, name + ".json"), serialized);
         } else {
             assertEquals(JSON.parseArray(Files.readString(
-                    Path.of("..", "..", "serverless", "contracts", "interactions", name + ".json"))),
+                    Path.of("..", "..", "..", "serverless", "contracts", "interactions", name + ".json"))),
                     JSON.parseArray(serialized));
         }
     }

@@ -230,7 +230,7 @@ abstract class CloudTaskContractSupport extends BaseIntegrationTest {
             Files.createDirectories(Path.of(output)); Files.writeString(Path.of(output, name + ".json"), text);
         } else {
             assertEquals(JSON.parseArray(Files.readString(Path.of(
-                    "..", "..", "serverless", "contracts", "cloud-task-protocol", name + ".json"))), JSON.parseArray(text));
+                    "..", "..", "..", "serverless", "contracts", "cloud-task-protocol", name + ".json"))), JSON.parseArray(text));
         }
     }
 }
