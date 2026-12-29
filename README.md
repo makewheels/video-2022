@@ -16,7 +16,7 @@
 uv run --isolated --locked --project serverless --extra web --group deployment python -B -m pytest -p no:cacheprovider -q serverless/tests/test_scf_playback.py
 ```
 
-[启动与测试](docs/development/README.md) · [发布与回滚](docs/deployment/README.md) · [迁移进度](docs/migration/README.md) · [文档地图](docs/README.md)
+[启动与测试](docs/development/README.md) · [发布与回滚](docs/operations/README.md) · [迁移进度](docs/plans/README.md) · [文档地图](docs/README.md)
 
 ## 目录
 
@@ -31,11 +31,11 @@ uv run --isolated --locked --project serverless --extra web --group deployment p
 
 ## API 接口文档
 
-[接口目录](docs/api/)记录兼容行为。[SCF 路由清单](docs/requirements/2026-10-14-serverless-backend/overview/routes.md)用于迁移比对。是否对外开放以具体函数装配及验收记录为准。
+[接口目录](docs/api/)记录兼容行为。[SCF 路由清单](docs/plans/serverless-backend/overview/routes.md)用于迁移比对。是否对外开放以具体函数装配及验收记录为准。
 
 ## 业务文档
 
-[架构和请求链路](docs/architecture/README.md) · [业务流程](docs/1-关键设计.md) · [贡献指南](CONTRIBUTING.md) · [变更记录](docs/CHANGELOG.md)
+[架构和请求链路](docs/architecture/README.md) · [业务流程](docs/architecture/关键设计.md) · [贡献指南](CONTRIBUTING.md) · [变更记录](docs/CHANGELOG.md)
 
 ## License
 

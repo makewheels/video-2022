@@ -1,34 +1,42 @@
 # 变更日志
 
+## 2026-12-29 · 文档重构、Python 3.13.11 统一与 Serverless 观看页入库（PR #331）
+
+- 文档重构：`docs/` 统一为 architecture、business、api、development、operations、plans、decisions、archive 八个英文目录与中文主题文件名；`docs/README.md` 为唯一文档地图；新增 `scripts/check_docs_links.py` 检查相对链接、大小写与锚点（含 3 项单测）并接入 CI 代码质量门禁。同步 `routes.md`、`audit.md` 等代码与测试引用的文档路径。
+- Python 3.13.11：`ai-agent`、`cli`、`test`、`serverless`、`transcode-worker` 的 `.python-version`、`requires-python`、`uv.lock`、CI/部署工作流、Dockerfile 与发布脚本统一对齐 3.13.11；SCF 构建目标改为 3.13.11。发布前校验函数 Runtime 与制品目标 Python 主版本一致，不一致直接拒绝。线上 SCF 函数仍为 Python3.12，需有权限账号升级运行时后再发布 3.13 制品（CI 子用户策略暂不含 `UpdateFunctionConfiguration`）。
+- Serverless 观看页入库：`video-2022-watch` 的入口与页面资产入库 `serverless/watch/`，新增 `watch` 可重现构建 flavor（入口 `watch.main`，配置仍来自 `WATCH_CFG`），CI 构建、校验与隔离冒烟覆盖。新建 SCF 函数辅助方法显式设置 `AutoCreateClsTopic="FALSE"`、`AutoDeployClsTopicIndex="FALSE"` 并置空 Cls 字段。
+- `deploy.yml` 的 `paths-ignore` 扩展：文档、根 Markdown、`llms.txt`、CLI、AI Agent、测试、媒体函数、脚本和其它工作流变更不再触发 Java 正式站部署；Dockerfile、`web/`、`archive/java/` 等变更仍触发。
+- 未开启腾讯云 CLS；Tablestore 未动；Java 保持在线。
+
 ## 2026-12-29 · 归档 Java 并整理后端开发入口
 
 - 两个 Java 模块移到 [archive/java](../archive/README.md)。调整 Docker、Vite、Maven 工作目录、CI 和契约样本路径。正式站运行方式不变。
 - Serverless 开发环境升级为 Python 3.15.3。CI 增加 3.12.12、3.13.11、3.15.3 的交叉验证。当前 SCF 发布包继续匹配线上 3.12。
-- 补充[文档地图](README.md)、[实际观看链路](architecture/README.md)、[迁移状态](migration/README.md)及[日志服务限制和回滚指引](deployment/README.md)。
+- 补充[文档地图](README.md)、[实际观看链路](architecture/README.md)、[迁移状态](plans/README.md)及[日志服务限制和回滚指引](operations/README.md)。
 
 ## feat: SCF 运行时装配头像 OSS/STS 路由并完成 M008 真实闭环（2026-12-27）
 - PR #328（`f709c998`，SCF 版本 22，SHA256 `c84574a4…`）：`AVATAR_ROLE_ARN` 非空时用现有 `OSS_*` 构造 `OssAvatars` 并装配三条头像旧路由，未配置时保持 404；函数环境新增非敏感键 `AVATAR_ROLE_ARN`（共 20 键）。
 - 真实 SCF HTTP + 独立测试库 `video_2022_avatarprobe` 完成创建文件 → 真实 STS 临时凭证（3 小时）→ 客户端直传 `video-2022-dev` → `avatarUploadFinish` 绑定 → `getMyProfile` 24 小时签名头像 GET 200；缺对象/缺文件 31、错用户 33、坏 role 34、删除后完成 31；测试对象/测试库/用户与本地凭据已清理，只读预览开启、CLS 空。
-- 台账 M008 升为已交付：110/127（86.6%），剩余 17 项。详见[验收记录](requirements/2026-10-14-serverless-backend/deployment/tencent-scf-2026-12-26.md)。
+- 台账 M008 升为已交付：110/127（86.6%），剩余 17 项。详见[验收记录](plans/serverless-backend/deployment/tencent-scf-2026-12-26.md)。
 
 ## fix: 移除 OSS 生命周期过期规则，修复历史媒体 `NoSuchKey`（2026-12-27）
 - 根因：`video-2022-dev` 生命周期规则含 37 天 `Expiration`（`video-2022-prod` 含 135 天），两桶未开启版本控制，历史原片/转码/封面对象已被 OSS 删除；线上 Java 与 SCF 均指向 `video-2022-dev`，`NoSuchKey` 不是迁移配置问题。
 - 修复：从两桶生命周期规则移除 `Expiration`（保留 IA 转储与 `AbortMultipartUpload`），GET 回读确认；历史已删对象不可恢复，未擅自清理公开列表旧记录。
-- 复验：用桶内仍存在的真实视频 `v_3068438100001168`（`watchId=2Y9X0N`，2 档转码、474 个 tsFile、真实封面）在独立测试库上经真实 SCF 跑通 getWatchInfo、封面签名 200、主/子清单、`/file/access` 302 → OSS 签名 200 与 Chrome/video.js 真播放（`readyState=4`、`currentTime=10.74s`、`error=null`），未上传临时分片；探针后环境恢复 19 键一致、只读预览开启、CLS 空，测试库/用户与本地凭据已删除。详见[验收记录](requirements/2026-10-14-serverless-backend/deployment/tencent-scf-2026-12-26.md)。
+- 复验：用桶内仍存在的真实视频 `v_3068438100001168`（`watchId=2Y9X0N`，2 档转码、474 个 tsFile、真实封面）在独立测试库上经真实 SCF 跑通 getWatchInfo、封面签名 200、主/子清单、`/file/access` 302 → OSS 签名 200 与 Chrome/video.js 真播放（`readyState=4`、`currentTime=10.74s`、`error=null`），未上传临时分片；探针后环境恢复 19 键一致、只读预览开启、CLS 空，测试库/用户与本地凭据已删除。详见[验收记录](plans/serverless-backend/deployment/tencent-scf-2026-12-26.md)。
 
 ## fix: SCF 全量 query 参数还原、Java 旧 Long 兼容与 Web/CLI 真实云网络验收（2026-12-27）
 - PR #324（版本 18）：按后端全部驼峰 query 参数生成 SCF 函数 URL 小写键还原表（补齐 `watchId` 等 15 项与 `[]` 后缀回退），新增源码覆盖测试；新增可选只读 `ENABLE_VIDEO_DETAIL`，仅装配 `/video/getVideoDetail` 供 Web 观看页使用，不放开管理/删除写路由。
 - PR #325（版本 20）：`_long()` 兼容 Mongo 中 Java 旧 Long `{high, low, unsigned}` 文档，避免公开列表因历史 `duration`/`watchCount` 格式整页 `code:1`；严格校验键集合与类型，其他未验证 BSON 仍显式拒绝。
-- 独立测试库 + 本机 Chrome 对真实 SCF 做 Web/CLI 端到端实测：首页、观看页、HLS 主/子清单与 `/file/access` 302 签名跳转、测试分片真播放、两路心跳、播放会话 start/heartbeat/exit（含 sendBeacon）、观看历史与 CLI watch 命令全部通过；签名 URL 有效期 7200 秒、私有桶未签名 403。探针后已恢复只读预览 19 键并清理测试库、用户、临时 OSS 分片与本地凭据；CLS 始终为空。详见[腾讯云 SCF 验收记录](requirements/2026-10-14-serverless-backend/deployment/tencent-scf-2026-12-26.md)。
+- 独立测试库 + 本机 Chrome 对真实 SCF 做 Web/CLI 端到端实测：首页、观看页、HLS 主/子清单与 `/file/access` 302 签名跳转、测试分片真播放、两路心跳、播放会话 start/heartbeat/exit（含 sendBeacon）、观看历史与 CLI watch 命令全部通过；签名 URL 有效期 7200 秒、私有桶未签名 403。探针后已恢复只读预览 19 键并清理测试库、用户、临时 OSS 分片与本地凭据；CLS 始终为空。详见[腾讯云 SCF 验收记录](plans/serverless-backend/deployment/tencent-scf-2026-12-26.md)。
 
 ## fix: 腾讯云 SCF 函数 URL 事件适配（2026-12-26）
 - 兼容函数 URL 的 `queryString` 字符串形式，并对真实网关事件中全部小写的 query 键还原为 Spring MVC 驼峰参数名（`fileid`→`fileId`、`videoid`→`videoId` 等 19 个），`/file/access`、播放列表等路由在真实 SCF 可用。
 - 真实函数 URL 事件不含 `requestContext`：客户端地址回退 `x-scf-remote-addr` → `x-forwarded-for`，`requestLog` 恢复记录真实 IP。
-- 独立测试库非预览探针验收 M004（base64 事件体、302 签名跳转、错误码 31/35、非 GET 绑定错误）；版本 15（`66693057`，SHA256 `b8fbec47…`）部署后恢复只读预览，全程 CLS 为空。详见[验收记录](requirements/2026-10-14-serverless-backend/deployment/tencent-scf-2026-12-26.md)。
+- 独立测试库非预览探针验收 M004（base64 事件体、302 签名跳转、错误码 31/35、非 GET 绑定错误）；版本 15（`66693057`，SHA256 `b8fbec47…`）部署后恢复只读预览，全程 CLS 为空。详见[验收记录](plans/serverless-backend/deployment/tencent-scf-2026-12-26.md)。
 
 ## feat: 腾讯云 SCF 发布/回退流水线与只读预览 OSS 封面签名（2026-12-26）
 - 新增纯标准库 TC3 SCF 客户端与 `tencent_scf_release.py`（部署远端 SHA 校验、冒烟失败自动回退、只读预览配置与失败环境恢复，全程校验 CLS 关闭且回执不含密钥）。
-- 新增手动触发的 `deploy-scf.yml` 并加入 Java `deploy.yml` 的 `paths-ignore`；只读预览新增可选 `V2_PREVIEW_COVER_OSS_SIGNING=true` 支持私有桶签名封面。详见 [需求](requirements/2026-12-26-tencent-scf-release/README.md)。
+- 新增手动触发的 `deploy-scf.yml` 并加入 Java `deploy.yml` 的 `paths-ignore`；只读预览新增可选 `V2_PREVIEW_COVER_OSS_SIGNING=true` 支持私有桶签名封面。详见 [需求](archive/requirements/2026-12-26-tencent-scf-release/README.md)。
 - 只读预览运行时的显示时区改为读取 `BACKEND_TIMEZONE`（默认仍为 Asia/Shanghai）；对齐线上 Java 容器 UTC 时间字符串，影子对照发现 8 小时偏差后修复。
 - Java `deploy.yml` 的 `paths-ignore` 增加 `docs/**`：仅文档/迁移台账变更的合并不再触发线上 Java 重建部署。
 - 修复 SCF `PublishVersion` 响应字段读取（`FunctionVersion`），发布回执正确记录不可变版本号。
@@ -37,7 +45,7 @@
 - 修复受限子账号初始化已存在的中转桶时 COS 返回 409 `BucketAlreadyExists` 导致大包发布失败的问题（同时容忍 `BucketAlreadyOwnedByYou`）。
 
 ## 观看事件通知（2026-12-16）
-- Java 观看日志支持按配置异步发送[飞书群卡片](requirements/2026-12-16-watch-notify/README.md)。
+- Java 观看日志支持按配置异步发送[飞书群卡片](archive/requirements/2026-12-16-watch-notify/README.md)。
 
 ## 手机网页横片全屏（2026-12-16）
 - 手机竖持播放横片时，点击全屏优先让播放器容器进入系统全屏并请求锁定横屏。视口仍为竖屏时，网页旋转画面和控件。安卓微信横片支持容器全屏，失败时回退网页全窗。
@@ -51,16 +59,16 @@
 
 ## feat: [M022] 未知受理的付费任务防重
 
-- 隔离后端可显式启用 CPU/GPU 提交防重。断连或超时后等待核对，远端确认不存在达到上限后进入死信。详见 [M022 实现与验收](requirements/2026-10-14-serverless-backend/tasks/paid-task-guard.md)。
+- 隔离后端可显式启用 CPU/GPU 提交防重。断连或超时后等待核对，远端确认不存在达到上限后进入死信。详见 [M022 实现与验收](plans/serverless-backend/tasks/paid-task-guard.md)。
 
 ## 播放页布局优化（2026-12-12）
 - 调整桌面和手机上的播放按钮、互动区、评论框及分享弹窗。播放页和推荐卡片在封面加载失败时显示备用背景。
 
 ## feat: [M061] 隔离 OSS 访问日志日期范围补采
-- 显式启用后按 UTC 日期范围同步补采，响应逐日给出完成和失败状态。复用 M060 检查点并记录强制重跑原因。[M061 实现与验收](requirements/2026-10-14-serverless-backend/tasks/m061-oss-access-backfill.md)
+- 显式启用后按 UTC 日期范围同步补采，响应逐日给出完成和失败状态。复用 M060 检查点并记录强制重跑原因。[M061 实现与验收](plans/serverless-backend/tasks/m061-oss-access-backfill.md)
 
 ## feat: [M060] OSS 访问日志分页采集与断点续跑
-- 隔离后端可显式启用 UTC 单日采集，逐页列举日志对象并保存对象进度。详见 [M060 实现与验收](requirements/2026-10-14-serverless-backend/tasks/m060-oss-access-batches.md)。
+- 隔离后端可显式启用 UTC 单日采集，逐页列举日志对象并保存对象进度。详见 [M060 实现与验收](plans/serverless-backend/tasks/m060-oss-access-batches.md)。
 
 ## fix: 拆分视频存储与函数部署的 dev/prod 身份（2026-12-06）
 - Lighthouse 后端和北京 CPU/GPU 转码函数使用 dev 视频桶凭据，FC 部署使用 prod 凭据。
@@ -91,7 +99,7 @@
 ## fix: [M010] 补列表搜索契约及旧BSON/参数兼容（2026-10-30）
 - 真实旧MVC固定144组公开列表/搜索/分类HTTP及完整BSON，覆盖字面正则、Unicode/NUL、可见性/分类、排序分页/溢出、类型/缺失/null；保留显式null、字段顺序和Double位型，不手写预期或抹平坏数据。
 - 修重复String参数逗号拼接、Spring字符串/Document/CSV tags与Long日期转换，明确null watch及非法空嵌套不再被真值判断当默认对象；极小Double/UTF16按实测兼容。只改本域私有适配/现有HTTP装配和可空tags类型，不改共享user mapper、公共数值格式器或业务规则。
-- 实际Python相关165passed/0skipped、真实JDK46组全一致；同一144组对基线原Python代码实际31失败，现版全通过。Java契约/清理保护、门禁及最终head CI见[验证记录](requirements/2026-10-14-serverless-backend/verification.md)；已有各域概要不冒充本次全跑。
+- 实际Python相关165passed/0skipped、真实JDK46组全一致；同一144组对基线原Python代码实际31失败，现版全通过。Java契约/清理保护、门禁及最终head CI见[验证记录](plans/serverless-backend/verification.md)；已有各域概要不冒充本次全跑。
 - #234已正常合并；固定90项现7交付、剩余83，不用样本/任务数重算25%粗估。无生产切流、真实云网络/签名验收、新字段/索引/依赖或收费资源，回退本PR代码/语料/文档不回写业务库。
 ## test: [M033] 固定旧云任务提交与回调契约（2026-10-30）
 - 真实旧Java新增3个JUnit方法，固定提交60/当前MVC回调69/legacy与MPS34组，共163组完整类型BSON和调用时快照；CPU/GPU仅真实回环HTTP，媒体登记/规划/外部SDK明确mock，不生产重放、不提前标M034–M038完成。
@@ -376,7 +384,7 @@
 
 - 上传/下载产物及缓存 Action 升级到声明 Node.js 24 的版本，覆盖 CI、部署和发布流程。
 - 拆分 Web/控制台页面状态与视图、聊天流解析和播放器快捷键处理，修复 Hook 依赖；保持接口、页面内容和业务流程。Web 与控制台 lint 0 警告，CI 使用 `--max-warnings 0` 防止回归。
-- 本地系统临时目录中实际通过前端 51 项测试、两端 TypeScript/Vite 构建；新增分块 UTF-8/SSE 和键盘回归，修正现有测试的异步等待。全流水线实际结果及其他日志警告见 [警告清单](reviews/2026-10-14-ci-warnings.md)。
+- 本地系统临时目录中实际通过前端 51 项测试、两端 TypeScript/Vite 构建；新增分块 UTF-8/SSE 和键盘回归，修正现有测试的异步等待。全流水线实际结果及其他日志警告见 [警告清单](archive/reviews/2026-10-14-ci-warnings.md)。
 
 ## fix: 升级 pnpm Action 的 Node.js 运行时（2026-10-14）
 
@@ -403,7 +411,7 @@
 ## docs: Python 后端 FC 迁移可行性与兼容审计（2026-10-14）
 
 - 按 Controller、业务调用、后台执行和定时入口盘点迁移边界，记录播放协议、财务幂等、可靠恢复、Mongo 网络、批处理和 YouTube 长任务门槛。
-- [需求文档](requirements/2026-10-14-serverless-backend/README.md) 明确迁移前后业务及用户用法必须一致；候选设计和阶段计划不代表实现或部署。
+- [需求文档](plans/serverless-backend/README.md) 明确迁移前后业务及用户用法必须一致；候选设计和阶段计划不代表实现或部署。
 - 本次只交付文档和静态检查；Python FC 性能、兼容、云端业务及费用尚未实际验证。
 
 ## docs: 需求目录统一使用年月日（2026-10-14）

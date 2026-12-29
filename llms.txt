@@ -15,8 +15,8 @@
 - **Web 前端**: React 19 + TypeScript + Vite
 - **Android**: Kotlin + Jetpack Compose + Hilt + Retrofit
 - **iOS**: Swift 6 + SwiftUI + URLSession
-- **CLI**: Python 3.12 + Click
-- **AI Agent**: Python + FastAPI，自然语言视频助手与版本化评测体系
+- **CLI**: Python 3.13.11 + Click
+- **AI Agent**: Python 3.13.11 + FastAPI，自然语言视频助手与版本化评测体系
 - **开发者控制台**: React + TypeScript（OAuth 应用管理、API 文档、统计）
 - **部署**: GitHub Actions CI/CD → 腾讯云服务器
 
@@ -109,7 +109,11 @@ cd test && pytest
 
 - [README.md](README.md) — 项目总览
 - [CONTRIBUTING.md](CONTRIBUTING.md) — 开发流程规范
-- [docs/业务/](docs/业务/) — 13 个业务模块设计文档
+- [docs/business/](docs/business/) — 13 个业务模块设计文档
 - [docs/api/](docs/api/) — 10 个 API 接口文档
-- [docs/测试/](docs/测试/) — 测试策略文档
+- [docs/development/testing/](docs/development/testing/) — 测试策略文档
+- [docs/plans/](docs/plans/) — 仍在推进的计划
+- [docs/operations/](docs/operations/) — 发布、回滚、配置与排障
+- [docs/decisions/](docs/decisions/) — 技术决策记录
+- [docs/archive/](docs/archive/) — 历史资料
 - [docs/CHANGELOG.md](docs/CHANGELOG.md) — 变更日志

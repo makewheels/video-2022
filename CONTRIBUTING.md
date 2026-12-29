@@ -8,21 +8,20 @@
 
 ### 1.0 新功能先写文档（必须）
 
-所有新功能在修改代码之前，必须先在 `docs/requirements/` 创建独立需求目录和设计/实施文档。没有文档，不开始实现。
+所有新功能在修改代码之前，必须先在 `docs/plans/` 创建计划文档；跨需求且随代码演进的当前设计放在 `docs/architecture/`。没有文档，不开始实现。
 
 文件命名：
 
-需求目录统一使用 `YYYY-MM-DD-<feature>`，日期为需求建档日；后续实施和验收不重命名目录。存量月级目录按首次引入 Git 的提交日期补齐日，不改写正文历史日期。
+计划文档使用中文文件名放在 `docs/plans/`；已完成的计划提炼结论后移入 `docs/archive/requirements/` 保留原目录与日期，不改写正文历史日期。
 
 ```text
-docs/requirements/YYYY-MM-DD-<feature>/README.md
-docs/requirements/YYYY-MM-DD-<feature>/requirements.md
-docs/requirements/YYYY-MM-DD-<feature>/plan.md
-docs/requirements/YYYY-MM-DD-<feature>/verification.md
-docs/design/<subsystem-or-capability>.md
+docs/plans/主题.md                      # 目标、范围、验收、实施与验证入口
+docs/plans/子目录/                      # 复杂计划的过程材料
+docs/architecture/主题.md               # 随代码持续演进的当前设计
+docs/decisions/NNNN-主题.md             # 有长期影响的技术选择
 ```
 
-一个需求可以跨多个 PR，但必须对应一个独立用户目标和一套验收标准。需求目录保存目标、实施和验收；`docs/design/` 保存跨需求、随代码持续演进的当前设计。历史需求中已经合并的 `design-and-plan.md` 不强制搬迁，新功能不再把 living design 和一次性计划合并。文档至少包含：
+一个计划可以跨多个 PR，但必须对应一个独立用户目标和一套验收标准。计划保存目标、实施和验收；`docs/architecture/` 保存跨需求、随代码持续演进的当前设计。历史需求中已经合并的 `design-and-plan.md` 不强制搬迁，新功能不再把 living design 和一次性计划合并。文档至少包含：
 
 - 背景、目标和非目标；
 - 当前状态和证据来源；
@@ -32,7 +31,7 @@ docs/design/<subsystem-or-capability>.md
 - 测试策略、验收标准和回滚/风险说明；
 - 状态标记：草案、准备执行、执行中或已完成。
 
-实施 PR 必须链接对应需求目录和受影响的当前设计。实现过程中设计发生变化时，先更新 `docs/design/`，再继续修改代码。完成后把真实验证结果写入 `verification.md`，并在 `docs/CHANGELOG.md` 只记录交付时间线。Bug 修复可以不单独创建设计文档，但仍需更新相关业务、API、测试文档和 CHANGELOG。
+实施 PR 必须链接对应计划文档和受影响的当前设计。实现过程中设计发生变化时，先更新 `docs/architecture/`，再继续修改代码。完成后把真实验证结果写入计划或验收记录，并在 `docs/CHANGELOG.md` 只记录交付时间线。Bug 修复可以不单独创建设计文档，但仍需更新相关业务、API、测试文档和 CHANGELOG。
 
 ### 1.1 阅读相关文档（必须）
 
@@ -41,9 +40,9 @@ docs/design/<subsystem-or-capability>.md
 | 文档 | 路径 | 说明 |
 |------|------|------|
 | 项目 README | `README.md` | 架构总览、技术栈、构建方式 |
-| 业务文档 | `docs/业务/*.md` | 13 个业务模块详细设计 |
+| 业务文档 | `docs/business/*.md` | 13 个业务模块详细设计 |
 | API 文档 | `docs/api/*.md` | 10 个接口规范 |
-| 测试文档 | `docs/测试/*.md` | 测试策略和用例说明 |
+| 测试文档 | `docs/development/testing/*.md` | 测试策略和用例说明 |
 | 变更日志 | `docs/CHANGELOG.md` | 已有功能和历史变更 |
 
 **为什么必须先读文档？**
@@ -90,7 +89,7 @@ improve-xxx     # 优化改进
 1. 基于最新 `master` 创建分支
 2. 开发 + 本地测试通过
 3. 推送分支到 GitHub
-4. 创建 PR → CI 自动运行
+4. 创建 PR → CI 自动运行（master 受保护，直接推送会被拒绝）
 5. CI 全部通过后合并
 6. 合并到 master 后自动部署到服务器
 
@@ -239,7 +238,7 @@ public class XxxRequest {
 
 ### 6.1 发布路径
 
-见[发布与回滚](docs/deployment/README.md)。主站工作流按 master 和 paths-ignore 判断，根文档、归档工程、前端和 CI 等变更均可能触发正式部署。SCF 使用单独手动工作流。
+见[发布与回滚](docs/operations/README.md)。主站工作流按 master 和 paths-ignore 判断，根文档、归档工程、前端和 CI 等变更均可能触发正式部署。SCF 使用单独手动工作流。
 
 ### 6.2 需要评估的变更
 
@@ -276,11 +275,11 @@ push to master → CI 测试 → 构建 Docker 镜像 → 推送阿里云镜像�
 
 | 文档 | 什么时候更新 |
 |------|------------|
-| `docs/requirements/*/` | 新功能开始前创建；设计、实施和验证状态变化时同步更新 |
+| `docs/plans/` | 新计划开始前创建；设计、实施和验证状态变化时同步更新 |
 | `docs/CHANGELOG.md` | 每个 PR 合并前 |
-| `docs/业务/*.md` | 业务逻辑变更时 |
+| `docs/business/*.md` | 业务逻辑变更时 |
 | `docs/api/*.md` | 接口变更时 |
-| `docs/测试/*.md` | 测试策略变更时 |
+| `docs/development/testing/*.md` | 测试策略变更时 |
 | `README.md` | 架构或技术栈变更时 |
 
 ### 7.2 CHANGELOG 格式
@@ -300,14 +299,14 @@ push to master → CI 测试 → 构建 Docker 镜像 → 推送阿里云镜像�
 
 - Java 21 + Maven 3.9+
 - Node.js 20+ + pnpm 10
-- Python 3.15.3 + uv（Serverless 开发）
+- Python 3.13.11 + uv（Serverless、CLI、AI Agent 与测试开发）
 - MongoDB 6.0+（本地或 Docker）
 - Xcode 16+（iOS 开发，仅 macOS）
 - Android Studio（Android 开发）
 
 ### 8.2 快速开始
 
-从仓库根目录按[开发与测试](docs/development/README.md)准备 Python 环境、隔离数据库和前端。正式站见[Java 构建](archive/README.md)，移动客户端见[平台说明](docs/development/mobile.md)。环境变量名见根目录的 `.env.example`。
+从仓库根目录按[开发与测试](docs/development/README.md)准备 Python 环境、隔离数据库和前端。正式站见[Java 构建](archive/README.md)，移动客户端见[平台说明](docs/development/移动端.md)。环境变量名见根目录的 `.env.example`。
 
 ## 九、常见问题
 
@@ -330,7 +329,7 @@ A: 更新 `.env.example`，在 PR 描述中注明，CHANGELOG 中记录。
 提交 PR 前自查：
 
 - [ ] 分支是基于最新 master 创建的
-- [ ] 新功能已有 `docs/requirements/` 需求目录和设计/实施文档，并在 PR 中链接
+- [ ] 新功能已有 `docs/plans/` 计划文档和设计/实施文档，并在 PR 中链接
 - [ ] 所有新代码有单元测试
 - [ ] 本地 `mvn test` 通过
 - [ ] 本地 Android/iOS 测试通过（如果改了移动端）

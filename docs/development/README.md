@@ -27,7 +27,7 @@ backend pytest -p no:cacheprovider -q serverless/tests/test_scf_playback.py serv
 
 1. 启动专用 MongoDB 测试实例，设置 MONGODB_URI 和 MONGODB_DATABASE。使用隔离实例，测试会创建、清理临时库。不要复用线上或日常开发连接。
 2. 在上面环境中运行 `backend pytest -p no:cacheprovider -q -rs serverless/tests`。按版本分别记录通过、跳过和失败数量。需要副本集或外部服务的测试以实际输出为准。
-3. [CI](../../.github/workflows/ci.yml) 的后端矩阵覆盖 3.12.12、3.13.11、3.15.3。Mac 若出现 WiredTiger error 24，检查当前终端的 `ulimit -n`，在启动测试实例前为该会话提高文件句柄上限。
+3. [CI](../../.github/workflows/ci.yml) 的后端矩阵覆盖 3.13.11 与 3.15.3；开发、构建和发布统一对齐 3.13.11，见 [发布与回滚](../operations/README.md)。Mac 若出现 WiredTiger error 24，检查当前终端的 `ulimit -n`，在启动测试实例前为该会话提高文件句柄上限。
 4. [正式站构建](../../archive/README.md) 需要 JDK 21、Maven、Node 和 pnpm。运行 `pnpm --dir web dev` 启动 Vite，开发代理指向本机 5022 端口。运行 `mvn -f archive/java/pom.xml -pl video -am -Pspringboot test` 验证 Java，先确认 Spring 的测试库指向隔离实例。
 
-[移动端操作](mobile.md) · [测试目录](../测试/README.md) · [贡献指南](../../CONTRIBUTING.md)
+[移动端操作](移动端.md) · [测试目录](testing/README.md) · [贡献指南](../../CONTRIBUTING.md)
