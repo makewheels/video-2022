@@ -1,6 +1,6 @@
 # M053 · OpenAPI 限流契约
 
-依据 [Java 限流包](../../../server/video/src/main/java/com/github/makewheels/video2022/openapi/ratelimit/) 推导。[黄金样本](cases.json) 固定单实例、串行请求和时钟，未经过运行中的 Servlet 采录。
+依据 [Java 限流包](../../../archive/java/video/src/main/java/com/github/makewheels/video2022/openapi/ratelimit/) 推导。[黄金样本](cases.json) 固定单实例、串行请求和时钟，未经过运行中的 Servlet 采录。
 
 ## 请求归属与配置
 

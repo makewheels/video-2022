@@ -47,6 +47,7 @@ playwright-report/
 
 ### Build artifacts ###
 server/video/src/main/resources/static/
+archive/java/video/src/main/resources/static/
 console/dist/
 
 ### Python ###

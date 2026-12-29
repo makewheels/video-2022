@@ -34,6 +34,7 @@ def release_dir(tmp_path):
     (directory / "payload.zip").write_bytes(NEW_ZIP)
     manifest = {
         "flavor": "scf", "entrypoint": "index.main_handler", "commit": COMMIT,
+        "target": {"os": "linux", "architecture": "x86_64", "python": "3.13.11"},
         "archive": {"name": "payload.zip", "sha256": NEW_SHA, "size": len(NEW_ZIP)},
     }
     (directory / "manifest.json").write_text(json.dumps(manifest))
@@ -67,7 +68,7 @@ class FakeFunctions:
         assert name == rel.FUNCTION_NAME
         return {
             "FunctionName": name, "Status": "Active", "ModTime": self.mod_time(),
-            "Timeout": 60, "MemorySize": 1024,
+            "Runtime": "Python3.13", "Timeout": 60, "MemorySize": 1024,
             "ClsLogsetId": self.cls_logset, "ClsTopicId": self.cls_topic,
             "Environment": {"Variables": [{"Key": k, "Value": v} for k, v in self.env.items()]},
         }
@@ -205,6 +206,20 @@ def test_deploy_refuses_cls_billing_before_mutating(release_dir):
     assert fns.code_updates == [] and fns.versions == []
 
 
+def test_deploy_refuses_runtime_mismatch_before_mutating(release_dir):
+    fns = FakeFunctions()
+
+    def old_runtime(name):
+        info = FakeFunctions.get(fns, name)
+        info["Runtime"] = "Python3.12"
+        return info
+
+    fns.get = old_runtime
+    with pytest.raises(rel.ReleaseRejected, match="runtime"):
+        rel.deploy(fns, release_dir, COMMIT, download=fns.download, request=fake_request_ok)
+    assert fns.code_updates == [] and fns.versions == []
+
+
 def test_rollback_restores_exact_zip_and_checks_hash(tmp_path):
     fns = FakeFunctions()
     fns.current_zip = NEW_ZIP
@@ -302,10 +317,18 @@ def test_workflows_keep_java_deploy_isolated_from_scf_changes():
     java_deploy = (workflows / "deploy.yml").read_text(encoding="utf-8")
     lines = java_deploy.splitlines()
     start = next(i for i, line in enumerate(lines) if "paths-ignore:" in line)
-    ignore_block = "\n".join(lines[start:start + 9])
+    ignore_lines = []
+    for line in lines[start + 1:]:
+        if not line.strip().startswith("- "):
+            break
+        ignore_lines.append(line.strip())
+    ignore_block = "\n".join(ignore_lines)
     assert "'.github/workflows/deploy-scf.yml'" in ignore_block
+    assert "'.github/workflows/ci.yml'" in ignore_block
     assert "'serverless/**'" in ignore_block
     assert "'docs/**'" in ignore_block
+    assert "'*.md'" in ignore_block
+    assert "'cli/**'" in ignore_block
 
     scf_workflow = (workflows / "deploy-scf.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:" in scf_workflow and "\n  push:" not in scf_workflow

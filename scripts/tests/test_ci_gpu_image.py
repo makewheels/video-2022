@@ -17,7 +17,7 @@ class GpuImageChangesTest(unittest.TestCase):
             return result, run.call_args.args[0]
 
     def test_unrelated_business_and_documentation_do_not_build(self):
-        result, command = self.decision("pull_request", ["server/video/Service.java", "docs/design/cloud-transcode.md"])
+        result, command = self.decision("pull_request", ["archive/java/video/Service.java", "docs/architecture/云函数转码设计.md"])
         self.assertFalse(result)
         self.assertEqual(command, ["git", "diff", "--name-only", "--no-renames", "-z", "base...head"])
 

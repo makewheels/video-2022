@@ -1,10 +1,10 @@
 # M073 香港 YouTube HTTP 契约
 
-依据本仓库的 [香港控制器与服务](../../../server/youtube/src/main/java/com/github/makewheels/video2022/youtube/) 和 [国内调用方](../../../server/video/src/main/java/com/github/makewheels/video2022/video/service/YoutubeService.java)。[黄金样本](cases.json) 使用虚构数据，每行用例记录 HTTP 方法、编码后的路径、调用参数、响应状态和原始正文。时间、标识符、视频元数据和框架错误正文均为示例。
+依据本仓库的 [香港控制器与服务](../../../archive/java/youtube/src/main/java/com/github/makewheels/video2022/youtube/) 和 [国内调用方](../../../archive/java/video/src/main/java/com/github/makewheels/video2022/video/service/YoutubeService.java)。[黄金样本](cases.json) 使用虚构数据，每行用例记录 HTTP 方法、编码后的路径、调用参数、响应状态和原始正文。时间、标识符、视频元数据和框架错误正文均为示例。
 
 ## 地址与版本
 
-国内服务读取 `youtube-service-url`。[基础配置](../../../server/video/src/main/resources/application.properties) 允许用 `YOUTUBE_SERVICE_URL` 覆盖默认香港 FC 地址，[生产 profile](../../../server/video/src/main/resources/application-prod.properties) 直接指定 `https://video-youtube-video-hongkong-iabsngmqbv.cn-hongkong.fcapp.run`。国内调用方将业务路径直接拼到这个地址。只有旧代理健康路径含有 `2016-08-15` 和 `LATEST`。仓库 Dockerfile 打包 `youtube-0.0.1-SNAPSHOT.jar`，服务端口为 5037。线上实际镜像摘要、版本及健康状态未实测。
+国内服务读取 `youtube-service-url`。[基础配置](../../../archive/java/video/src/main/resources/application.properties) 允许用 `YOUTUBE_SERVICE_URL` 覆盖默认香港 FC 地址，[生产 profile](../../../archive/java/video/src/main/resources/application-prod.properties) 直接指定 `https://video-youtube-video-hongkong-iabsngmqbv.cn-hongkong.fcapp.run`。国内调用方将业务路径直接拼到这个地址。只有旧代理健康路径含有 `2016-08-15` 和 `LATEST`。仓库 Dockerfile 打包 `youtube-0.0.1-SNAPSHOT.jar`，服务端口为 5037。线上实际镜像摘要、版本及健康状态未实测。
 
 ## 请求和正常响应
 

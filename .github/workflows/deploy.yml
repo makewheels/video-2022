@@ -3,13 +3,28 @@ name: 部署
 on:
   push:
     branches: [ master ]
-    # SCF-only changes must not redeploy the live Java service.
+    # Non-Java changes must not redeploy the live Java service.
     paths-ignore:
       - 'serverless/**'
       - 'docs/**'
+      - '*.md'
+      - 'llms.txt'
+      - 'cli/**'
+      - 'ai-agent/**'
+      - 'test/**'
+      - 'functions/**'
+      - 'transcode-worker/**'
+      - 'scripts/**'
+      - 'android/**'
+      - 'ios/**'
       - '.github/workflows/scf-package.yml'
       - '.github/workflows/deploy.yml'
       - '.github/workflows/deploy-scf.yml'
+      - '.github/workflows/deploy-functions.yml'
+      - '.github/workflows/deploy-serverless-backend.yml'
+      - '.github/workflows/deploy-serverless.yml'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 concurrency:
@@ -48,7 +63,7 @@ jobs:
           cache: maven
 
       - name: 后端测试
-        working-directory: server
+        working-directory: archive/java
         run: >-
           mvn test -pl video -Pspringboot
           --batch-mode --no-transfer-progress

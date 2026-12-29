@@ -6,20 +6,24 @@
 
 这是一个全栈视频分享平台，包含后端服务、Web 前端、Android/iOS 客户端、CLI 工具、开发者控制台和 OpenAPI。
 
+当前入口和上线边界见 docs/README.md 与 docs/architecture/README.md。
+
 ## 架构
 
-- **后端**: Java 21 + Spring Boot 4.0.3 + MongoDB + Redis + Aliyun OSS/MPS
+- **新后端** Python + 腾讯云 SCF + MongoDB + OSS
+- **原站后端** Java 21 + Spring Boot 4.0.3 + MongoDB + Redis + Aliyun OSS/MPS
 - **Web 前端**: React 19 + TypeScript + Vite
 - **Android**: Kotlin + Jetpack Compose + Hilt + Retrofit
 - **iOS**: Swift 6 + SwiftUI + URLSession
-- **CLI**: Python 3.12 + Click
-- **AI Agent**: Python + FastAPI，自然语言视频助手与版本化评测体系
+- **CLI**: Python 3.13.11 + Click
+- **AI Agent**: Python 3.13.11 + FastAPI，自然语言视频助手与版本化评测体系
 - **开发者控制台**: React + TypeScript（OAuth 应用管理、API 文档、统计）
 - **部署**: GitHub Actions CI/CD → 腾讯云服务器
 
 ## 目录结构
 
-- `server/` — Java Spring Boot 后端（核心业务逻辑）
+- `serverless/` — Python 新后端
+- `archive/java/` — 仍在线的 Java 兼容服务
 - `web/` — React Web 前端
 - `android/` — Android 客户端
 - `ios/` — iOS 客户端
@@ -33,8 +37,8 @@
 
 ## 关键文件
 
-- `server/video/src/main/java/.../` — 后端 Java 源码
-- `server/video/pom.xml` — Maven 配置
+- `archive/java/video/src/main/java/.../` — 后端 Java 源码
+- `archive/java/video/pom.xml` — Maven 配置
 - `web/src/` — 前端 React 组件和页面
 - `console/src/` — 开发者控制台 React 代码
 - `.github/workflows/ci.yml` — CI 流水线（10 个 Job）
@@ -64,7 +68,7 @@
 - `POST /user/loginByPhone` — 手机号登录
 - `POST /video/create` — 创建视频
 - `GET /video/getById` — 获取视频信息
-- `GET /watch/getWatchInfo` — 获取播放信息
+- `GET /watchController/getWatchInfo` — 获取播放信息
 - `POST /comment/add` — 添加评论
 - `GET /app/checkUpdate` — 检查应用更新
 - `POST /app/publishVersion` — 发布新版本（Admin API Key 鉴权）
@@ -76,11 +80,14 @@
 ## 开发
 
 ```bash
-# 后端测试
-cd server/video && mvn test
+# Python 后端测试，需专用 MongoDB 测试实例
+uv run --locked --project serverless --extra web --group deployment pytest serverless/tests
+
+# 正式站兼容测试
+mvn -f archive/java/pom.xml -pl video -am -Pspringboot test
 
 # 前端开发
-cd web && npm install && npm run dev
+pnpm --dir web install --frozen-lockfile && pnpm --dir web dev
 
 # Android 测试
 cd android && ./gradlew testDebugUnitTest
@@ -102,7 +109,11 @@ cd test && pytest
 
 - [README.md](README.md) — 项目总览
 - [CONTRIBUTING.md](CONTRIBUTING.md) — 开发流程规范
-- [docs/业务/](docs/业务/) — 13 个业务模块设计文档
+- [docs/business/](docs/business/) — 13 个业务模块设计文档
 - [docs/api/](docs/api/) — 10 个 API 接口文档
-- [docs/测试/](docs/测试/) — 测试策略文档
+- [docs/development/testing/](docs/development/testing/) — 测试策略文档
+- [docs/plans/](docs/plans/) — 仍在推进的计划
+- [docs/operations/](docs/operations/) — 发布、回滚、配置与排障
+- [docs/decisions/](docs/decisions/) — 技术决策记录
+- [docs/archive/](docs/archive/) — 历史资料
 - [docs/CHANGELOG.md](docs/CHANGELOG.md) — 变更日志

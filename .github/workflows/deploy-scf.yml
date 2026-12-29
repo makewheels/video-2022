@@ -37,14 +37,14 @@ jobs:
       - uses: astral-sh/setup-uv@v8.2.0
         with:
           version: '0.12.2'
-          python-version: '3.12.12'
+          python-version: '3.13.11'
           enable-cache: false
       - name: 确认当前 master 完整 CI 门禁
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
-          uv run --no-project --python 3.12.12 python -B - <<'PY'
+          uv run --no-project --python 3.13.11 python -B - <<'PY'
           import sys
           sys.path.insert(0, 'serverless/deploy')
           from pathlib import Path
@@ -60,7 +60,7 @@ jobs:
         run: |
           task=$(mktemp -d "$TMPDIR/scf-tencent-release.XXXXXXXX")
           echo "task=$task" >> "$GITHUB_OUTPUT"
-          uv run --no-project --python 3.12.12 python -B serverless/release/check_reproducible.py \
+          uv run --no-project --python 3.13.11 python -B serverless/release/check_reproducible.py \
             --flavor scf --expected-commit "$GITHUB_SHA" --output "$task/release"
       - name: 下载待回退运行的备份制品（仅 rollback）
         id: restore
@@ -95,11 +95,11 @@ jobs:
           RESTORE_DIR: ${{ steps.restore.outputs.task }}
         run: |
           if [[ "${{ inputs.mode }}" == "deploy" ]]; then
-            uv run --no-project --python 3.12.12 python -B serverless/deploy/tencent_scf_release.py \
+            uv run --no-project --python 3.13.11 python -B serverless/deploy/tencent_scf_release.py \
               --mode deploy --release-dir "$RELEASE_DIR" --expected-commit "$GITHUB_SHA" \
               --backup-dir "$BACKUP_DIR" --receipt "$RECEIPT"
           else
-            uv run --no-project --python 3.12.12 python -B - <<'PY'
+            uv run --no-project --python 3.13.11 python -B - <<'PY'
           import json, os, sys
           from pathlib import Path
           sys.path.insert(0, "serverless/deploy")

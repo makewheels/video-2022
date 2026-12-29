@@ -98,6 +98,14 @@ def test_functions_payload_shapes_and_size_guard(monkeypatch):
     assert payload["ClsLogsetId"] == "" and payload["ClsTopicId"] == ""
     assert fns.publish_version("video-2022-backend", "snap") == "7"
 
+    fns.create("video-2022-watch-formal", b"zip", runtime="python3.13", handler="watch.main",
+               description="d", environment={"WATCH_CFG": "fixture"}, timeout=20, memory_size=512)
+    created = calls[-1]
+    assert created[0] == "CreateFunction" and created[1]["Runtime"] == "python3.13"
+    assert created[1]["AutoCreateClsTopic"] == "FALSE" and created[1]["AutoDeployClsTopicIndex"] == "FALSE"
+    assert created[1]["ClsLogsetId"] == "" and created[1]["ClsTopicId"] == ""
+    assert created[1]["Code"]["ZipFile"] == base64.b64encode(b"zip").decode()
+
     monkeypatch.setattr(api, "MAX_ZIP_BASE64", 4)
     with pytest.raises(api.ScfApiError):
         fns.update_code("video-2022-backend", b"too-large")

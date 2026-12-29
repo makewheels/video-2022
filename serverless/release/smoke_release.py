@@ -44,6 +44,8 @@ def smoke(directory: Path, flavor: str):
             assert json.loads(reply["body"]) == {"ok": True}
         elif flavor == "scf":
             scf_smoke(task)
+        elif flavor == "watch":
+            watch_smoke(task)
         elif flavor == "backend":
             try:
                 with warnings.catch_warnings():
@@ -79,6 +81,32 @@ def scf_smoke(task):
             dependency = importlib.import_module(name)
             assert Path(dependency.__file__).resolve().is_relative_to(task)
         preview_smoke(module, scf=True)
+
+
+def watch_smoke(task):
+    if not (sys.flags.isolated and sys.flags.no_site and __debug__):
+        raise RuntimeError("Run smoke with -I -S and assertions enabled")
+
+    def deny_network(event, args):
+        if event in {"socket.connect", "socket.getaddrinfo", "socket.sendto"}:
+            raise RuntimeError("Watch smoke requires offline execution")
+
+    sys.addaudithook(deny_network)
+    sys.path.remove(str(Path(__file__).resolve().parent))
+    config = {"db": "fixture", "pw": "fixture", "id": "fixture", "secret": "fixture",
+              "signature": "fixture", "prefix": "videos/fixture/", "watch": "FIXTURE", "vid": "v_fixture"}
+    with patch.dict(os.environ, {"WATCH_CFG": json.dumps(config)}, clear=True):
+        module = importlib.import_module("watch")
+        assert Path(module.__file__) == task / "watch.py"
+        for name in ("video_serverless.backend_scf", "pymongo", "oss2", "Crypto.Cipher.AES"):
+            dependency = importlib.import_module(name)
+            assert Path(dependency.__file__).resolve().is_relative_to(task)
+        page = module.main({"path": "/watch/", "httpMethod": "GET", "queryString": {"v": "FIXTURE"}}, None)
+        assert page["statusCode"] == 200 and "OneClick Video" in page["body"]
+        asset = module.main({"path": "/watch/player.js", "httpMethod": "GET"}, None)
+        assert asset["statusCode"] == 200 and len(asset["body"]) > 1000
+        missing = module.main({"path": "/watch/other", "httpMethod": "GET"}, None)
+        assert missing["statusCode"] == 404
 
 
 def backend_smoke():

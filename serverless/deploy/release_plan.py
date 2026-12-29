@@ -8,7 +8,7 @@ BUCKET = "video-2022-prod"
 PREFIX = "release-artifacts/serverless/"
 FUNCTION = "video-2022-dev-serverless-api"
 HANDLER = "video_serverless.fc_handler.handler"
-RUNTIME = "python3.12"
+RUNTIME = "python3.13"
 ALIASES = {"candidate", "dev"}
 IDENTITY = re.compile(r"git=([0-9a-f]{40});sha256=([0-9a-f]{64})")
 

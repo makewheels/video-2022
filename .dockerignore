@@ -8,8 +8,11 @@ web/node_modules
 console/node_modules
 
 # 构建产物
-server/video/target
-server/youtube/target
+server/
+archive/java/target
+archive/java/video/src/main/resources/static/
+archive/java/video/target
+archive/java/youtube/target
 web/dist
 console/dist
 
@@ -24,7 +27,7 @@ console/dist
 test/
 docs/
 *.md
-!server/**/README.md
+!archive/java/**/README.md
 
 # OS
 .DS_Store

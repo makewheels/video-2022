@@ -1,8 +1,8 @@
 [project]
 name = "video-serverless"
 version = "0.1.0"
-description = "Isolated FC API prototype for video-2022; not production"
-requires-python = ">=3.12"
+description = "Video 2022 Python backend for Tencent SCF and compatibility testing"
+requires-python = ">=3.13"
 dependencies = [
     "pymongo>=4.11,<5",
 ]
@@ -23,7 +23,6 @@ packages = ["src/video_serverless"]
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "httpx>=0.28,<1", "ruff>=0.14,<1"]
-# pycryptodome 4.0 only publishes CPython 3.15 wheels; deployment uses 3.12.
 backend = ["oss2==2.18.4", "pycryptodome>=3.20,<4"]
 deployment = ["alibabacloud-fc20230330==4.8.3", "oss2==2.18.4", "pycryptodome>=3.20,<4", "bcrypt>=4.1,<5"]
 

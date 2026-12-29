@@ -2,7 +2,7 @@
 name = "video-transcode-worker"
 version = "0.1.0"
 description = "GPU HLS transcode prototype for video-2022"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = ["oss2>=2.18,<3", "requests>=2.32,<3"]
 
 [project.scripts]

@@ -168,6 +168,17 @@ class ScfFunctions:
     def address(self, name):
         return self.client.call("GetFunctionAddress", {"FunctionName": name})
 
+    def create(self, name, archive, *, runtime, handler, description, environment, timeout, memory_size):
+        """Create an Event function with CLS auto-creation explicitly disabled."""
+        return self.client.call("CreateFunction", {
+            "FunctionName": name, "Runtime": runtime, "Handler": handler, "Type": "Event",
+            "Description": description[:256], "Timeout": timeout, "MemorySize": memory_size,
+            "Environment": {"Variables": [{"Key": k, "Value": environment[k]} for k in sorted(environment)]},
+            "Code": {"ZipFile": base64.b64encode(archive).decode("ascii")},
+            "AutoCreateClsTopic": "FALSE", "AutoDeployClsTopicIndex": "FALSE",
+            "ClsLogsetId": "", "ClsTopicId": "",
+        })
+
     def update_code(self, name, archive, handler="index.main_handler"):
         encoded = base64.b64encode(archive).decode("ascii")
         if len(encoded) <= MAX_ZIP_BASE64:

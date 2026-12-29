@@ -53,6 +53,9 @@ def repository(tmp_path):
         "benchmark.py", "startup.py",
     ]})
     files["serverless/src/index.py"] = "# scf entry\n"
+    files["serverless/watch/watch.py"] = "# watch entry\n"
+    files.update({"serverless/watch/assets/" + asset: "asset " + asset + "\n"
+                  for asset in ("index.html", "player.css", "player.js")})
     files.update({".env": "SECRET=never-pack", "serverless/tests/test_secret.py": "# excluded"})
     for name, data in files.items():
         path = repo / name
@@ -91,7 +94,7 @@ def artifact(repository, tmp_path, request):
     return repository, directory, commit, manifest
 
 
-@pytest.mark.parametrize("artifact", ["handler", "scf"], indirect=True)
+@pytest.mark.parametrize("artifact", ["handler", "scf", "watch"], indirect=True)
 def test_valid_artifact_requires_external_identity(artifact):
     repo, directory, commit, manifest = artifact
     assert verify(repo, directory, commit, manifest["archive"]["sha256"]) == manifest
@@ -257,3 +260,19 @@ def test_scf_git_entry(repository):
     assert payload["index.py"] == b"# scf entry\n"
     assert "video_serverless/web.py" not in payload
     assert "index.py" not in source_payload(source_inputs(repository, commit, "backend"))
+
+
+def test_watch_git_entry(repository):
+    commit = clean_head(repository)
+    payload = source_payload(source_inputs(repository, commit, "watch"))
+    assert payload["watch.py"] == b"# watch entry\n"
+    assert payload["watchassets/index.html"] == b"asset index.html\n"
+    assert "watchassets/player.js" in payload and "index.py" not in payload
+    assert "video_serverless/web.py" not in payload
+    other = source_payload(source_inputs(repository, commit, "scf"))
+    assert not any(name.startswith("watchassets/") or name == "watch.py" for name in other)
+    (repository / "serverless/watch/assets/extra.js").write_text("x")
+    git_command(repository, "add", ".")
+    git_command(repository, "commit", "-qm", "test: unexpected watch asset")
+    with pytest.raises(ReleaseError):
+        source_inputs(repository, clean_head(repository), "watch")

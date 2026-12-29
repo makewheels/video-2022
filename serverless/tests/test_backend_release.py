@@ -98,7 +98,7 @@ def test_mapped_fc_environment_builds_runtime(monkeypatch):
     monkeypatch.setattr(pymongo, "MongoClient", partial(pymongo.MongoClient, connect=False))
     document = release.function_body(settings, "a" * 40, "b" * 64, b"", release.PLACEHOLDER)
     assert document["handler"] == "video_serverless.backend_fc.handler"
-    assert document["runtime"] == "python3.12"
+    assert document["runtime"] == "python3.13"
     assert build_from_env(document["environmentVariables"]).base_url == release.PLACEHOLDER
 
 
