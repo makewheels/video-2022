@@ -1,5 +1,7 @@
 # 测试文档
 
+> 以下数量为历史统计。当前 Python 与 Java 测试方法见[开发手册](../development/README.md)。
+
 项目测试体系总览。当前仓库同时维护：
 
 - Java 后端单元 / 集成测试
@@ -13,7 +15,7 @@
 
 | 类型 | 目录 | 文件数 | 用例数 |
 |------|------|--------|--------|
-| Java 单元 / 集成测试 | `server/video/src/test/java` | 49 | 558 |
+| Java 单元 / 集成测试 | `archive/java/video/src/test/java` | 49 | 558 |
 | Python API E2E | `test/api` | 11 | 75 |
 | Python 浏览器 E2E | `test/browser` | 12 | 80 |
 | Web 单元测试 | `web/tests` | 12 | 38 |
@@ -44,7 +46,7 @@
 ### Java 后端测试
 
 ```bash
-cd server
+cd archive/java
 mvn test -pl video -Pspringboot
 ```
 
@@ -77,7 +79,7 @@ python3 -m pytest tests
 ## 当前目录结构
 
 ```text
-server/video/src/test/java/    # Java 后端测试
+archive/java/video/src/test/java/    # Java 后端测试
 test/api/                      # Python API 端到端测试
 test/browser/                  # Python 浏览器端到端测试（Playwright）
 test/cli/                      # CLI 冒烟测试

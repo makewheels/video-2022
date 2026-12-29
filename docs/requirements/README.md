@@ -4,7 +4,9 @@
 
 | 需求 | 状态 | 入口 |
 |---|---|---|
-| Python 后端迁移阿里云 FC | 分层/构建已交付，用户/视频/播放部分实现；FC发布/网络阻塞，未切流 | [2026-10-14-serverless-backend](2026-10-14-serverless-backend/README.md) |
+| 路线图与数据库评估 | Java 已归档，正式站仍在线，Tablestore 处于方案阶段 | [整理与迁移](2026-12-28-migration-roadmap/README.md) |
+| 腾讯云 SCF 发布 | 主预览与观看路径分开部署 | [发布记录](2026-12-26-tencent-scf-release/README.md) |
+| Python 后端迁移 | 早期 FC 记录及后续 SCF 验收，未全量切流 | [2026-10-14-serverless-backend](2026-10-14-serverless-backend/README.md) |
 | GPU 云函数自建转码 | CPU/GPU链路已发布且有云端验收；真实素材/移动HDR及部分故障矩阵待验 | [2026-10-07-gpu-cloudfunction-transcode](2026-10-07-gpu-cloudfunction-transcode/README.md) |
 | 评测数据改为可读 JSON | 已合并（PR #108） | [2026-08-12-video-agent-evaluation-json](2026-08-12-video-agent-evaluation-json/) |
 | Video Agent 评测与 Langfuse | v1 已完成，生产闭环待接入 | [2026-08-12-video-agent-evaluation](2026-08-12-video-agent-evaluation/) |

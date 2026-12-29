@@ -17,4 +17,4 @@ mvn -f archive/java/pom.xml -pl youtube -am package -DskipTests
 
 ## 还原路径
 
-归档前基线为 `baffa742`。在独立分支用 `git log --oneline -- archive/java/pom.xml` 找到归档提交，使用 `git revert <提交号>` 恢复整个路径变更，包含 CI、Docker、Vite、Java 契约样本定位和 Python 路由核查。保留本地未跟踪文件，遇到路径冲突先备份。重新执行 Maven、前端和路由测试。合并到 master 可能触发正式站发布，勿将路径回退当作生产切换。
+归档前基线为 `baffa742`。从当前干净分支切出独立回退分支。先撤销本次文档整理提交以消除链接冲突，然后依次运行 `git revert 779b2f5e` 和 `git revert a473987c`。该顺序保留 Python 开发版本，恢复 CI、Docker、Vite、Java 样本定位和 Python 路由核查。若仅需完整恢复整理前的代码，可在独立工作区检出 `baffa742`。复测后再评估发布，master 的路径变更可能触发正式站部署。

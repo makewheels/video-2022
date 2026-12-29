@@ -11,5 +11,5 @@
 
 ## 文档
 
-- [Python Serverless 后端候选设计](serverless-backend.md)（提案，未实现；现行生产架构未变）
+- [现行服务架构](../architecture/README.md) · [早期 FC 设计](serverless-backend.md)
 - [Video Agent 评测体系](video-agent-evaluation.md)

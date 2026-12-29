@@ -12,7 +12,7 @@
 
 ## 2. 接口与业务覆盖
 
-源码路径以下均相对 `server/video/src/main/java/com/github/makewheels/video2022/`，YouTube 模块另行标明。
+源码路径以下均相对 `archive/java/video/src/main/java/com/github/makewheels/video2022/`，YouTube 模块另行标明。
 
 | 业务 / 源码入口 | 判定 | 迁移要求、不可变行为和验收重点 |
 |---|---|---|
@@ -40,7 +40,7 @@
 | `springboot/exception`、`health`、`startup`、请求日志拦截器 | 必须改造 | 健康和异常查询可迁移；请求日志保持必要归属与查询能力并脱敏。冷启动每次写启动日志/机器信息不是用户业务，避免无意义同步 Mongo 操作，但日志字段消费者先核对 |
 | `springboot/SpaController`、网关 `/w`、`console/` | 托管迁移 | 静态站路由回退到 index.html；`/w?v=`、开发者门户及 API 路径不能误落到 SPA。静态页面与业务 API 分开缓存，不能缓存私密 m3u8/鉴权结果为公共内容 |
 | `utils/IpService`、`IdService`、`system/context/*` | 可迁移但需适配 | IP 缓存在 Mongo；ID 自增已用 Mongo findAndModify，不能因 synchronized 就判为只能单机。保留生成格式/时区；ThreadLocal 改请求隔离上下文，真实 IP/headers 来自可信 FC/网关来源 |
-| `server/youtube/.../YoutubeController`、`YoutubeService` | 条件待验 | 4 个下载/信息接口及 2 个健康入口独立核对；主业务代码已经指向香港 FC 异步调用，实际线上配置未回读。yt-dlp/外部 API/临时文件/长下载需香港区验证，不能声称北京普通 API 函数可直接取代 |
+| `archive/java/youtube/.../YoutubeController`、`YoutubeService` | 条件待验 | 4 个下载/信息接口及 2 个健康入口独立核对；主业务代码已经指向香港 FC 异步调用，实际线上配置未回读。yt-dlp/外部 API/临时文件/长下载需香港区验证，不能声称北京普通 API 函数可直接取代 |
 
 ## 3. 全部定时入口
 

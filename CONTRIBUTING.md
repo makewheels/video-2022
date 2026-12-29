@@ -56,7 +56,8 @@ docs/design/<subsystem-or-capability>.md
 
 ```
 video-2022/
-├── server/video/       # Java Spring Boot 后端（核心服务）
+├── serverless/           # Python 后端开发
+├── archive/java/         # 正式站 Java 和 YouTube 工程
 ├── web/            # React + TypeScript 前端
 ├── android/             # Kotlin + Jetpack Compose 安卓客户端
 ├── ios/                 # Swift + SwiftUI iOS 客户端
@@ -76,12 +77,12 @@ video-2022/
 ### 2.1 分支命名
 
 ```
-feature/xxx     # 新功能
-fix/xxx         # Bug 修复
-refactor/xxx    # 重构
-docs/xxx        # 文档
-test/xxx        # 测试
-improve/xxx     # 优化改进
+feature-xxx     # 新功能
+fix-xxx         # Bug 修复
+refactor-xxx    # 重构
+docs-xxx        # 文档
+test-xxx        # 测试
+improve-xxx     # 优化改进
 ```
 
 ### 2.2 PR 流程
@@ -89,11 +90,11 @@ improve/xxx     # 优化改进
 1. 基于最新 `master` 创建分支
 2. 开发 + 本地测试通过
 3. 推送分支到 GitHub
-4. 创建 PR → CI 自动运行（10 个 Job）
+4. 创建 PR → CI 自动运行
 5. CI 全部通过后合并
 6. 合并到 master 后自动部署到服务器
 
-### 2.3 CI 流水线（10 个 Job）
+### 2.3 CI 流水线
 
 | # | Job | 说明 |
 |---|-----|------|
@@ -160,7 +161,7 @@ improve/xxx     # 优化改进
 
 | 组件 | 测试框架 | 测试位置 |
 |------|----------|----------|
-| 后端 Service | JUnit 5 + @SpringBootTest | `server/video/src/test/java/` |
+| 后端 Service | JUnit 5 + @SpringBootTest | `archive/java/video/src/test/java/` |
 | 后端 Controller | JUnit 5 + MockMvc/集成测试 | 同上 |
 | Android ViewModel | JUnit 4 + MockK + Turbine | `android/app/src/test/java/` |
 | iOS Service/Model | XCTest | `ios/VideoAppTests/` |
@@ -168,7 +169,7 @@ improve/xxx     # 优化改进
 | CLI 命令 | pytest | `cli/tests/` |
 | E2E | pytest + Playwright | `test/` |
 
-### 4.2 后端测试模式
+### 4.2 Java 兼容测试模式
 
 ```java
 class XxxServiceTest extends BaseIntegrationTest {
@@ -197,6 +198,8 @@ class XxxServiceTest extends BaseIntegrationTest {
 ---
 
 ## 五、OpenAPI 接口修改规范
+
+以下为 Java 兼容接口的维护说明。Python 的装配与契约测试见[开发文档](docs/development/README.md)。
 
 ### 5.1 接口注解
 
@@ -234,11 +237,9 @@ public class XxxRequest {
 
 ## 六、部署影响评估
 
-### 6.1 不影响部署的变更
-- 纯文档修改
-- 纯前端修改（会自动构建部署）
-- 新增测试
-- 新增不影响已有接口的后端代码
+### 6.1 发布路径
+
+见[发布与回滚](docs/deployment/README.md)。主站工作流按 master 和 paths-ignore 判断，根文档、归档工程、前端和 CI 等变更均可能触发正式部署。SCF 使用单独手动工作流。
 
 ### 6.2 需要评估的变更
 
@@ -298,39 +299,15 @@ push to master → CI 测试 → 构建 Docker 镜像 → 推送阿里云镜像�
 ### 8.1 环境要求
 
 - Java 21 + Maven 3.9+
-- Node.js 20+ + npm
-- Python 3.12+ + pip
+- Node.js 20+ + pnpm 10
+- Python 3.15.3 + uv（Serverless 开发）
 - MongoDB 6.0+（本地或 Docker）
 - Xcode 16+（iOS 开发，仅 macOS）
 - Android Studio（Android 开发）
 
 ### 8.2 快速开始
 
-```bash
-# 1. 克隆
-git clone https://github.com/makewheels/video-2022.git
-cd video-2022
-
-# 2. 配置环境变量
-cp .env.example server/video/.env
-# 编辑 .env 填入 MongoDB 连接信息等
-
-# 3. 后端
-cd server/video && mvn test        # 运行测试
-mvn spring-boot:run                 # 启动服务（端口 5022）
-
-# 4. 前端
-cd web && npm install && npm run dev   # 启动开发服务器
-
-# 5. Android
-cd android && ./gradlew testDebugUnitTest   # 测试
-
-# 6. iOS
-cd ios && xcodegen generate                  # 生成 Xcode 项目
-xcodebuild test -project VideoApp.xcodeproj -scheme VideoApp ...
-```
-
----
+从仓库根目录按[开发与测试](docs/development/README.md)准备 Python 环境、隔离数据库和前端。正式站见[Java 构建](archive/README.md)，移动客户端见[平台说明](docs/development/mobile.md)。环境变量名见根目录的 `.env.example`。
 
 ## 九、常见问题
 

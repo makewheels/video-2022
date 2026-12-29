@@ -28,12 +28,12 @@
 - `docs/归档/`：历史资料，默认只读，不作为新增功能的主要依据
 
 ### 目录名说明
-- 当前有效目录名只有 `server/`、`web/`、`console/`
+- 当前后端开发入口为 `serverless/`，正式站兼容代码位于 `archive/java/`。先查 [文档地图](docs/README.md)。
 - 不要再使用旧目录名 `backend/`、`frontend/`、`developer-portal/` 描述当前结构
 - 历史文档里如果出现这些旧名字，按“历史路径”理解，不要照着当前代码去找
 
 ## 技术栈
-- 后端：Java 21 + Spring Boot 4.0.3 + MongoDB
+- 后端开发使用 Python 3.15.3，Java 21 正式站继续运行。云端解释器见 [部署说明](docs/deployment/README.md)。
 - Web：React 19 + TypeScript + Vite
 - Console：React + TypeScript + TanStack Query
 - Android：Kotlin + Jetpack Compose
@@ -42,7 +42,7 @@
 - 测试：Maven + pytest + Playwright + Vitest
 
 ## 目录约定
-- `server/`：Java 后端，`video/` 是主模块，`youtube/` 是子模块
+- `archive/java/`：Java 兼容后端，`video/` 是主模块，`youtube/` 是子模块
 - `web/`：用户前台 React SPA
 - `console/`：开发者控制台
 - `android/` / `ios/`：移动端
@@ -50,13 +50,16 @@
 - `test/`：Python API / 浏览器端到端测试
 
 ## 代码规范
-- 后端测试继承 `BaseIntegrationTest`，使用真实 MongoDB（test profile）
+- Java 后端测试继承 `BaseIntegrationTest`，使用真实 MongoDB（test profile）
 - 所有外部服务（OSS、MPS、YouTube、云函数）在测试中使用 `@MockitoBean`
 - Commit message 格式：`type: 描述`（feat/fix/test/docs/refactor）
 - 每个 PR 必须更新 `docs/CHANGELOG.md`
 - 密钥通过环境变量注入，不能硬编码
 
 ## 工作方式
+
+- 不开启腾讯云 CLS。包括临时 SCF 在内，创建参数须显式关闭自动建日志主题和索引，创建后检查绑定，详见[发布说明](docs/deployment/README.md)。
+- Java 源码归档不涉及业务下线，不自动切流。
 - 改接口前，先读对应 `docs/api/*.md` 和业务文档
 - 改 CLI 前，先读 `cli/README.md`、相关命令文件和 `cli/tests/`
 - 改测试时，优先复用现有测试目录结构，不新造平行体系

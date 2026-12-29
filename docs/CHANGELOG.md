@@ -1,5 +1,11 @@
 # 变更日志
 
+## 2026-12-29 · 归档 Java 并整理后端开发入口
+
+- 两个 Java 模块移到 [archive/java](../archive/README.md)。调整 Docker、Vite、Maven 工作目录、CI 和契约样本路径。正式站运行方式不变。
+- Serverless 开发环境升级为 Python 3.15.3。CI 增加 3.12.12、3.13.11、3.15.3 的交叉验证。当前 SCF 发布包继续匹配线上 3.12。
+- 补充[文档地图](README.md)、[实际观看链路](architecture/README.md)、[迁移状态](migration/README.md)及[日志服务限制和回滚指引](deployment/README.md)。
+
 ## feat: SCF 运行时装配头像 OSS/STS 路由并完成 M008 真实闭环（2026-12-27）
 - PR #328（`f709c998`，SCF 版本 22，SHA256 `c84574a4…`）：`AVATAR_ROLE_ARN` 非空时用现有 `OSS_*` 构造 `OssAvatars` 并装配三条头像旧路由，未配置时保持 404；函数环境新增非敏感键 `AVATAR_ROLE_ARN`（共 20 键）。
 - 真实 SCF HTTP + 独立测试库 `video_2022_avatarprobe` 完成创建文件 → 真实 STS 临时凭证（3 小时）→ 客户端直传 `video-2022-dev` → `avatarUploadFinish` 绑定 → `getMyProfile` 24 小时签名头像 GET 200；缺对象/缺文件 31、错用户 33、坏 role 34、删除后完成 31；测试对象/测试库/用户与本地凭据已清理，只读预览开启、CLS 空。

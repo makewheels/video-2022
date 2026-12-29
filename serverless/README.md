@@ -1,4 +1,14 @@
-# Serverless API 性能原型
+# Video 2022 Python 后端
+
+## 当前入口
+
+[启动与测试](../docs/development/README.md) · [架构与函数路径](../docs/architecture/README.md) · [部署与回滚](../docs/deployment/README.md) · [迁移状态](../docs/migration/README.md)
+
+开发使用 Python 3.15.3。腾讯云 SCF 主函数的入口是 [index.main_handler](src/index.py)，请求经 [backend_scf](src/video_serverless/backend_scf.py) 交给 [backend_runtime](src/video_serverless/backend_runtime.py) 装配的应用。正式站仍由归档 Java 工程提供。创建任何 SCF 函数前必须关闭自动创建 CLS 和索引。
+
+## 历史原型与验收说明
+
+以下按当时的实现与配置记录，早期 FC 命令只用于复现对应阶段。实际发布范围以当前入口为准。
 
 状态：P1 原型，**不是生产后端**。需求：[迁移入口](../docs/requirements/2026-10-14-serverless-backend/README.md)。原 Java 服务、业务域名和媒体函数不受影响。
 

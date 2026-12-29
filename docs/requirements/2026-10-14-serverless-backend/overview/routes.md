@@ -207,7 +207,7 @@ S05 按业务补契约：已核对 [公共视频列表](../video/public-video-li
 
 ## OssLogController
 
-源码：[archive/java/video/src/main/java/com/github/makewheels/video2022/oss/osslog/OssLogController.java](../../../../archive/java/video/src/main/java/com/github/makewheels/video2022/oss/osslog/OssLogController.java)
+源码：[archive/java/video/src/main/java/com/github/makewheels/video2022/oss/osslog/OssLogController.java](https://github.com/makewheels/video-2022/blob/ce196a50b2576adbfc034ecb18d04e4f1fd9674b/server/video/src/main/java/com/github/makewheels/video2022/oss/osslog/OssLogController.java)（历史版本，现已移除）
 
 | 方法 | 声明路径 | 源码行 |
 |---|---|---|
