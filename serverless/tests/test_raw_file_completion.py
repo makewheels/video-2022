@@ -128,7 +128,7 @@ def test_large_object_md5_and_stream_cleanup(broken):
         expected.update(block)
         return block
 
-    stream = SimpleNamespace(read=read, resp=SimpleNamespace(response=Mock()))
+    stream = SimpleNamespace(read=read, close=Mock())
     bucket.get_object.return_value = stream
     store = Mock()
     store.video.return_value = {"rawFileId": "f"}
@@ -147,7 +147,7 @@ def test_large_object_md5_and_stream_cleanup(broken):
         assert calls[-2:] == [7, 0] and len(calls) == 19
         store.update_md5.assert_called_once_with("f", expected.hexdigest())
     bucket.get_object.assert_called_once_with("new")
-    stream.resp.response.close.assert_called_once_with()
+    stream.close.assert_called_once_with()
 
 
 @pytest.mark.parametrize("path", ["guard", "local", "duplicate", "new"])

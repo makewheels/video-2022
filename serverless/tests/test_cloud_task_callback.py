@@ -301,12 +301,12 @@ def test_cover_file_and_cover_record(env, failure):
 def test_oss_cover_metadata_and_acl():
     from unittest.mock import Mock
 
-    from oss2.exceptions import NoSuchKey
+    from video_serverless.adapters.s3_storage import NoSuchKey
 
     bucket = Mock()
     objects = OssOutputObjects(bucket)
     key = "a/i.jpg"
-    bucket.get_object.side_effect = NoSuchKey(404, {}, "", {})
+    bucket.get_object.side_effect = NoSuchKey(404, "NoSuchKey")
     assert objects.cover_metadata(key) is None
     result = Mock(content_length=0, etag="etag", last_modified=int(NOW.timestamp()),
                   headers={"x-oss-storage-class": "IA"})

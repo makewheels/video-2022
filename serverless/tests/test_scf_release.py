@@ -1,5 +1,6 @@
 """Exercise the SCF archive with local host binaries and no site packages."""
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -36,8 +37,7 @@ def test_scf_extracted_smoke(candidate):
               if path.relative_to(src / "video_serverless").as_posix() not in EXCLUDED["scf"]}
     inputs["serverless/src/index.py"] = (src / "index.py").read_bytes()
     payload = source_payload(inputs)
-    packages = ("pymongo dnspython oss2 pycryptodome crcmod requests certifi charset-normalizer urllib3 idna "
-                "aliyun-python-sdk-core aliyun-python-sdk-kms jmespath cryptography cffi pycparser six").split()
+    packages = ("pymongo dnspython boto3 botocore s3transfer jmespath python-dateutil tzdata urllib3").split()
     for package in packages:
         for path in distribution(package).files:
             if ".." not in path.parts and path.suffix != ".pyc" and ".dist-info" not in str(path):
@@ -49,9 +49,13 @@ def test_scf_extracted_smoke(candidate):
     assert file_hash(archive) == digest
     command = [sys.executable, "-I", "-S", "-B", str(ROOT / "release/smoke_release.py"),
                "--directory", str(candidate), "--flavor", "scf"]
-    smoke = subprocess.run(command, cwd=candidate, env={"TMPDIR": str(candidate)}, check=True, capture_output=True)
+    env = {"TMPDIR": str(candidate)}
+    if os.name == "nt":
+        env.update(SystemRoot=os.environ["SystemRoot"], TEMP=str(candidate), TMP=str(candidate))
+    smoke = subprocess.run(command, cwd=candidate, env=env, capture_output=True)
+    assert smoke.returncode == 0, smoke.stderr.decode(errors="replace")
     assert b"fake-private-permission-detail" not in smoke.stdout + smoke.stderr
     for missing in ("index.py", "dns/__init__.py"):
         canonical_zip({k: v for k, v in payload.items() if k != missing}, archive)
         with pytest.raises(subprocess.CalledProcessError):
-            subprocess.run(command, cwd=candidate, env={"TMPDIR": str(candidate)}, check=True)
+            subprocess.run(command, cwd=candidate, env=env, check=True)

@@ -121,7 +121,7 @@ HTTP 触发器限定 GET/POST、RAM `function` 鉴权、dev alias；应用诊断
 
 集成包的处理函数为 `video_serverless.backend_fc.handler`，装配根为
 `backend_runtime.build_from_env(environ)`。集成发布使用 `deploy/execute_backend_release.py`，详见 [v2 并存交接](V2_HANDOFF.md)。
-集成包从 backend 依赖组打包 oss2。回调事务要求支持事务的 MongoDB。
+集成包从 backend 依赖组打包 boto3（S3 兼容协议）。回调事务要求支持事务的 MongoDB。
 
 | 配置 | 用途 |
 | --- | --- |

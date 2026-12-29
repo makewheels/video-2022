@@ -1,9 +1,9 @@
 package com.github.makewheels.video2022.transcode;
 
-import com.aliyun.oss.model.OSSObject;
-import com.aliyun.oss.model.OSSObjectSummary;
-import com.aliyun.oss.model.ObjectMetadata;
-import com.aliyun.oss.model.StorageClass;
+import com.github.makewheels.video2022.oss.model.OSSObject;
+import com.github.makewheels.video2022.oss.model.OSSObjectSummary;
+import com.github.makewheels.video2022.oss.model.ObjectMetadata;
+import com.github.makewheels.video2022.oss.model.StorageClass;
 import cn.hutool.http.HttpUtil;
 import com.alibaba.fastjson.JSONObject;
 import com.github.makewheels.video2022.BaseIntegrationTest;
@@ -132,7 +132,7 @@ class FcTaskFlowIntegrationTest extends BaseIntegrationTest {
         when(metadata.getETag()).thenReturn("mock-etag");
         when(metadata.getContentLength())
                 .thenReturn((long) content.getBytes(StandardCharsets.UTF_8).length);
-        when(metadata.getObjectStorageClass()).thenReturn(com.aliyun.oss.model.StorageClass.Standard);
+        when(metadata.getObjectStorageClass()).thenReturn(com.github.makewheels.video2022.oss.model.StorageClass.Standard);
         when(metadata.getLastModified()).thenReturn(new Date());
         OSSObject object = mock(OSSObject.class);
         when(object.getKey()).thenReturn(key);

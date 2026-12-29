@@ -4,7 +4,7 @@ import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson.serializer.SerializerFeature;
-import com.aliyun.oss.model.OSSObject;
+import com.github.makewheels.video2022.oss.model.OSSObject;
 import com.github.makewheels.video2022.transcode.task.FcTask;
 import org.bson.Document;
 import org.junit.jupiter.api.Test;

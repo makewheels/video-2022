@@ -1,8 +1,8 @@
 package com.github.makewheels.video2022.file.bean;
 
-import com.aliyun.oss.model.OSSObject;
-import com.aliyun.oss.model.OSSObjectSummary;
-import com.aliyun.oss.model.ObjectMetadata;
+import com.github.makewheels.video2022.oss.model.OSSObject;
+import com.github.makewheels.video2022.oss.model.OSSObjectSummary;
+import com.github.makewheels.video2022.oss.model.ObjectMetadata;
 import lombok.Getter;
 import lombok.Setter;
 import org.apache.commons.io.FilenameUtils;

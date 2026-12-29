@@ -5,8 +5,8 @@ import com.github.makewheels.video2022.transcode.cloudfunction.CloudFunctionClie
 import com.github.makewheels.video2022.transcode.task.FcTask;
 import com.github.makewheels.video2022.transcode.task.FcTaskRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import com.aliyun.oss.model.OSSObject;
-import com.aliyun.oss.model.ObjectMetadata;
+import com.github.makewheels.video2022.oss.model.OSSObject;
+import com.github.makewheels.video2022.oss.model.ObjectMetadata;
 import com.github.makewheels.video2022.BaseIntegrationTest;
 import com.github.makewheels.video2022.file.bean.File;
 import com.github.makewheels.video2022.file.constants.FileType;

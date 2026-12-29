@@ -2,11 +2,11 @@ package com.github.makewheels.video2022.file;
 
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
-import com.aliyun.oss.model.CannedAccessControlList;
-import com.aliyun.oss.model.OSSObject;
-import com.aliyun.oss.model.OSSObjectSummary;
-import com.aliyun.oss.model.ObjectMetadata;
-import com.aliyun.oss.model.StorageClass;
+import com.github.makewheels.video2022.oss.model.CannedAccessControlList;
+import com.github.makewheels.video2022.oss.model.OSSObject;
+import com.github.makewheels.video2022.oss.model.OSSObjectSummary;
+import com.github.makewheels.video2022.oss.model.ObjectMetadata;
+import com.github.makewheels.video2022.oss.model.StorageClass;
 import com.github.makewheels.video2022.file.access.FileAccessLogService;
 import com.github.makewheels.video2022.file.bean.File;
 import com.github.makewheels.video2022.file.constants.FileStatus;

@@ -8,7 +8,7 @@ RUN pip install --no-cache-dir -i "$PIP_INDEX_URL" \
     "pymongo>=4.11,<5" \
     "fastapi>=0.115,<1" \
     "uvicorn>=0.34,<1" \
-    "oss2==2.18.4" \
+    "boto3>=1.35,<2" \
     "bcrypt>=4.1,<5"
 
 ENV PYTHONPATH=/app/src \

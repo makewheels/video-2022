@@ -77,10 +77,11 @@ def test_metadata_reads_headers_without_media_body_and_always_closes(failed):
 
 @pytest.mark.parametrize("kind", ["io", "sdk", "programming"])
 def test_optional_sidecar_warns_only_for_known_read_failures_and_surfaces_programming_errors(kind):
-    from oss2.exceptions import OssError
+    from video_serverless.adapters.s3_storage import OssError
 
     warnings = []
-    error = {"io": OSError("synthetic read failure"), "sdk": OssError(503, {}, b"synthetic read failure", {}),
+    error = {"io": OSError("synthetic read failure"),
+             "sdk": OssError(503, "ServiceUnavailable", "synthetic read failure"),
              "programming": RuntimeError("synthetic programming failure")}[kind]
 
     class Bucket:

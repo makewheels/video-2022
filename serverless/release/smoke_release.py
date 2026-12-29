@@ -43,13 +43,23 @@ def smoke(directory: Path, flavor: str):
                              "headers": {"X-Prototype-Token": "isolated-build-probe"}}, None)
             assert json.loads(reply["body"]) == {"ok": True}
         elif flavor == "scf":
-            scf_smoke(task)
+            if os.name == "nt":
+                # Release Windows DLL handles before the parent removes the extracted package.
+                subprocess.run([
+                    sys.executable, "-I", "-S", "-B", "-c",
+                    "import sys; sys.path.insert(0, sys.argv[1]); "
+                    "from smoke_release import Path, scf_smoke; "
+                    "sys.path[0] = sys.argv[2]; scf_smoke(Path(sys.argv[2]))",
+                    str(Path(__file__).resolve().parent), str(task),
+                ], check=True)
+            else:
+                scf_smoke(task)
         elif flavor == "watch":
             watch_smoke(task)
         elif flavor == "backend":
             try:
                 with warnings.catch_warnings():
-                    warnings.filterwarnings("ignore", category=SyntaxWarning, module=r"oss2\.")
+                    warnings.filterwarnings("ignore", category=SyntaxWarning, module=r"boto3\.")
                     backend_smoke()
             except RuntimeError as error:
                 sys.exit(str(error))
@@ -57,7 +67,8 @@ def smoke(directory: Path, flavor: str):
         else:
             web_smoke(task)
         # Import native modules so pure-Python fallbacks cannot hide bad wheels.
-        importlib.import_module("bson._cbson")
+        if flavor != "scf":  # scf_smoke already checks both native modules.
+            importlib.import_module("bson._cbson")
         if flavor == "web":
             importlib.import_module("pydantic_core._pydantic_core")
     print(f"{sys.platform} ZIP smoke passed: {flavor}")
@@ -77,7 +88,7 @@ def scf_smoke(task):
         module = importlib.import_module("index")
         assert Path(module.__file__) == task / "index.py"
         for name in ("video_serverless.backend_scf", "pymongo", "dns", "bson._cbson", "pymongo._cmessage",
-                     "oss2", "Crypto.Cipher.AES"):
+                     "boto3", "botocore.config"):
             dependency = importlib.import_module(name)
             assert Path(dependency.__file__).resolve().is_relative_to(task)
         preview_smoke(module, scf=True)
@@ -98,7 +109,7 @@ def watch_smoke(task):
     with patch.dict(os.environ, {"WATCH_CFG": json.dumps(config)}, clear=True):
         module = importlib.import_module("watch")
         assert Path(module.__file__) == task / "watch.py"
-        for name in ("video_serverless.backend_scf", "pymongo", "oss2", "Crypto.Cipher.AES"):
+        for name in ("video_serverless.backend_scf", "pymongo", "boto3", "botocore.config"):
             dependency = importlib.import_module(name)
             assert Path(dependency.__file__).resolve().is_relative_to(task)
         page = module.main({"path": "/watch/", "httpMethod": "GET", "queryString": {"v": "FIXTURE"}}, None)
@@ -135,8 +146,8 @@ def backend_smoke():
               patch.object(Collection, "find") as find,
               patch.object(Collection, "count_documents", return_value=0) as count,
               patch.object(Collection, "insert_one")):
-            stage = "OSS dependency"
-            importlib.import_module("oss2")
+            stage = "S3 dependency"
+            importlib.import_module("boto3")
             stage = "runtime"
             module.get_runtime()
             stage = "dispatch"

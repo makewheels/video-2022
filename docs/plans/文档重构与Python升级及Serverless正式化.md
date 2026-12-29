@@ -58,5 +58,5 @@
 仍需云端权限或另行确认的事项：
 
 - 线上 `video-2022-backend` 仍为 Python3.12 运行时且 `BACKEND_READ_ONLY_PREVIEW=true`、使用只读 Mongo 账号；切换运行时需要 `UpdateFunctionConfiguration` 权限（当前 CI 子用户策略不含），需与 3.13 制品一起由有权限账号执行并复验原生依赖、上传与播放后，再决定开放写路由。
-- `video-2022-watch-demo` 函数、`/demo/*` 路由和独立函数移除需新入口验收后单独确认。
+- 2026-12-29 已删除 `video-2022-watch-demo` 和 `/demo/*`，真实观看函数继续运行。
 - 现网函数可恢复包与版本清单需用腾讯云凭据导出保存（不提交凭据）。

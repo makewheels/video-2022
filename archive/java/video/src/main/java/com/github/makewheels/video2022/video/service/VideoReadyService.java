@@ -1,6 +1,6 @@
 package com.github.makewheels.video2022.video.service;
 
-import com.aliyun.oss.model.StorageClass;
+import com.github.makewheels.video2022.oss.model.StorageClass;
 import com.github.makewheels.video2022.file.FileService;
 import com.github.makewheels.video2022.openapi.webhook.WebhookEventPublisher;
 import com.github.makewheels.video2022.video.VideoRepository;

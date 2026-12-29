@@ -759,9 +759,10 @@ class VideoTools:
         self, file_path: str, title: str | None = None, visibility: str | None = None
     ) -> dict[str, Any]:
         try:
-            import oss2
+            import boto3
+            from botocore.config import Config
         except ImportError:
-            raise RuntimeError("oss2 is required for real uploads; run `uv sync`")
+            raise RuntimeError("boto3 is required for real uploads; run `uv sync`")
 
         path = Path(file_path).expanduser().resolve()
         if not path.exists():
@@ -779,9 +780,17 @@ class VideoTools:
         video_id = create_data["videoId"]
 
         creds = _api_get(f"{base_url}/file/getUploadCredentials", {"fileId": file_id}, headers)
-        auth = oss2.StsAuth(creds["accessKeyId"], creds["secretKey"], creds["sessionToken"])
-        bucket = oss2.Bucket(auth, creds["endpoint"], creds["bucket"])
-        bucket.put_object_from_file(creds["key"], str(path))
+        endpoint = creds["endpoint"].strip().rstrip("/")
+        if not endpoint.startswith(("http://", "https://")):
+            endpoint = "https://s3." + endpoint if endpoint.startswith("oss-") else "https://" + endpoint
+        elif "://oss-" in endpoint:
+            endpoint = endpoint.replace("://oss-", "://s3.oss-")
+        client = boto3.client(
+            "s3", endpoint_url=endpoint, region_name=creds.get("region", "cn-beijing"),
+            aws_access_key_id=creds["accessKeyId"], aws_secret_access_key=creds["secretKey"],
+            aws_session_token=creds["sessionToken"],
+            config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}))
+        client.upload_file(str(path), creds["bucket"], creds["key"])
 
         _api_get(f"{base_url}/file/uploadFinish", {"fileId": file_id}, headers)
         _api_get(f"{base_url}/video/rawFileUploadFinish", {"videoId": video_id}, headers)

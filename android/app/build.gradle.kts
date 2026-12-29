@@ -80,7 +80,7 @@ dependencies {
     implementation(libs.hilt.work)
     ksp(libs.hilt.work.compiler)
 
-    implementation(libs.aliyun.oss)
+    implementation(libs.aws.android.s3)
     implementation(libs.datastore.preferences)
 
     testImplementation(libs.junit)

@@ -192,13 +192,9 @@ def test_legacy_missing_request_holder_is_checked_after_file_existence(database)
 
 @pytest.mark.parametrize("bad_metadata", [False, True])
 def test_sdk_adapter_reads_headers_and_closes_stream_even_when_mapping_fails(bad_metadata):
-    from oss2.models import GetObjectResult
-
     closed, calls = [], []
-    response = SimpleNamespace(status=200, request_id="fixture", headers={
-        "content-length": "123", "etag": '"fixture-etag"', "last-modified": "Thu, 01 Jan 1970 00:00:01 GMT"},
-        response=SimpleNamespace(close=lambda: closed.append(True)))
-    result = GetObjectResult(response)
+    result = SimpleNamespace(content_length=123, etag="fixture-etag", last_modified=1,
+                             close=lambda: closed.append(True))
     if bad_metadata:
         result.last_modified = "invalid"
 

@@ -9,9 +9,10 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.alibaba.sdk.android.oss.OSSClient
-import com.alibaba.sdk.android.oss.common.auth.OSSStsTokenCredentialProvider
-import com.alibaba.sdk.android.oss.model.PutObjectRequest
+import com.amazonaws.auth.BasicSessionCredentials
+import com.amazonaws.services.s3.AmazonS3Client
+import com.amazonaws.services.s3.model.ObjectMetadata
+import com.amazonaws.services.s3.model.PutObjectRequest
 import com.github.makewheels.video2022.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -53,22 +54,41 @@ class UploadWorker(
             createNotificationChannel()
             setForeground(createForegroundInfo(0))
 
-            val credentialProvider = OSSStsTokenCredentialProvider(accessKeyId, secretKey, sessionToken)
-            val ossClient = OSSClient(applicationContext, endpoint, credentialProvider)
+            val credentials = BasicSessionCredentials(accessKeyId, secretKey, sessionToken)
+            val s3Client = AmazonS3Client(credentials)
+            var s3Endpoint = endpoint.trim()
+            if (!s3Endpoint.startsWith("http")) {
+                s3Endpoint = if (s3Endpoint.startsWith("oss-")) "https://s3.$s3Endpoint" else "https://$s3Endpoint"
+            } else if (s3Endpoint.contains("://oss-")) {
+                s3Endpoint = s3Endpoint.replace("://oss-", "://s3.oss-")
+            }
+            s3Client.setEndpoint(s3Endpoint)
+            s3Client.setSignerRegionOverride("cn-beijing")
 
             val uri = android.net.Uri.parse(fileUri)
             val inputStream = applicationContext.contentResolver.openInputStream(uri)
                 ?: return@withContext Result.failure()
-            val bytes = inputStream.readBytes()
-            inputStream.close()
+            val bytes = inputStream.use { it.readBytes() }
 
-            val putRequest = PutObjectRequest(bucket, objectKey, bytes)
-            putRequest.setProgressCallback { _, currentSize, totalSize ->
-                val progress = if (totalSize > 0) currentSize.toFloat() / totalSize else 0f
-                setProgressAsync(workDataOf(KEY_PROGRESS to progress))
+            val metadata = ObjectMetadata()
+            metadata.contentLength = bytes.size.toLong()
+            val putRequest = PutObjectRequest(bucket, objectKey, bytes.inputStream(), metadata)
+            var transferred = 0L
+            var lastPercent = 0
+            putRequest.setGeneralProgressListener { event ->
+                transferred += event.bytesTransferred
+                val percent = (100L * transferred / bytes.size.coerceAtLeast(1)).toInt().coerceIn(0, 99)
+                if (percent > lastPercent) {
+                    lastPercent = percent
+                    setProgressAsync(workDataOf(KEY_PROGRESS to percent / 100f))
+                }
             }
-
-            ossClient.putObject(putRequest)
+            try {
+                s3Client.putObject(putRequest)
+            } finally {
+                s3Client.shutdown()
+            }
+            setProgressAsync(workDataOf(KEY_PROGRESS to 1f))
 
             notifyUploadFinish(fileId, videoId)
 

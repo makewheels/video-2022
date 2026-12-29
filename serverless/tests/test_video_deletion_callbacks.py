@@ -5,7 +5,6 @@ from unittest.mock import Mock
 
 import pytest
 from bson import ObjectId
-from oss2.exceptions import NoSuchKey
 from starlette.testclient import TestClient
 from test_playlist_crud import mongo as mongo
 from test_user_mongo_reads import golden_document
@@ -17,6 +16,7 @@ from video_serverless.adapters.mongo_file_uploads import MongoUploadFiles
 from video_serverless.adapters.mongo_local_covers import MongoLocalCovers
 from video_serverless.adapters.mongo_raw_file_completion import MongoRawFileCompletion
 from video_serverless.adapters.mongo_video_deletion import MongoVideoDeletion
+from video_serverless.adapters.s3_storage import NoSuchKey
 from video_serverless.adapters.user_asgi import create_user_asgi
 from video_serverless.backend_bootstrap import build_backend_application
 from video_serverless.business.cloud_task_callback import CloudTaskCallback

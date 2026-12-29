@@ -204,9 +204,10 @@ def upload(ctx, filepath, title, description, visibility, video_type):  # noqa: 
         print_error(f"File not found: {filepath}")
         return
     try:
-        import oss2
+        from video_cli.s3_storage import upload_file as s3_upload_file
+        import boto3  # noqa: F401
     except ImportError:
-        print_error("oss2 is required for upload. Install with: pip install oss2")
+        print_error("boto3 is required for upload. Install with: pip install boto3")
         return
 
     filename = os.path.basename(filepath)
@@ -231,16 +232,10 @@ def upload(ctx, filepath, title, description, visibility, video_type):  # noqa: 
         file_id = created.get("fileId")
         video_id = created.get("videoId")
 
-        # 2. Fetch scoped STS credentials + target OSS key
+        # 2. Fetch scoped STS credentials + target object key
         creds = get("/file/getUploadCredentials", {"fileId": file_id}, base_url=base_url, token=token)
-        endpoint = creds["endpoint"]
-        if not endpoint.startswith("http"):
-            endpoint = "https://" + endpoint
 
-        # 3. Multipart upload to OSS (resumable, with progress)
-        auth = oss2.StsAuth(creds["accessKeyId"], creds["secretKey"], creds["sessionToken"])
-        bucket = oss2.Bucket(auth, endpoint, creds["bucket"])
-
+        # 3. Multipart upload through the S3-compatible endpoint (with progress)
         last = {"pct": -1}
 
         def _progress(consumed, total):
@@ -250,15 +245,7 @@ def upload(ctx, filepath, title, description, visibility, video_type):  # noqa: 
                     last["pct"] = pct
                     click.echo(f"\rUploading... {pct}%", nl=False, err=True)
 
-        oss2.resumable_upload(
-            bucket,
-            creds["key"],
-            filepath,
-            multipart_threshold=5 * 1024 * 1024,
-            part_size=1024 * 1024,
-            num_threads=3,
-            progress_callback=_progress,
-        )
+        s3_upload_file(creds, filepath, creds["key"], progress_callback=_progress)
         click.echo("", err=True)
 
         # 4. Mark raw file upload finished
@@ -317,9 +304,10 @@ def upload_local(ctx, filepath, title, description, visibility, no_cover):  # no
         return
     try:
         lt.ensure_tools()
-        import oss2  # noqa: F401 - required for OSS upload
+        from video_cli.s3_storage import upload_file as s3_upload_file
+        import boto3  # noqa: F401 - required for S3 upload
     except ImportError:
-        print_error("oss2 is required for upload. Install with: pip install oss2")
+        print_error("boto3 is required for upload. Install with: pip install boto3")
         return
     except RuntimeError as e:
         print_error(str(e))
@@ -359,11 +347,6 @@ def upload_local(ctx, filepath, title, description, visibility, no_cover):  # no
 
         # 2. Upload the raw file to OSS (so "download original" keeps working)
         creds = get("/file/getUploadCredentials", {"fileId": file_id}, base_url=base_url, token=token)
-        endpoint = creds["endpoint"]
-        if not endpoint.startswith("http"):
-            endpoint = "https://" + endpoint
-        auth = oss2.StsAuth(creds["accessKeyId"], creds["secretKey"], creds["sessionToken"])
-        raw_bucket = oss2.Bucket(auth, endpoint, creds["bucket"])
         last = {"pct": -1}
 
         def _progress(consumed, total):
@@ -373,11 +356,7 @@ def upload_local(ctx, filepath, title, description, visibility, no_cover):  # no
                     last["pct"] = pct
                     click.echo(f"\rUploading raw... {pct}%", nl=False, err=True)
 
-        oss2.resumable_upload(
-            raw_bucket, creds["key"], filepath,
-            multipart_threshold=5 * 1024 * 1024, part_size=1024 * 1024,
-            num_threads=3, progress_callback=_progress,
-        )
+        s3_upload_file(creds, filepath, creds["key"], progress_callback=_progress)
         click.echo("", err=True)
         get("/file/uploadFinish", {"fileId": file_id}, base_url=base_url, token=token)
 

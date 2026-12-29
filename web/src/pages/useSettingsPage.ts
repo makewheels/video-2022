@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { UserProfile, UploadCredentials } from '../types';
 import api from '../utils/api';
 import { useToast } from '../utils/toast';
-import OSS from 'ali-oss';
+import { uploadToS3 } from '../utils/s3Upload';
 
 export function useSettingsPage() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -80,18 +80,8 @@ export function useSettingsPage() {
       });
       const creds = credRes.data.data as UploadCredentials;
 
-      // 3. 上传到 OSS
-      const client = new OSS({
-        endpoint: creds.endpoint,
-        accessKeyId: creds.accessKeyId,
-        accessKeySecret: creds.secretKey,
-        stsToken: creds.sessionToken,
-        bucket: creds.bucket,
-      });
-
-      await client.multipartUpload(creds.key, file, {
-        progress: (p: number) => setUploadProgress(Math.round(p * 100)),
-      });
+      // 3. 上传到对象存储（S3 兼容协议）
+      await uploadToS3(creds, file, (percent) => setUploadProgress(percent));
 
       // 4. 通知上传完成
       await api.get('/user/avatarUploadFinish', { params: { fileId } });

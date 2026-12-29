@@ -1,7 +1,7 @@
 package com.github.makewheels.video2022.cover;
 
 import com.alibaba.fastjson.JSONObject;
-import com.aliyun.oss.model.CannedAccessControlList;
+import com.github.makewheels.video2022.oss.model.CannedAccessControlList;
 import com.github.makewheels.video2022.file.FileRepository;
 import com.github.makewheels.video2022.file.FileService;
 import com.github.makewheels.video2022.file.bean.File;

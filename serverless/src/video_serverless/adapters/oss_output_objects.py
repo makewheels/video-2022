@@ -42,7 +42,7 @@ class OssOutputObjects:
             result.close()
 
     def cover_metadata(self, key):
-        from oss2.exceptions import NoSuchKey, OssError
+        from video_serverless.adapters.s3_storage import NoSuchKey, OssError
 
         try:
             return self.metadata(key)
@@ -52,7 +52,7 @@ class OssOutputObjects:
             raise OSError("Could not read cover metadata") from None
 
     def publish_cover(self, key):
-        from oss2.exceptions import OssError
+        from video_serverless.adapters.s3_storage import OssError
 
         try:
             self._bucket.put_object_acl(key, "public-read")

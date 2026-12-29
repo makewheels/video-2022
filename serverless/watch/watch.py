@@ -14,12 +14,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-import oss2
 from pymongo import MongoClient
 
 from video_serverless import backend_scf
 from video_serverless.adapters.hmac_access_signatures import HmacAccessSignatures
 from video_serverless.adapters.mongo_file_redirects import MongoFileRedirectKeys
+from video_serverless.adapters.s3_storage import S3Bucket
 from video_serverless.backend_bootstrap import build_backend_application
 from video_serverless.backend_runtime import SignedUrls
 from video_serverless.business.file_access import FileRedirects
@@ -31,9 +31,9 @@ db = MongoClient(
     serverSelectionTimeoutMS=4000, socketTimeoutMS=5000,
 )[name]
 base = "https://serverless.oneclick.video/watch"
-bucket = oss2.Bucket(
-    oss2.Auth(cfg["id"], cfg["secret"]), "https://oss-cn-beijing.aliyuncs.com",
-    cfg.get("bucket", "video-2022-dev"))
+bucket = S3Bucket(
+    cfg.get("bucket", "video-2022-dev"), endpoint=cfg.get("endpoint", "s3.oss-cn-beijing.aliyuncs.com"),
+    region=cfg.get("region", "cn-beijing"), access_key_id=cfg["id"], secret_key=cfg["secret"])
 
 
 class Scoped(SignedUrls):

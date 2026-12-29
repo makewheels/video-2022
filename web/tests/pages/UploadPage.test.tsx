@@ -13,8 +13,11 @@ vi.mock('../../src/utils/auth', () => ({
 vi.mock('../../src/utils/toast', () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
-vi.mock('ali-oss', () => ({
-  default: vi.fn(),
+vi.mock('@aws-sdk/client-s3', () => ({
+  S3Client: vi.fn(),
+}));
+vi.mock('@aws-sdk/lib-storage', () => ({
+  Upload: vi.fn(),
 }));
 
 import { requireAuth } from '../../src/utils/auth';

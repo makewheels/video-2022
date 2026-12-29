@@ -320,26 +320,19 @@ def extract_cover(input_path, out_path, at_seconds):
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def _bucket(credentials):
-    import oss2
-    endpoint = credentials["endpoint"]
-    if not endpoint.startswith("http"):
-        endpoint = "https://" + endpoint
-    auth = oss2.StsAuth(credentials["accessKeyId"], credentials["secretKey"],
-                        credentials["sessionToken"])
-    return oss2.Bucket(auth, endpoint, credentials["bucket"])
-
-
 def upload_dir(credentials, local_dir, oss_prefix):
     """Upload every file in local_dir to oss_prefix/<filename>."""
-    bucket = _bucket(credentials)
+    from video_cli.s3_storage import upload_paths
     prefix = oss_prefix.rstrip("/")
+    mapping = []
     for name in sorted(os.listdir(local_dir), key=lambda n: (n.endswith(".m3u8"), n)):
         local_path = os.path.join(local_dir, name)
         if os.path.isfile(local_path):
-            bucket.put_object_from_file(prefix + "/" + name, local_path)
+            mapping.append((local_path, prefix + "/" + name))
+    upload_paths(credentials, mapping)
 
 
 def upload_file(credentials, local_path, key):
-    """Upload a single local file to an exact OSS key."""
-    _bucket(credentials).put_object_from_file(key, local_path)
+    """Upload a single local file to an exact object key."""
+    from video_cli.s3_storage import upload_paths
+    upload_paths(credentials, [(local_path, key)])

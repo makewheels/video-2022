@@ -9,7 +9,7 @@ from video_serverless.ports.output_validation import OutputManifest, OutputObjec
 
 class OssCloudObjects(OssOutputObjects):
     def manifest(self, key):
-        from oss2.exceptions import NoSuchKey, OssError
+        from video_serverless.adapters.s3_storage import NoSuchKey, OssError
 
         try:
             content = self.read_text(key)

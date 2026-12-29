@@ -18,18 +18,21 @@ def adapter(transport=None):
 
 
 @pytest.mark.parametrize("key,encoded,signature", [
-    ("avatar/fixture/file", "avatar/fixture/file", "SVctcazaUJITaO9ftqrpHpJxoHM%3D"),
+    ("avatar/fixture/file", "avatar/fixture/file",
+     "88fcca0aa87d5a1516a472588bf809252ddc4b27bbbdbb113608059d78a4c844"),
     ("avatar/中文 空格+?%/file", "avatar/%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%2B%3F%25/file",
-     "YTNv2WPMth7XSHa3Dwd4EbIQiXU%3D"),
+     "6366bc52e66e032e3f223f36b1262dd42a3d5602f90c33218ba875f6c614b864"),
 ])
-def test_download_signature_matches_locked_java_oss_3_16_3_probe(key, encoded, signature):
-    # Actual Java SDK output with synthetic keys and expiration2040-01-01T00:00:00Z.
+def test_download_signature_uses_s3_sigv4_for_literal_key_paths(key, encoded, signature):
     signer = OssAvatars(bucket="fixture-bucket", endpoint="oss-cn-beijing.aliyuncs.com",
                         access_key_id="fixture-access", secret_key="fixture-secret", role_arn="fixture",
                         clock=lambda: datetime(2039, 12, 31, tzinfo=UTC))
     assert signer.sign(key, 86400) == (
-        "https://fixture-bucket.oss-cn-beijing.aliyuncs.com/" + encoded +
-        "?Expires=2208988800&OSSAccessKeyId=fixture-access&Signature=" + signature
+        "https://fixture-bucket.s3.oss-cn-beijing.aliyuncs.com/" + encoded +
+        "?X-Amz-Algorithm=AWS4-HMAC-SHA256"
+        "&X-Amz-Credential=fixture-access%2F20391231%2Fcn-beijing%2Fs3%2Faws4_request"
+        "&X-Amz-Date=20391231T000000Z&X-Amz-Expires=86400&X-Amz-SignedHeaders=host"
+        "&X-Amz-Signature=" + signature
     )
 
 
@@ -43,9 +46,9 @@ def test_head_uses_signed_https_and_only_404_means_absent(status, expected):
 
     assert adapter(transport).exists("avatar/key") is expected
     method, url, headers = calls[0]
-    assert method == "HEAD" and url == "https://fixture-bucket.oss-cn-beijing.aliyuncs.com/avatar/key"
-    assert headers["Date"] == "Sun, 01 Jan 2040 00:00:00 GMT"
-    assert headers["Authorization"].startswith("OSS fixture-access:")
+    assert method == "HEAD" and url == "https://fixture-bucket.s3.oss-cn-beijing.aliyuncs.com/avatar/key"
+    assert headers["x-amz-date"] == "20400101T000000Z"
+    assert headers["Authorization"].startswith("AWS4-HMAC-SHA256 Credential=fixture-access/20400101/")
 
 
 def test_permission_error_does_not_turn_into_object_absence():
@@ -72,6 +75,7 @@ def test_sts_duration_session_credentials_and_no_cloud_calls():
     # Actual RpcSignatureComposer from the project's aliyun-java-sdk-core4.6.2.
     assert query["Signature"] == ["Ya5XgS46AmNFymqyIJIvqgRRhR4="]
     assert credentials.key == "avatar/key" and credentials.session_token == "fixture-temporary-session"
+    assert credentials.endpoint == "oss-cn-beijing.aliyuncs.com"
     assert "fixture-temporary-secret" not in repr(credentials)
 
 

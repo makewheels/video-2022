@@ -74,6 +74,7 @@ export interface UploadCredentials {
   key: string;
   bucket: string;
   endpoint: string;
+  region?: string;
   accessKeyId: string;
   secretKey: string;
   sessionToken: string;

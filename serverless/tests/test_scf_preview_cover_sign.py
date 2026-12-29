@@ -63,8 +63,8 @@ def test_oss_signing_mode_signs_real_oss_urls_over_https(public_db, monkeypatch)
     data = json.loads(reply["body"])["data"]
     assert data["total"] == 1
     cover_url = data["list"][0]["coverUrl"]
-    assert cover_url.startswith("https://video-2022-dev.oss-cn-beijing.aliyuncs.com/covers/2026/a%20b.jpg?")
-    assert "OSSAccessKeyId=fake-ak" in cover_url and "Signature=" in cover_url
+    assert cover_url.startswith("https://video-2022-dev.s3.oss-cn-beijing.aliyuncs.com/covers/2026/a%20b.jpg?")
+    assert "X-Amz-Credential=fake-ak%2F" in cover_url and "X-Amz-Signature=" in cover_url
     video.find.assert_called_once_with({"visibility": "PUBLIC"}, projection=PROJECTIONS["video"])
     cover.find.assert_called_once_with({"_id": {"$in": ["c1"]}}, projection=PROJECTIONS["cover"])
 

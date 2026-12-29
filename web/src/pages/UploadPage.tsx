@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, type DragEvent, type ChangeEvent, type RefObject } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Playlist, UploadCredentials } from '../types';
-import OSS from 'ali-oss';
+import { uploadToS3 } from '../utils/s3Upload';
 import api from '../utils/api';
 import { requireAuth } from '../utils/auth';
 import { useToast } from '../utils/toast';
@@ -39,25 +39,6 @@ function formatFileSize(bytes: number): string {
   return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
 }
 
-async function performOSSUpload(
-  creds: UploadCredentials,
-  file: File,
-  onProgress: (percent: number) => void,
-): Promise<void> {
-  const client = new OSS({
-    endpoint: creds.endpoint,
-    accessKeyId: creds.accessKeyId,
-    accessKeySecret: creds.secretKey,
-    stsToken: creds.sessionToken,
-    bucket: creds.bucket,
-  });
-  await client.multipartUpload(creds.key, file, {
-    parallel: 2,
-    partSize: 512 * 1024,
-    progress: (p) => onProgress(Math.round(p * 100)),
-  });
-}
-
 async function doUpload(
   file: File,
   setProgress: (n: number) => void,
@@ -74,7 +55,7 @@ async function doUpload(
       params: { fileId: data.fileId },
     });
     const creds = credRes.data.data as UploadCredentials;
-    await performOSSUpload(creds, file, setProgress);
+    await uploadToS3(creds, file, setProgress);
     await api.get('/file/uploadFinish', { params: { fileId: data.fileId } });
     await api.get('/video/rawFileUploadFinish', { params: { videoId: data.videoId } });
     toast('上传完成', 'success');

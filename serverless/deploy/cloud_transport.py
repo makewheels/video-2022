@@ -3,7 +3,6 @@ import io
 import json
 import urllib.parse
 import urllib.request
-from xml.etree import ElementTree
 
 from release_plan import BUCKET, FUNCTION, PREFIX, REGION, DeploymentError, digest
 
@@ -80,40 +79,31 @@ class Functions:
 
 class Objects:
     def __init__(self, access_key, secret_key):
-        import oss2
-        self.sdk = oss2
-        self.bucket = oss2.Bucket(oss2.Auth(access_key, secret_key), f"https://oss-{REGION}.aliyuncs.com", BUCKET)
+        import boto3
+        from botocore.config import Config
+        self.client = boto3.client(
+            "s3", endpoint_url=f"https://s3.oss-{REGION}.aliyuncs.com", region_name=REGION,
+            aws_access_key_id=access_key, aws_secret_access_key=secret_key,
+            config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}))
 
     def require_unversioned(self):
         try:
-            # Parse the bounded reply so a namespace cannot hide the versioning field.
-            response = self.bucket._Bucket__do_bucket("GET", params={"bucketInfo": ""})
-            body = response.read(MAX_BUCKET_INFO_BYTES + 1)
+            status = self.client.get_bucket_versioning(Bucket=BUCKET)
         except Exception as error:
-            raise CloudError(getattr(error, "code", None) or type(error).__name__, "oss:GetBucketInfo") from None
-        if response.status != 200 or len(body) > MAX_BUCKET_INFO_BYTES or b"<!DOCTYPE" in body or b"<!ENTITY" in body:
-            raise DeploymentError("Unexpected OSS bucket info response")
-        try:
-            root = ElementTree.fromstring(body)
-        except ElementTree.ParseError:
-            raise DeploymentError("Invalid OSS bucket info XML") from None
-        namespace = "{" + OSS_XML_NAMESPACE + "}" if root.tag.startswith("{") else ""
-        if root.tag != namespace + "BucketInfo" or root.attrib or len(root) != 1:
-            raise DeploymentError("Unexpected OSS bucket info XML root")
-        bucket = root[0]
-        names = bucket.findall(namespace + "Name")
-        if (bucket.tag != namespace + "Bucket" or bucket.attrib or len(names) != 1
-                or names[0].text != BUCKET):
-            raise DeploymentError("Unexpected OSS bucket info XML bucket")
-        if any(node.tag.rsplit("}", 1)[-1] == "Versioning" for node in bucket):
+            raise CloudError(getattr(error, "code", None) or type(error).__name__,
+                             "oss:GetBucketVersioning") from None
+        if isinstance(status, dict) and status.get("Status") in {"Enabled", "Suspended"}:
             raise DeploymentError("Immutable release upload requires an unversioned OSS bucket")
 
     def get(self, key):
         if not key.startswith(PREFIX):
             raise DeploymentError("Object key outside isolated release prefix")
         try:
-            result = self.bucket.get_object(key)
-            data = result.read(MAX_BYTES + 1)
+            result = self.client.get_object(Bucket=BUCKET, Key=key)
+            try:
+                data = result["Body"].read(MAX_BYTES + 1)
+            finally:
+                result["Body"].close()
             if len(data) > MAX_BYTES:
                 raise DeploymentError("Object exceeds project limit")
             return data
@@ -125,15 +115,25 @@ class Objects:
     def immutable_put(self, key, data):
         if not key.startswith(PREFIX):
             raise DeploymentError("Object key outside isolated release prefix")
-        # OSS ignores forbid-overwrite for Enabled AND Suspended buckets.
-        # Do not disable a shared bucket's versioning to make a release pass.
+        # OSS S3 compatibility does not implement conditional writes; enforce absence first,
+        # then verify the stored bytes by readback.
         self.require_unversioned()
         try:
-            self.bucket.put_object(key, data, headers={"x-oss-forbid-overwrite": "true",
-                "x-oss-object-acl": "private", "x-oss-meta-sha256": digest(data)})
-        except self.sdk.exceptions.ServerError as error:
-            if error.status != 409:
-                raise CloudError(error.code, "oss:PutObject") from None
+            try:
+                self.client.head_object(Bucket=BUCKET, Key=key)
+                raise CloudError("ObjectAlreadyExists", "oss:PutObject")
+            except CloudError:
+                raise
+            except Exception as error:
+                status = (getattr(error, "response", {}) or {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
+                if status != 404:
+                    raise
+            self.client.put_object(Bucket=BUCKET, Key=key, Body=data, ACL="private",
+                                   Metadata={"sha256": digest(data)})
+        except CloudError:
+            raise
+        except DeploymentError:
+            raise
         except Exception as error:
             raise CloudError(getattr(error, "code", None) or type(error).__name__, "oss:PutObject") from None
         if self.get(key) != data:

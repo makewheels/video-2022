@@ -1,13 +1,11 @@
 from types import SimpleNamespace
 
 import pytest
-from oss2.exceptions import ServerError
-from oss2.models import HeadObjectResult
-from requests.structures import CaseInsensitiveDict
 from starlette.testclient import TestClient
 from test_file_uploads import backend
 
 from video_serverless.adapters.oss_object_metadata import OssObjectMetadata
+from video_serverless.adapters.s3_storage import ServerError
 from video_serverless.adapters.user_asgi import create_user_asgi
 from video_serverless.object_metadata_application import METADATA_PATH
 
@@ -27,10 +25,9 @@ class Bucket:
     def head_object(self, key):
         self.calls.append(key)
         if key.endswith("/missing"):
-            raise ServerError(404, {}, b"", {})
-        headers = CaseInsensitiveDict({"content-length": str(len(self.calls)), "etag": '"abc"',
-                                       "content-type": "video/mp4", "last-modified": "Thu, 01 Jan 1970 00:00:01 GMT"})
-        return HeadObjectResult(SimpleNamespace(status=200, request_id="test", headers=headers))
+            raise ServerError(404, "NoSuchKey")
+        return SimpleNamespace(content_length=len(self.calls), etag="abc", content_type="video/mp4",
+                               last_modified=1)
 
 
 @pytest.fixture

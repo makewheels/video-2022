@@ -23,8 +23,8 @@ packages = ["src/video_serverless"]
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "httpx>=0.28,<1", "ruff>=0.14,<1"]
-backend = ["oss2==2.18.4", "pycryptodome>=3.20,<4"]
-deployment = ["alibabacloud-fc20230330==4.8.3", "oss2==2.18.4", "pycryptodome>=3.20,<4", "bcrypt>=4.1,<5"]
+backend = ["boto3>=1.35,<2"]
+deployment = ["alibabacloud-fc20230330==4.8.3", "boto3>=1.35,<2", "bcrypt>=4.1,<5"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

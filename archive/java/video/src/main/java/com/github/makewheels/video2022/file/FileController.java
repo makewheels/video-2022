@@ -1,7 +1,7 @@
 package com.github.makewheels.video2022.file;
 
 import com.alibaba.fastjson.JSONObject;
-import com.aliyun.oss.model.OSSObject;
+import com.github.makewheels.video2022.oss.model.OSSObject;
 import com.github.makewheels.video2022.etc.check.CheckService;
 import com.github.makewheels.video2022.system.context.RequestUtil;
 import com.github.makewheels.video2022.system.response.Result;

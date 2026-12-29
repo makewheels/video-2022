@@ -1,4 +1,4 @@
-"""Read metadata from an explicitly supplied oss2 Bucket."""
+"""Read metadata from an explicitly supplied S3-compatible bucket."""
 
 from video_serverless.ports.object_metadata import ObjectMetadata
 
@@ -8,7 +8,7 @@ class OssObjectMetadata:
         self.bucket = bucket
 
     def head(self, key):
-        from oss2.exceptions import ServerError
+        from video_serverless.adapters.s3_storage import ServerError
 
         try:
             result = self.bucket.head_object(key)

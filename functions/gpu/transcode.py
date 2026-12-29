@@ -113,8 +113,8 @@ def handle_transcode(input_path: str, work_dir: str, oss, body: dict) -> dict:
                "-hls_time", str(segment_seconds), "-hls_playlist_type", "vod", "-hls_list_size", "0"]
     if segment_type == "fmp4":
         package += ["-tag:v", "hvc1", "-hls_segment_type", "fmp4"]
-    package += ["-hls_segment_filename", os.path.join(hls_dir, segment_pattern),
-                "-f", "hls", os.path.join(hls_dir, playlist_name)]
+    package += ["-hls_segment_filename", os.path.join(hls_dir, segment_pattern).replace("\\", "/"),
+                "-f", "hls", os.path.join(hls_dir, playlist_name).replace("\\", "/")]
     result = subprocess.run(package, capture_output=True, text=True, check=False, timeout=3600)
     if result.returncode != 0:
         raise RuntimeError("HLS 封装失败: " + result.stderr[-500:])

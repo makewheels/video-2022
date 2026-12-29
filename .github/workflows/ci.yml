@@ -104,7 +104,7 @@ jobs:
       - name: Test CPU and GPU functions
         env:
           PYTHONDONTWRITEBYTECODE: '1'
-        run: uv run --isolated --managed-python --python 3.13.11 --no-project --with pytest --with oss2==2.18.4 --with av==16.0.1 pytest functions/tests -p no:cacheprovider
+        run: uv run --isolated --managed-python --python 3.13.11 --no-project --with pytest --with 'boto3>=1.35,<2' --with av==16.0.1 pytest functions/tests -p no:cacheprovider
       - name: Set up Docker Buildx for changed prototype
         if: steps.gpu-image.outputs.required == 'true'
         uses: docker/setup-buildx-action@v4

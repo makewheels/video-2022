@@ -6,9 +6,9 @@ import logging
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import oss2
 import requests
 
+from .storage import S3Store
 from .worker import Task, Worker
 
 logger = logging.getLogger(__name__)
@@ -16,8 +16,9 @@ logger = logging.getLogger(__name__)
 def build_worker():
     token = os.environ.get("OSS_SESSION_TOKEN")
     key, secret = os.environ["OSS_ACCESS_KEY_ID"], os.environ["OSS_ACCESS_KEY_SECRET"]
-    auth = oss2.StsAuth(key, secret, token) if token else oss2.Auth(key, secret)
-    bucket = oss2.Bucket(auth, os.environ["OSS_ENDPOINT"], os.environ["OSS_BUCKET"], connect_timeout=30)
+    bucket = S3Store(os.environ["OSS_BUCKET"], endpoint=os.environ["OSS_ENDPOINT"],
+                     region=os.environ.get("S3_REGION"),
+                     access_key_id=key, secret_key=secret, session_token=token)
     callback_url, callback_secret = os.environ["CALLBACK_URL"], os.environ["CALLBACK_SECRET"]
     if not callback_url.startswith("https://"):
         raise ValueError("Callback must use HTTPS")

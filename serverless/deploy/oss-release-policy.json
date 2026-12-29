@@ -3,7 +3,7 @@
   "Statement": [
     {
       "Effect": "Allow",
-      "Action": ["oss:GetBucketInfo"],
+      "Action": ["oss:GetBucketInfo", "oss:GetBucketVersioning"],
       "Resource": ["acs:oss:*:*:video-2022-prod"]
     },
     {

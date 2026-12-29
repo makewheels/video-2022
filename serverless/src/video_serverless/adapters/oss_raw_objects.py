@@ -1,4 +1,4 @@
-"""Stream from an explicitly supplied oss2 Bucket."""
+"""Stream from an explicitly supplied S3-compatible bucket."""
 
 import hashlib
 
@@ -14,8 +14,7 @@ class OssRawObjects:
             while chunk := result.read(1024 * 1024):
                 digest.update(chunk)
         finally:
-            # oss2 GetObjectResult wraps the requests response that owns the connection.
-            result.resp.response.close()
+            result.close()
         return digest.hexdigest()
 
     def exists(self, key):

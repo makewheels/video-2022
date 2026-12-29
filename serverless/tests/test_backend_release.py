@@ -1,6 +1,7 @@
 """Integrated backend packaging and safe rejection checks."""
 
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -24,7 +25,7 @@ def test_backend_export_contains_runtime_only(monkeypatch, tmp_path, flavor):
     monkeypatch.setattr(builder, "check_host", lambda: None)
     monkeypatch.setattr(builder, "clean_head", lambda repo: "a" * 40)
     monkeypatch.setattr(builder, "source_inputs", lambda *args: {
-        "serverless/" + name: (ROOT / name).read_bytes()
+        "serverless/" + name: (ROOT / name).read_bytes().replace(b"\r\n", b"\n")
         for name in ["pyproject.toml", "uv.lock", *("release/" + tool for tool in builder.TOOLS)]
     })
     commands = []
@@ -45,8 +46,8 @@ def test_backend_export_contains_runtime_only(monkeypatch, tmp_path, flavor):
     import tomllib
 
     groups = tomllib.loads((ROOT / "pyproject.toml").read_text())["dependency-groups"]
-    assert "oss2==2.18.4" in groups["backend"] and "pycryptodome>=3.20,<4" in groups["backend"]
-    assert {install[i + 1] for i, arg in enumerate(install) if arg == "--no-binary"} == {"oss2", "crcmod"}
+    assert any(item.startswith("boto3") for item in groups["backend"])
+    assert not any(arg == "--no-binary" for arg in install)
 
 
 def test_backend_zip_runs_route(monkeypatch):
@@ -74,8 +75,8 @@ def test_smoke_rejects_without_body(monkeypatch, status):
 
 
 def test_missing_sdk_fails_before_dispatch(monkeypatch):
-    monkeypatch.setitem(sys.modules, "oss2", None)
-    with pytest.raises(RuntimeError, match="^Backend ZIP smoke failed at OSS dependency$"):
+    monkeypatch.setitem(sys.modules, "boto3", None)
+    with pytest.raises(RuntimeError, match="^Backend ZIP smoke failed at S3 dependency$"):
         smoke_release.backend_smoke()
 
 
@@ -187,15 +188,16 @@ def test_preview_zip_cold_start():
     from release_support import canonical_zip
 
     source = ROOT / "src"
-    payload = {str(path.relative_to(source)): path.read_bytes()
+    payload = {path.relative_to(source).as_posix(): path.read_bytes()
                for path in (source / "video_serverless").rglob("*.py")}
     # Load the working tree package from the archive, using installed host dependencies.
     script = """
+import os
 import sys
 sys.path[:0] = sys.argv[1:]
 from video_serverless import backend_fc
 from smoke_release import preview_smoke
-assert backend_fc.__file__.startswith(sys.argv[1] + "/")
+assert backend_fc.__file__.startswith(sys.argv[1] + os.sep)
 preview_smoke(backend_fc)
 """
     root = Path(tempfile.gettempdir()).resolve()
@@ -204,8 +206,11 @@ preview_smoke(backend_fc)
         assert directory.parent == root and directory.name.startswith("preview-zip-")
         archive = directory / "payload.zip"
         canonical_zip(payload, archive)
+        env = {"TMPDIR": str(root)}
+        if os.name == "nt":
+            env.update(SystemRoot=os.environ["SystemRoot"], TEMP=str(root), TMP=str(root))
         subprocess.run([sys.executable, "-I", "-B", "-c", script, str(archive), str(ROOT / "release")],
-                       check=True, cwd=directory, env={"TMPDIR": str(root)})
+                       check=True, cwd=directory, env=env)
 
 
 def test_preview_missing_reader_never_uses_legacy(backend_release):

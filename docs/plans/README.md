@@ -1,9 +1,10 @@
 # 计划索引
 
-2026-12-29 核对。当前生产流量仍由 Java（`oneclick.video`）承载，Python/SCF 在 `serverless.oneclick.video` 推进正式化，MongoDB 是现用数据库。正在推进的计划分为三条线：
+2026-12-29 核对。当前生产流量仍由 Java（`oneclick.video`）承载，Python/SCF 在 `serverless.oneclick.video` 推进正式化，MongoDB 是现用数据库。正在推进的计划如下：
 
 | 计划 | 当前状态 | 文档 |
 |---|---|---|
+| OSS 兼容协议 | 分支验证中，生产未切换 | [S3 交接与验收](OSS改用S3协议-交接.md) · [初始方案](OSS改用S3协议.md) |
 | Serverless 正式化 | 观看页源码与 `watch` flavor 已入库并可重现构建/冒烟；Python 3.13.11 统一完成仓库侧改动。主后端云端运行时仍为 Python3.12、线上仍只读预览，切换待有云端权限的账号执行 | [文档重构与 Python 升级及 Serverless 正式化](文档重构与Python升级及Serverless正式化.md) · [环境隔离与验收](环境隔离与验收.md) · [历史实施台账](serverless-backend/progress.md) |
 | Tablestore 迁移 | 仅方案与工程量评估，未开通、未建表、未迁数据 | [Tablestore 迁移](Tablestore迁移.md) |
 | Java 退役 | 源码已归档到 `archive/java/` 并保留构建，正式站在线；退役另排 | [迁移路线图](迁移路线图.md) · [迁移事实清单](迁移事实清单.md) |

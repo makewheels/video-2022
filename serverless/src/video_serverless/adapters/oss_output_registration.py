@@ -1,4 +1,4 @@
-"""Explicit OSS registration reads; signed HTTP transport is supplied, never created here."""
+"""Explicit object registration reads; signed HTTP transport is supplied, never created here."""
 
 from datetime import UTC, datetime
 
@@ -17,7 +17,7 @@ class OssOutputRegistration(OssOutputObjects):
         self._http_get, self._warning = http_get, warning
 
     def read_sidecar(self, key):
-        from oss2.exceptions import OssError
+        from video_serverless.adapters.s3_storage import OssError
 
         try:
             content = self.read_text(key)
@@ -30,7 +30,7 @@ class OssOutputRegistration(OssOutputObjects):
         return self._http_get(self._bucket.sign_url("GET", key, 600))
 
     def cover_size(self, key):
-        from oss2.exceptions import NoSuchKey
+        from video_serverless.adapters.s3_storage import NoSuchKey
 
         try:
             return self.size(key)

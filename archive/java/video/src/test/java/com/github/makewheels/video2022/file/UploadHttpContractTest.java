@@ -2,8 +2,8 @@ package com.github.makewheels.video2022.file;
 
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
-import com.aliyun.oss.model.OSSObject;
-import com.aliyun.oss.model.ObjectMetadata;
+import com.github.makewheels.video2022.oss.model.OSSObject;
+import com.github.makewheels.video2022.oss.model.ObjectMetadata;
 import com.github.makewheels.video2022.BaseIntegrationTest;
 import com.github.makewheels.video2022.utils.IdService;
 import com.github.makewheels.video2022.video.service.RawFileService;

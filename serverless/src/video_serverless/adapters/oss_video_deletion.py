@@ -9,7 +9,7 @@ class OssVideoDeletion:
         return self.bucket.object_exists(key)
 
     def delete(self, key):
-        from oss2.exceptions import NoSuchKey
+        from video_serverless.adapters.s3_storage import NoSuchKey
 
         try:
             self.bucket.delete_object(key)

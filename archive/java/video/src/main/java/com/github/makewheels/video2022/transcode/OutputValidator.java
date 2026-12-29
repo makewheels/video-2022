@@ -1,7 +1,7 @@
 package com.github.makewheels.video2022.transcode;
 
 import com.alibaba.fastjson.JSONObject;
-import com.aliyun.oss.model.OSSObject;
+import com.github.makewheels.video2022.oss.model.OSSObject;
 import com.github.makewheels.video2022.file.FileService;
 import com.github.makewheels.video2022.transcode.bean.Transcode;
 import jakarta.annotation.Resource;

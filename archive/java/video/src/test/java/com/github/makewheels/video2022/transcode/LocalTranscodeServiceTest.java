@@ -2,10 +2,10 @@ package com.github.makewheels.video2022.transcode;
 
 import cn.hutool.http.HttpUtil;
 import com.alibaba.fastjson.JSONObject;
-import com.aliyun.oss.model.OSSObject;
-import com.aliyun.oss.model.OSSObjectSummary;
-import com.aliyun.oss.model.ObjectMetadata;
-import com.aliyun.oss.model.StorageClass;
+import com.github.makewheels.video2022.oss.model.OSSObject;
+import com.github.makewheels.video2022.oss.model.OSSObjectSummary;
+import com.github.makewheels.video2022.oss.model.ObjectMetadata;
+import com.github.makewheels.video2022.oss.model.StorageClass;
 import com.github.makewheels.video2022.BaseIntegrationTest;
 import com.github.makewheels.video2022.file.bean.File;
 import com.github.makewheels.video2022.file.bean.TsFile;

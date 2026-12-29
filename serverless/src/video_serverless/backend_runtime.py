@@ -39,10 +39,11 @@ from video_serverless.upload_bootstrap import build_upload_identifiers
 
 
 def _bucket(config):
-    import oss2
+    from video_serverless.adapters.s3_storage import S3Bucket
 
-    auth = oss2.Auth(config["OSS_ACCESS_KEY_ID"], config["OSS_ACCESS_KEY_SECRET"])
-    return oss2.Bucket(auth, config["OSS_ENDPOINT"], config["OSS_BUCKET"])
+    return S3Bucket(config["OSS_BUCKET"], endpoint=config.get("S3_ENDPOINT") or config["OSS_ENDPOINT"],
+                    region=config.get("S3_REGION", "cn-beijing"),
+                    access_key_id=config["OSS_ACCESS_KEY_ID"], secret_key=config["OSS_ACCESS_KEY_SECRET"])
 
 
 def _avatar_objects(environ):
@@ -61,8 +62,7 @@ class SignedUrls:
         self.bucket = bucket
 
     def sign(self, key, validity_seconds):
-        # Java signs object keys with literal slashes and HTTPS; oss2 must match or
-        # OSS returns NoSuchKey for the percent-encoded key.
+        # Presigned URLs keep literal slashes in object keys so OSS finds the object.
         url = self.bucket.sign_url("GET", key, validity_seconds, slash_safe=True)
         return "https://" + url[len("http://"):] if url.startswith("http://") else url
 

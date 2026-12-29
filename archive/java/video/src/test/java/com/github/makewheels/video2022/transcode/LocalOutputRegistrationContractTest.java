@@ -1,14 +1,14 @@
 package com.github.makewheels.video2022.transcode;
 
 import cn.hutool.http.HttpUtil;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson.serializer.SerializerFeature;
-import com.aliyun.oss.OSSException;
-import com.aliyun.oss.model.OSSObject;
-import com.aliyun.oss.model.OSSObjectSummary;
-import com.aliyun.oss.model.ObjectMetadata;
+import com.github.makewheels.video2022.oss.model.OSSObject;
+import com.github.makewheels.video2022.oss.model.OSSObjectSummary;
+import com.github.makewheels.video2022.oss.model.ObjectMetadata;
 import com.github.makewheels.video2022.BaseIntegrationTest;
 import com.github.makewheels.video2022.openapi.webhook.WebhookEventPublisher;
 import com.github.makewheels.video2022.transcode.bean.Transcode;
@@ -274,7 +274,7 @@ class LocalOutputRegistrationContractTest extends BaseIntegrationTest {
             calls.add("get:" + key);
             long count = calls.stream().filter(item -> item.equals("get:" + key)).count();
             if (key.equals(input.getString("failedKey")) && count == input.getIntValue("failedCall")) {
-                throw new OSSException("synthetic object failure");
+                throw S3Exception.builder().statusCode(503).message("synthetic object failure").build();
             }
             if (key.equals(KEY) && count == 2 && input.getBooleanValue("metadataNull")) return null;
             String content = key.endsWith("result.json") ? input.getString("sidecar")
