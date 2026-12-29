@@ -31,7 +31,9 @@ db = MongoClient(
     serverSelectionTimeoutMS=4000, socketTimeoutMS=5000,
 )[name]
 base = "https://serverless.oneclick.video/watch"
-bucket = oss2.Bucket(oss2.Auth(cfg["id"], cfg["secret"]), "https://oss-cn-beijing.aliyuncs.com", "video-2022-dev")
+bucket = oss2.Bucket(
+    oss2.Auth(cfg["id"], cfg["secret"]), "https://oss-cn-beijing.aliyuncs.com",
+    cfg.get("bucket", "video-2022-dev"))
 
 
 class Scoped(SignedUrls):

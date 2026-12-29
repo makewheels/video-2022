@@ -16,7 +16,7 @@
 
 ## 存储
 
-MongoDB 保存业务数据。视频和 HLS 对象留在 OSS。线上也使用名为 video-2022-dev 的桶，不能仅按名称判断测试隔离。测试使用独立库、专用身份和限定前缀。Tablestore 尚未替换现有数据库。
+MongoDB 保存业务数据。视频和 HLS 对象留在阿里云 OSS：生产使用 `video-2022-prod`（`ALIYUN_OSS_VIDEO_BUCKET` / `ALIYUN_OSS_VIDEO_ACCESS_BASE_URL` 与 prod 身份凭据），`video-2022-dev` 保留给本地开发、测试和隔离验收。测试使用独立库、专用身份和限定前缀。Tablestore 尚未替换现有数据库。
 
 ## 专题设计
 
