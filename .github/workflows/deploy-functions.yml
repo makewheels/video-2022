@@ -136,8 +136,8 @@ jobs:
           secret-path: /
           recursive: false
 
-      # 北京 CPU/GPU 函数按任务指定的桶读写，线上任务来自 dev profile。
-      - name: 读取函数运行时 dev 视频桶凭据
+      # 北京 CPU/GPU 函数按任务指定的桶读写，凭据随部署目标环境读取。
+      - name: 读取函数运行时视频桶凭据
         uses: Infisical/secrets-action@v1.0.16
         with:
           method: oidc
@@ -145,7 +145,7 @@ jobs:
           oidc-audience: ${{ vars.INFISICAL_OIDC_AUDIENCE }}
           domain: ${{ vars.INFISICAL_DOMAIN }}
           project-slug: video-2022-secrets
-          env-slug: dev
+          env-slug: ${{ github.event.inputs.target }}
           secret-path: /oss
           recursive: false
 

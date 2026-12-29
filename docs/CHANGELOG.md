@@ -1,5 +1,13 @@
 # 变更日志
 
+## 2026-12-29 · 生产视频桶从 video-2022-dev 切换到 video-2022-prod
+
+- 对象迁移：将 `video-2022-dev` 全部 949 个对象（1,454,101,309 B）服务端复制到 `video-2022-prod`，对象数、大小与 5 个分片对象的 CRC64 校验一致，1 个 `public-read` 封面的对象 ACL 同步；`video-2022-dev` 不删除，留作回退与测试用桶。
+- Java 正式站：`application.properties` 的桶名与 `accessBaseUrl` 支持 `ALIYUN_OSS_VIDEO_BUCKET`、`ALIYUN_OSS_VIDEO_ACCESS_BASE_URL` 覆盖（默认仍为 dev）；`deploy.yml` 改从 Infisical `video-2022-secrets/prod /oss` 读取视频 OSS 凭据，并透传桶名与前缀（Infisical prod `/` 已写入 `video-2022-prod` 值）；`docker-compose.yml` 同步透传。
+- 转码函数（阿里云 FC `video-2022-prod-transcode-cpu/gpu`）OSS 凭据切换为 `video-2022-prod` 身份；`deploy-functions.yml` 按部署目标环境读取 `/oss` 凭据。
+- 腾讯云 SCF：`video-2022-backend` 的 `OSS_BUCKET=video-2022-prod` 与 prod 身份凭据；`video-2022-watch` 代码改为从 `WATCH_CFG.bucket` 读取桶名（默认 dev），`WATCH_CFG` 写入 prod 桶与 prod 身份凭据并重新发布函数包。三个函数 `ClsLogsetId`/`ClsTopicId` 保持为空。
+- 线上 SCF 函数运行时仍为 Python3.12，只读预览门禁、Mongo 身份与路由未改；Tablestore 未动；Java 保持在线。
+
 ## 2026-12-29 · 文档重构、Python 3.13.11 统一与 Serverless 观看页入库（PR #331）
 
 - 文档重构：`docs/` 统一为 architecture、business、api、development、operations、plans、decisions、archive 八个英文目录与中文主题文件名；`docs/README.md` 为唯一文档地图；新增 `scripts/check_docs_links.py` 检查相对链接、大小写与锚点（含 3 项单测）并接入 CI 代码质量门禁。同步 `routes.md`、`audit.md` 等代码与测试引用的文档路径。

@@ -189,7 +189,7 @@ jobs:
           secret-path: /
           recursive: true
 
-      - name: 读取线上 dev profile 的视频桶凭据
+      - name: 读取线上视频桶凭据（prod）
         uses: Infisical/secrets-action@v1.0.16
         with:
           method: oidc
@@ -197,7 +197,7 @@ jobs:
           oidc-audience: ${{ vars.INFISICAL_OIDC_AUDIENCE }}
           domain: ${{ vars.INFISICAL_DOMAIN }}
           project-slug: video-2022-secrets
-          env-slug: dev
+          env-slug: prod
           secret-path: /oss
           recursive: false
 
@@ -274,6 +274,7 @@ jobs:
               MONGODB_USERNAME MONGODB_PASSWORD \
               ALIYUN_OSS_VIDEO_ACCESS_KEY ALIYUN_OSS_VIDEO_ACCESS_KEY_ID \
               ALIYUN_OSS_VIDEO_SECRET_KEY \
+              ALIYUN_OSS_VIDEO_BUCKET ALIYUN_OSS_VIDEO_ACCESS_BASE_URL \
               ALIYUN_APIGATEWAY_IP_APPCODE \
               TRANSCODE_DEADLINE_BASE_SECONDS TRANSCODE_DEADLINE_DURATION_MULTIPLIER \
               TRANSCODE_MAX_DIRECT_BITRATE_BPS TRANSCODE_RETRY_BACKOFF_MS TRANSCODE_RETRY_JITTER_MS \
