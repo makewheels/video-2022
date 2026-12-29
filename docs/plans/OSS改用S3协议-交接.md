@@ -27,8 +27,8 @@
 | Web | 74 项通过，tsc、lint、Vite 构建通过，存在大包警告。Node 26 运行 Vitest 使用 NODE_OPTIONS=--no-experimental-webstorage。测试经过 SDK 构造，但未发出真实上传。 |
 | Android | Windows 无可用 SDK，改在 Mac Android 35、JDK 21 执行 testDebugUnitTest 成功。未真机上传。 |
 | CLI、AI Agent、转码 worker | 分别通过 139、178、26 项。AI Agent 使用临时本机 MongoDB。 |
-| functions | Mac 22 项通过。Windows 首轮 fMP4 路径问题导致 2 项失败，已将 FFmpeg HLS 路径转为正斜杠。 |
-| Java | Windows 全量 775 项中 2 项失败。修正本地转码测试模拟的 S3 异常，连同限流和 OSS 测试复跑 25 项通过。并发限流首轮出现 63 次超过 60 次限制，未修改限流实现。youtube 测试编译通过。 |
+| functions | Mac 22 项通过。Windows 首轮 fMP4 路径问题导致 2 项失败，将 FFmpeg HLS 路径转为正斜杠后，Windows 和 Mac 全量复测均为 22 项通过。 |
+| Java | Windows 全量 775 项中 2 项失败。修正本地转码测试模拟的 S3 异常，连同限流和 OSS 测试复跑 25 项通过。并发限流首轮出现 63 次超过 60 次限制，未修改限流实现。最终在 Mac 使用 JDK 21 和独立 MongoDB 全量复测 775 项全部通过，youtube 测试编译成功（提示 springboot profile 未激活）。 |
 
 ## 本次云端清理
 
