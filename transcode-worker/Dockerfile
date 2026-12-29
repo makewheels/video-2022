@@ -31,6 +31,6 @@ COPY video_transcode_worker ./video_transcode_worker
 RUN set -eu; temp_root="$(realpath "${TMPDIR:-/tmp}")"; \
     task_dir="$(mktemp -d "$temp_root/video-gpu-deps.XXXXXX")"; \
     trap 'case "$task_dir" in "$temp_root"/video-gpu-deps.*) rm -rf "$task_dir";; *) exit 1;; esac' EXIT; \
-    UV_CACHE_DIR="$task_dir/cache" uv sync --locked --no-dev --python 3.12
+    UV_CACHE_DIR="$task_dir/cache" uv sync --locked --no-dev --python 3.13.11
 EXPOSE 9000
 CMD ["video-transcode-worker", "serve"]

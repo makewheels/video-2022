@@ -13,23 +13,27 @@ from email.parser import BytesParser
 from pathlib import Path, PurePosixPath
 
 UV_VERSION = "0.12.2"
-PYTHON_VERSION = "3.12.12"
+PYTHON_VERSION = "3.13.11"
 WHEEL_PLATFORM = "x86_64-manylinux_2_28"
 COMPONENT = "video-serverless-api"
 REPOSITORY = "makewheels/video-2022"
 PREFIX = "serverless/src/video_serverless/"
 SCF_INDEX = "serverless/src/index.py"
+WATCH_DIR = "serverless/watch/"
+WATCH_ENTRY = WATCH_DIR + "watch.py"
+WATCH_ASSETS = ("index.html", "player.css", "player.js")
 TOOLS = ("preview_smoke.py", "release_support.py", "build_release.py",
          "verify_release.py", "smoke_release.py", "check_reproducible.py")
 ENTRYPOINTS = {"scf": "index.main_handler",
                "handler": "video_serverless.fc_handler.handler", "web": "video_serverless.web:app",
-               "backend": "video_serverless.backend_fc.handler"}
+               "backend": "video_serverless.backend_fc.handler", "watch": "watch.main"}
 EXCLUDED = {
     "handler": {"web.py", "adapters/asgi.py", "benchmark.py", "startup.py"},
     "web": {"fc_handler.py", "adapters/fc.py", "benchmark.py", "startup.py"},
     "backend": {"web.py", "adapters/asgi.py", "benchmark.py", "startup.py"},
 }
 EXCLUDED["scf"] = EXCLUDED["backend"]
+EXCLUDED["watch"] = EXCLUDED["backend"]
 MAX_SIZE = 256 * 1024 * 1024
 
 
@@ -49,6 +53,7 @@ def file_hash(path: Path) -> str:
 def git(repo: Path, *args: str) -> bytes:
     result = subprocess.run(
         ["git", "--no-optional-locks", "-C", str(repo), *args], capture_output=True, check=False,
+        stdin=subprocess.DEVNULL,
     )
     if result.returncode:
         raise ReleaseError("Git operation failed: " + args[0])
@@ -78,17 +83,23 @@ def source_inputs(repo: Path, commit: str, flavor: str) -> dict[str, bytes]:
     paths = ["serverless/pyproject.toml", "serverless/uv.lock", PREFIX, "serverless/release/"]
     if flavor == "scf":
         paths.append(SCF_INDEX)
+    if flavor == "watch":
+        paths.append(WATCH_DIR)
     entries = git(repo, "ls-tree", "-r", "-z", commit, "--", *paths).split(b"\0")
     inputs = {}
     required = {"serverless/pyproject.toml", "serverless/uv.lock"}
     if flavor == "scf":
         required.add(SCF_INDEX)
+    if flavor == "watch":
+        required.add(WATCH_ENTRY)
+        required.update(WATCH_DIR + "assets/" + asset for asset in WATCH_ASSETS)
     required.update("serverless/release/" + name for name in TOOLS)
+    watch_allowed = {WATCH_ENTRY} | {WATCH_DIR + "assets/" + asset for asset in WATCH_ASSETS}
     for entry in filter(None, entries):
         meta, raw_path = entry.split(b"\t", 1)
         mode, kind, _ = meta.split()
         path = raw_path.decode("utf-8")
-        if path not in required and not path.startswith(PREFIX):
+        if path not in required and not path.startswith(PREFIX) and not path.startswith(WATCH_DIR):
             continue
         if mode not in {b"100644", b"100755"} or kind != b"blob" or not safe_name(path):
             raise ReleaseError("Only regular Git source files are allowed")
@@ -98,6 +109,9 @@ def source_inputs(repo: Path, commit: str, flavor: str) -> dict[str, bytes]:
                 raise ReleaseError("Runtime source allowlist only accepts Python files")
             if relative in EXCLUDED[flavor]:
                 continue
+        elif path.startswith(WATCH_DIR):
+            if flavor != "watch" or path not in watch_allowed:
+                raise ReleaseError("Unexpected file in watch function source")
         inputs[path] = git(repo, "show", commit + ":" + path)
     if not required <= inputs.keys() or PREFIX + "__init__.py" not in inputs:
         raise ReleaseError("Required source/build inputs are missing from Git")
@@ -109,6 +123,10 @@ def source_payload(inputs: dict[str, bytes]) -> dict[str, bytes]:
                for name, data in inputs.items() if name.startswith(PREFIX)}
     if SCF_INDEX in inputs:
         payload["index.py"] = inputs[SCF_INDEX]
+    if WATCH_ENTRY in inputs:
+        payload["watch.py"] = inputs[WATCH_ENTRY]
+        for asset in WATCH_ASSETS:
+            payload["watchassets/" + asset] = inputs[WATCH_DIR + "assets/" + asset]
     return payload
 
 

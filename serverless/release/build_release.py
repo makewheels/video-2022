@@ -91,7 +91,7 @@ def build(repo: Path, output: Path, flavor: str) -> dict:
                    "--no-dev", "--no-default-groups", "--no-emit-project", "--no-header", "--no-annotate",
                    "--format", "requirements.txt", "--output-file", str(requirements)]
         source_options = []
-        if flavor in {"backend", "scf"}:
+        if flavor in {"backend", "scf", "watch"}:
             command += ["--group", "backend"]
             # Only these two locked distributions lack Linux wheels. Keep hash checks for both.
             source_options = ["--no-binary", "oss2", "--no-binary", "crcmod"]

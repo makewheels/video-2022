@@ -130,7 +130,7 @@ def runtime_env(settings, base):
 
 def function_body(settings, commit, sha256, archive, base):
     return {
-        "functionName": FUNCTION, "runtime": "python3.12", "handler": HANDLER,
+        "functionName": FUNCTION, "runtime": "python3.13", "handler": HANDLER,
         "description": f"git={commit};sha256={sha256}", "code": {"zipFile": base64.b64encode(archive).decode()},
         "cpu": 0.5, "memorySize": 1024, "diskSize": 512, "timeout": 60,
         "instanceConcurrency": 1, "internetAccess": True,

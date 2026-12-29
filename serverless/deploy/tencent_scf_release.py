@@ -65,6 +65,22 @@ def require_cls_disabled(info):
         raise ReleaseRejected("Refusing SCF changes while paid CLS logset/topic is attached")
 
 
+def expected_runtime(manifest):
+    version = (manifest.get("target") or {}).get("python", "")
+    parts = version.split(".")
+    if len(parts) < 2 or not all(part.isdigit() for part in parts[:2]):
+        raise ReleaseRejected("Release manifest is missing target Python version")
+    return f"Python{parts[0]}.{parts[1]}"
+
+
+def require_runtime_matches(info, manifest):
+    expected = expected_runtime(manifest)
+    actual = str(info.get("Runtime") or "")
+    if actual.lower() != expected.lower():
+        raise ReleaseRejected(
+            f"Function runtime {actual or '<missing>'} does not match release target {expected}")
+
+
 def _zip_check(archive):
     try:
         with zipfile.ZipFile(io.BytesIO(archive)) as zf:
@@ -178,6 +194,7 @@ def deploy(functions, release_dir, expected_commit, *, base_url=DEFAULT_BASE_URL
     manifest, archive, new_sha = load_release(release_dir, expected_commit)
     before = functions.get(FUNCTION_NAME)
     require_cls_disabled(before)
+    require_runtime_matches(before, manifest)
     before_mod, before_env = before["ModTime"], env_dict(before)
     preview_mode = _preview_from_env(before_env) if preview is None else preview
 

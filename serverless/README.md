@@ -2,15 +2,17 @@
 
 ## 当前入口
 
-[启动与测试](../docs/development/README.md) · [架构与函数路径](../docs/architecture/README.md) · [部署与回滚](../docs/deployment/README.md) · [迁移状态](../docs/migration/README.md)
+[启动与测试](../docs/development/README.md) · [架构与函数路径](../docs/architecture/README.md) · [部署与回滚](../docs/operations/README.md) · [迁移状态](../docs/plans/README.md)
 
-开发使用 Python 3.15.3。腾讯云 SCF 主函数的入口是 [index.main_handler](src/index.py)，请求经 [backend_scf](src/video_serverless/backend_scf.py) 交给 [backend_runtime](src/video_serverless/backend_runtime.py) 装配的应用。正式站仍由归档 Java 工程提供。创建任何 SCF 函数前必须关闭自动创建 CLS 和索引。
+开发与构建统一使用 Python 3.13.11。腾讯云 SCF 主函数的入口是 [index.main_handler](src/index.py)，请求经 [backend_scf](src/video_serverless/backend_scf.py) 交给 [backend_runtime](src/video_serverless/backend_runtime.py) 装配的应用。正式站仍由归档 Java 工程提供。创建任何 SCF 函数前必须关闭自动创建 CLS 和索引。
+
+独立观看页函数 `video-2022-watch` 的入口与页面在 [watch/watch.py](watch/watch.py) 和 `watch/assets/`，运行时配置来自 `WATCH_CFG` 环境变量；它作为可重现构建的 `watch` flavor（入口 `watch.main`）与主后端一起在 CI 中构建、校验和冒烟。主后端在 `BACKEND_READ_ONLY_PREVIEW=false` 时装配完整后端，写路由由 `ENABLE_*` 开关显式控制。
 
 ## 历史原型与验收说明
 
 以下按当时的实现与配置记录，早期 FC 命令只用于复现对应阶段。实际发布范围以当前入口为准。
 
-状态：P1 原型，**不是生产后端**。需求：[迁移入口](../docs/requirements/2026-10-14-serverless-backend/README.md)。原 Java 服务、业务域名和媒体函数不受影响。
+状态：P1 原型，**不是生产后端**。需求：[迁移入口](../docs/plans/serverless-backend/README.md)。原 Java 服务、业务域名和媒体函数不受影响。
 
 同一个只读应用提供两个入口：
 
@@ -35,7 +37,7 @@ FC / ASGI 外壳 → 通用 HTTP Application → business.Prototype → ports.Pu
 - 连接池配置与单条 PUBLIC 视频 ID 投影保持原型原值；Mongo 查询和配置不泄漏到公共用例。实例 ID/序号仅为进程内诊断。
 - 目前只实现 Mongo；替换测试适配器不等于已实现 PostgreSQL。没有 OSS/任务用例，不创建空接口目录。
 
-回归同时覆盖两个外壳、并发首次装配/连接复用、错误脱敏和依赖规则。完整构建 wheel 后，在已安装 wheel 上验证两个稳定入口并运行测试，防止只在源码目录能导入。具体结果见 [验收记录](../docs/requirements/2026-10-14-serverless-backend/verification.md)。
+回归同时覆盖两个外壳、并发首次装配/连接复用、错误脱敏和依赖规则。完整构建 wheel 后，在已安装 wheel 上验证两个稳定入口并运行测试，防止只在源码目录能导入。具体结果见 [验收记录](../docs/plans/serverless-backend/verification.md)。
 
 ## 入口与权限
 
@@ -90,7 +92,7 @@ CI 已增加独立原型测试任务，使用临时环境和隔离 Mongo 服务�
 
 ## S02 Git 来源构建
 
-正式构建固定 Linux x86_64、CPython 3.12.12、uv 0.12.2；macOS/Windows 只跑逻辑测试，不绕过运行环境检查。先提交所有修改，确保含未跟踪文件在内的工作区干净。工具只读当前提交的 Git 白名单，不把 `.env`、测试、媒体依赖或开发依赖放进产物。
+正式构建固定 Linux x86_64、CPython 3.13.11、uv 0.12.2；macOS/Windows 只跑逻辑测试，不绕过运行环境检查。先提交所有修改，确保含未跟踪文件在内的工作区干净。工具只读当前提交的 Git 白名单，不把 `.env`、测试、媒体依赖或开发依赖放进产物。
 
 Linux 上可运行 `python -B serverless/release/check_reproducible.py`：自动创建并清理系统临时目录，分别构建 Handler/Web 两次，比较 ZIP 摘要，验证源码与元数据，并在独立进程从 ZIP 冒烟 HTTP 入口及 BSON/Pydantic 原生扩展。忽略 site-packages，避免依赖已安装环境造成假通过。CI 独立 packaging job 构建真实 PR head，并纳入汇总门禁。
 
@@ -171,7 +173,7 @@ consume 事件需要 taskId、attemptId、deliveryCount。HTTP body 仅作为路
 
 ## 腾讯云 SCF 发布、回退与只读预览（2026-12-26）
 
-目标为腾讯云北京 SCF `Event` 函数 `video-2022-backend`（入口 `index.main_handler`），自定义域名 `https://serverless.oneclick.video`。与线上 Java（`oneclick.video`）并存，不改切流、不停 Java、不触发 Java 的 `.github/workflows/deploy.yml`。需求与设计见 [2026-12-26-tencent-scf-release](../docs/requirements/2026-12-26-tencent-scf-release/README.md)。
+目标为腾讯云北京 SCF `Event` 函数 `video-2022-backend`（入口 `index.main_handler`），自定义域名 `https://serverless.oneclick.video`。与线上 Java（`oneclick.video`）并存，不改切流、不停 Java、不触发 Java 的 `.github/workflows/deploy.yml`。需求与设计见 [2026-12-26-tencent-scf-release](../docs/archive/requirements/2026-12-26-tencent-scf-release/README.md)。
 
 ### 只读预览环境变量
 

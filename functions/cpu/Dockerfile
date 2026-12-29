@@ -1,4 +1,4 @@
-FROM python:3.11-slim-bookworm
+FROM python:3.13-slim-bookworm
 
 # ffmpeg 走 Debian 官方源（remux/probe/cover 均为软解，无需 NVENC）
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \

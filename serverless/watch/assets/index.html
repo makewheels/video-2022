@@ -1,0 +1,10 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>从国际空间站看南极光 · OneClick Video</title><link rel="stylesheet" href="/watch/player.css">
+<style>*{box-sizing:border-box}body{margin:0;background:#fff;color:#14213a;font:16px system-ui,sans-serif}main{max-width:1040px;margin:auto;padding:4vh 4vw}header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{margin-bottom:24px;font-weight:650}small{font-weight:500;color:#216950;background:#def5eb;padding:6px 12px;border-radius:20px}.video-js{border-radius:14px;overflow:hidden;box-shadow:0 12px 36px #10234118}h1{font-size:26px;margin:25px 0 8px}p,footer{font-size:14px;color:#53647b;line-height:1.7}footer{margin-top:22px;border-top:1px solid #dde4ed;padding-top:16px}a{color:#2251ac}</style>
+<main><header>▶　OneClick Video <small>Serverless</small></header>
+<video id="movie" controls playsinline preload="auto" class="video-js vjs-fluid vjs-big-play-centered" poster="/watch/poster"></video>
+<h1>从国际空间站看南极光</h1><p>2022 年 8 月 17 日，国际空间站飞过南半球。极光沿地球边缘舒展，镜头末尾可以看到澳大利亚珀斯的灯火。</p>
+<footer><span>NASA Johnson Space Center · 地球科学与遥感部门 · 无声延时摄影</span><a href="https://svs.gsfc.nasa.gov/31281/" target="_blank" rel="noreferrer">NASA 原片 ↗</a></footer></main>
+<script src="/watch/player.js"></script><script>
+const player=videojs('movie',{aspectRatio:'16:9',playbackRates:[0.5,1,1.5,2]});
+fetch('/watch/watchController/getWatchInfo?watchId='+encodeURIComponent(new URLSearchParams(location.search).get('v'))).then(r=>r.json()).then(v=>player.src({src:v.data.multivariantPlaylistUrl,type:'application/x-mpegURL'}));
+</script></html>

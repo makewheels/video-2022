@@ -1,10 +1,10 @@
 # Video GPU Transcode Worker
 
-独立原型，未接入生产。需求及设计见 [需求入口](../docs/requirements/2026-10-07-gpu-cloudfunction-transcode/README.md)。
+独立原型，未接入生产。需求及设计见 [需求入口](../docs/archive/requirements/2026-10-07-gpu-cloudfunction-transcode/README.md)。
 
 ## 本地媒体验证
 
-需要 Python 3.12、uv、FFmpeg/ffprobe。所有生成的媒体用系统临时目录，验证后自动清理。
+需要 Python 3.13.11、uv、FFmpeg/ffprobe。所有生成的媒体用系统临时目录，验证后自动清理。
 
 ```powershell
 uv run --project transcode-worker video-transcode-worker check-media <input.mp4> --encoder libx264 --resolution 720p

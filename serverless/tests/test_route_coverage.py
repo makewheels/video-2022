@@ -19,7 +19,7 @@ from video_serverless.developer_application import build_developer_application
 from video_serverless.ports.request_identity import RequestMetadata
 
 ROOT = Path(__file__).resolve().parents[2]
-INVENTORY = ROOT / "docs/requirements/2026-10-14-serverless-backend/overview/routes.md"
+INVENTORY = ROOT / "docs/plans/serverless-backend/overview/routes.md"
 CONTRACTS = ROOT / "serverless/contracts"
 
 

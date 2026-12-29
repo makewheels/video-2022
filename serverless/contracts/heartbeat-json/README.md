@@ -13,4 +13,4 @@ same snapshots against actual ASGI and isolated Mongo writes.
 
 These samples do not verify every Jackson date/encoding corner case, real FC
 networking, or production playback. See the S09.k validation boundaries in
-`docs/requirements/2026-10-14-serverless-backend/playback/heartbeat-progress.md`.
+`docs/plans/serverless-backend/playback/heartbeat-progress.md`.
