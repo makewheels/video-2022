@@ -5,6 +5,7 @@ import com.github.makewheels.video2022.system.response.Result;
 import com.github.makewheels.video2022.user.UserHolder;
 import com.github.makewheels.video2022.user.bean.User;
 import com.github.makewheels.video2022.video.bean.entity.Video;
+import com.github.makewheels.video2022.video.bean.entity.Watch;
 import com.github.makewheels.video2022.video.constants.VideoStatus;
 import org.bson.types.ObjectId;
 import org.junit.jupiter.api.AfterEach;
@@ -42,6 +43,9 @@ class ShareServiceTest extends BaseIntegrationTest {
         Video video = new Video();
         video.setId(videoId);
         video.setTitle("Test Video");
+        Watch watch = new Watch();
+        watch.setWatchId("watch-" + videoId);
+        video.setWatch(watch);
         video.setStatus(VideoStatus.READY);
         video.setUploaderId(testUser.getId());
         return mongoTemplate.save(video);
@@ -85,16 +89,16 @@ class ShareServiceTest extends BaseIntegrationTest {
     }
 
     @Test
-    void resolveShortCode_incrementsClickCount() {
+    void resolveWatchId_incrementsClickCount() {
         String videoId = "v_share_003";
         createTestVideo(videoId);
         Result<ShareLink> createResult = shareLinkService.createShareLink(videoId);
         String shortCode = createResult.getData().getShortCode();
 
-        ShareLink resolved = shareLinkService.resolveShortCode(shortCode, "https://twitter.com");
+        String resolved = shareLinkService.resolveWatchId(shortCode, "https://twitter.com");
 
         assertNotNull(resolved);
-        assertEquals(videoId, resolved.getVideoId());
+        assertEquals("watch-" + videoId, resolved);
 
         // Check click count was incremented
         Result<ShareLink> stats = shareLinkService.getStats(shortCode);
@@ -103,8 +107,8 @@ class ShareServiceTest extends BaseIntegrationTest {
     }
 
     @Test
-    void resolveShortCode_notFound_returnsNull() {
-        ShareLink result = shareLinkService.resolveShortCode("nonexist", null);
+    void resolveWatchId_notFound_returnsNull() {
+        String result = shareLinkService.resolveWatchId("nonexist", null);
         assertNull(result);
     }
 
@@ -116,9 +120,9 @@ class ShareServiceTest extends BaseIntegrationTest {
         String shortCode = createResult.getData().getShortCode();
 
         // Click 3 times
-        shareLinkService.resolveShortCode(shortCode, "https://weibo.com");
-        shareLinkService.resolveShortCode(shortCode, "https://wechat.com");
-        shareLinkService.resolveShortCode(shortCode, null);
+        shareLinkService.resolveWatchId(shortCode, "https://weibo.com");
+        shareLinkService.resolveWatchId(shortCode, "https://wechat.com");
+        shareLinkService.resolveWatchId(shortCode, null);
 
         Result<ShareLink> stats = shareLinkService.getStats(shortCode);
 

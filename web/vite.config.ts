@@ -10,6 +10,8 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      "/s/": "http://localhost:5022",
+      "/share/": "http://localhost:5022",
       '/video': 'http://localhost:5022',
       '/comment': 'http://localhost:5022',
       '/videoLike': 'http://localhost:5022',
