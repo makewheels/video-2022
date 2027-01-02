@@ -49,13 +49,21 @@ public class ShareLinkService {
         return Result.ok(shareLink);
     }
 
-    public ShareLink resolveShortCode(String shortCode, String referrer) {
+    public String resolveWatchId(String shortCode, String referrer) {
         ShareLink shareLink = shareLinkRepository.getByShortCode(shortCode);
         if (shareLink == null) {
             return null;
         }
+        Video video = videoRepository.getById(shareLink.getVideoId());
+        if (video == null || video.getWatch() == null) {
+            return null;
+        }
+        String watchId = video.getWatch().getWatchId();
+        if (watchId == null || watchId.isBlank()) {
+            return null;
+        }
         shareLinkRepository.incrementClickCount(shortCode, referrer);
-        return shareLink;
+        return watchId;
     }
 
     public Result<ShareLink> getStats(String shortCode) {

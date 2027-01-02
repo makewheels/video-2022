@@ -1,22 +1,13 @@
 import { useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import api from '../utils/api';
+import { useParams } from 'react-router-dom';
 
 export default function ShareRedirectPage() {
   const { shortCode } = useParams<{ shortCode: string }>();
-  const navigate = useNavigate();
 
   useEffect(() => {
-    if (!shortCode) return;
-    api.get('/share/stats', { params: { shortCode } })
-      .then((res) => {
-        const data = res.data.data as { videoId: string };
-        navigate(`/watch/${data.videoId}`, { replace: true });
-      })
-      .catch(() => {
-        navigate('/', { replace: true });
-      });
-  }, [shortCode, navigate]);
+    // 站内导航也由服务端解析播放 ID 并记录点击。
+    if (shortCode) window.location.replace('/share/s/' + encodeURIComponent(shortCode));
+  }, [shortCode]);
 
   return <div>跳转中...</div>;
 }
